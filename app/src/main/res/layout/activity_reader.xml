@@ -6,7 +6,7 @@
     android:background="@color/bg_reader_canvas"
     android:orientation="vertical">
 
-    <!-- Acrobat Full-Width Top Bar -->
+    <!-- Clean Acrobat Top Bar -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -32,16 +32,24 @@
 
         <ImageButton
             android:id="@+id/btnDarkMode"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Reading mode"
             android:src="@drawable/ic_dark_mode" />
 
+        <ImageButton
+            android:id="@+id/btnRotate"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Auto-rotate toggle"
+            android:src="@drawable/ic_rotate" />
+
         <TextView
             android:id="@+id/tvZoomReset"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="28dp"
             android:layout_marginStart="4dp"
             android:background="@drawable/bg_btn_active"
             android:gravity="center"
@@ -59,24 +67,24 @@
 
         <ImageButton
             android:id="@+id/btnFind"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Find"
             android:src="@drawable/ic_search" />
 
         <ImageButton
             android:id="@+id/btnShare"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Share"
             android:src="@drawable/ic_share" />
 
         <ImageButton
             android:id="@+id/btnMenu"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Menu"
             android:src="@drawable/ic_more" />
@@ -181,7 +189,7 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <!-- Text Selection Action Bar (Copy | Highlight | Note | Close) -->
+        <!-- Text Selection Floating Action Bar (appears on long-press text selection) -->
         <LinearLayout
             android:id="@+id/selectionActionBar"
             android:layout_width="wrap_content"
@@ -189,10 +197,10 @@
             android:layout_gravity="top|center_horizontal"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_pill_bar"
-            android:elevation="10dp"
+            android:elevation="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp"
+            android:paddingHorizontal="6dp"
             android:visibility="gone">
 
             <TextView
@@ -201,7 +209,7 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:text="Copy"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
@@ -218,7 +226,7 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:text="Highlight"
                 android:textColor="@color/accent_blue"
                 android:textSize="13sp"
@@ -235,7 +243,7 @@
                 android:layout_height="match_parent"
                 android:background="?attr/selectableItemBackground"
                 android:gravity="center"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="14dp"
                 android:text="Note"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
@@ -349,7 +357,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Mode Hint Pill (Comment / Select) -->
+        <!-- Mode Hint Pill -->
         <TextView
             android:id="@+id/tvModeHint"
             android:layout_width="wrap_content"
@@ -440,7 +448,7 @@
             app:tint="@color/accent_blue" />
     </LinearLayout>
 
-    <!-- Full-Width Bottom Toolbar: Select | Comment | Highlight | Bookmark | Contents -->
+    <!-- Simple, Clean 4-Tool Bottom Bar: Comment | Highlight | Bookmark | Contents -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
@@ -448,35 +456,6 @@
         android:background="@color/bg_chrome"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-
-        <LinearLayout
-            android:id="@+id/toolSelect"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackground"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:id="@+id/ivToolSelect"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:contentDescription="Select text"
-                android:src="@drawable/ic_text_select"
-                app:tint="@color/text_primary" />
-
-            <TextView
-                android:id="@+id/tvToolSelect"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:text="Select"
-                android:textColor="@color/text_secondary"
-                android:textSize="11sp" />
-        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/toolComment"

@@ -11,7 +11,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Tree node for collapsible chapters in Table of Contents */
 data class TocNode(
     val title: String,
     val pageIndex: Int,
@@ -22,9 +21,20 @@ data class TocNode(
 
 data class SearchMatch(val pageIndex: Int, val rect: RectF, val snippet: String)
 
-data class TextSelectionResult(val text: String, val lineRects: List<RectF>, val unionRect: RectF)
+/** Word token with exact normalized bounds (0f..1f) for 2-handle text selection */
+data class WordToken(val text: String, val rect: RectF)
+
+data class TextSelectionResult(
+    val pageIndex: Int,
+    val text: String,
+    val lineRects: List<RectF>,
+    val startHandle: Pair<Float, Float>,
+    val endHandle: Pair<Float, Float>
+)
 
 class PdfTextEngine(private val document: PDDocument) {
+
+    private val wordCache = HashMap<Int, List<WordToken>>()
 
     suspend fun extractTocTree(): List<TocNode> = withContext(Dispatchers.IO) {
         val outline = document.documentCatalog.documentOutline ?: return@withContext emptyList()
@@ -51,6 +61,60 @@ class PdfTextEngine(private val document: PDDocument) {
         }
 
         buildChildren(outline.firstChild, 0)
+    }
+
+    suspend fun getWordsForPage(pageIndex: Int): List<WordToken> = withContext(Dispatchers.IO) {
+        wordCache[pageIndex]?.let { return@withContext it }
+        if (pageIndex < 0 || pageIndex >= document.numberOfPages) return@withContext emptyList()
+
+        val page = document.getPage(pageIndex)
+        val pw = page.mediaBox.width.coerceAtLeast(1f)
+        val ph = page.mediaBox.height.coerceAtLeast(1f)
+        val words = mutableListOf<WordToken>()
+
+        val stripper = object : PDFTextStripper() {
+            @Throws(IOException::class)
+            override fun writeString(text: String, textPositions: List<TextPosition>) {
+                val sb = StringBuilder()
+                var box: RectF? = null
+
+                fun flushWord() {
+                    val w = sb.toString().trim()
+                    val b = box
+                    if (w.isNotEmpty() && b != null && b.width() > 0f) {
+                        words.add(WordToken(w, RectF(b)))
+                    }
+                    sb.clear()
+                    box = null
+                }
+
+                for (tp in textPositions) {
+                    val ch = tp.unicode.orEmpty()
+                    if (ch.isBlank()) {
+                        flushWord()
+                        continue
+                    }
+                    val l = (tp.xDirAdj / pw).coerceIn(0f, 1f)
+                    val t = ((tp.yDirAdj - tp.heightDir) / ph).coerceIn(0f, 1f)
+                    val r = ((tp.xDirAdj + tp.widthDirAdj) / pw).coerceIn(0f, 1f)
+                    val b = ((tp.yDirAdj + 2f) / ph).coerceIn(0f, 1f)
+                    sb.append(ch)
+                    val cur = box
+                    if (cur == null) box = RectF(l, t, r, b) else cur.union(l, t, r, b)
+                }
+                flushWord()
+            }
+        }
+        stripper.startPage = pageIndex + 1
+        stripper.endPage = pageIndex + 1
+        try {
+            stripper.getText(document)
+        } catch (_: Exception) {
+            return@withContext emptyList()
+        }
+
+        wordCache[pageIndex] = words
+        words
     }
 
     suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
@@ -120,66 +184,15 @@ class PdfTextEngine(private val document: PDDocument) {
         matches
     }
 
-    /**
-     * Extracts exact text and line-by-line normalized rectangles inside a dragged region
-     * so users can cleanly copy or highlight real text passages.
-     */
-    suspend fun selectTextInRect(pageIndex: Int, normRect: RectF): TextSelectionResult? =
-        withContext(Dispatchers.IO) {
-            if (pageIndex < 0 || pageIndex >= document.numberOfPages) return@withContext null
-            val page = document.getPage(pageIndex)
-            val pw = page.mediaBox.width.coerceAtLeast(1f)
-            val ph = page.mediaBox.height.coerceAtLeast(1f)
-
-            val sb = StringBuilder()
-            val lines = mutableListOf<RectF>()
-            var curLine: RectF? = null
-
-            val stripper = object : PDFTextStripper() {
-                @Throws(IOException::class)
-                override fun writeString(text: String, textPositions: List<TextPosition>) {
-                    var addedInRun = false
-                    for (tp in textPositions) {
-                        val l = (tp.xDirAdj / pw).coerceIn(0f, 1f)
-                        val t = ((tp.yDirAdj - tp.heightDir) / ph).coerceIn(0f, 1f)
-                        val r = ((tp.xDirAdj + tp.widthDirAdj) / pw).coerceIn(0f, 1f)
-                        val b = ((tp.yDirAdj + 2f) / ph).coerceIn(0f, 1f)
-                        val cx = (l + r) / 2f
-                        val cy = (t + b) / 2f
-                        if (normRect.contains(cx, cy)) {
-                            sb.append(tp.unicode)
-                            addedInRun = true
-                            val existing = curLine
-                            if (existing == null || kotlin.math.abs(t - existing.top) > 0.018f) {
-                                curLine = RectF(l, t, r, b)
-                                lines.add(curLine!!)
-                            } else {
-                                existing.union(l, t, r, b)
-                            }
-                        }
-                    }
-                    if (addedInRun && sb.isNotEmpty() && sb.last() != ' ') {
-                        sb.append(' ')
-                    }
-                }
-            }
-            stripper.startPage = pageIndex + 1
-            stripper.endPage = pageIndex + 1
-            try {
-                stripper.getText(document)
-            } catch (_: Exception) {
-                return@withContext null
-            }
-
-            val cleanText = sb.toString().replace(Regex("\\s+"), " ").trim()
-            if (cleanText.isEmpty() || lines.isEmpty()) return@withContext null
-
-            val union = RectF(lines.first())
-            for (lr in lines) union.union(lr)
-            TextSelectionResult(cleanText, lines, union)
-        }
+    suspend fun extractSnippetInRect(pageIndex: Int, normRect: RectF): String = withContext(Dispatchers.IO) {
+        val words = getWordsForPage(pageIndex)
+        words.filter { normRect.contains(it.rect.centerX(), it.rect.centerY()) }
+            .joinToString(" ") { it.text }
+            .take(180)
+    }
 
     fun close() {
+        wordCache.clear()
         try { document.close() } catch (_: Exception) {}
     }
 

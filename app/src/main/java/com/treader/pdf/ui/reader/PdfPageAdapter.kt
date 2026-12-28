@@ -9,6 +9,7 @@ import com.treader.pdf.databinding.ItemPdfPageBinding
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
+import com.treader.pdf.pdf.WordToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -19,7 +20,9 @@ class PdfPageAdapter(
     private val targetWidth: Int,
     initialOpacityPct: Int,
     private val onHighlightCreated: (pageIndex: Int, rect: RectF) -> Unit,
-    private val onSelectionDragged: (pageIndex: Int, rect: RectF) -> Unit,
+    private val onLongPressSelect: (pageIndex: Int, nx: Float, ny: Float) -> Unit,
+    private val onSelectionUpdated: (pageIndex: Int, text: String, lineRects: List<RectF>, noteAnchor: Pair<Float, Float>) -> Unit,
+    private val onSelectionCleared: () -> Unit,
     private val onCommentPlaced: (pageIndex: Int, nx: Float, ny: Float) -> Unit,
     private val onAnnotationTapped: (AnnotationEntity) -> Unit
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
@@ -37,9 +40,6 @@ class PdfPageAdapter(
     var highlightMode: Boolean = false
         set(value) { field = value; notifyDataSetChanged() }
 
-    var selectMode: Boolean = false
-        set(value) { field = value; notifyDataSetChanged() }
-
     var commentPlacementMode: Boolean = false
         set(value) { field = value; notifyDataSetChanged() }
 
@@ -49,17 +49,24 @@ class PdfPageAdapter(
     var pendingNote: Triple<Int, Float, Float>? = null
         set(value) { field = value; notifyDataSetChanged() }
 
-    private var activeSelection: Pair<Int, List<RectF>>? = null
+    private var activeSelPage: Int = -1
+    private var activeSelWords: List<WordToken> = emptyList()
+    private var activeSelRange: Pair<Int, Int>? = null
+
     private var annotationsByPage: Map<Int, List<AnnotationEntity>> = emptyMap()
     private var matchesByPage: Map<Int, List<Pair<RectF, Boolean>>> = emptyMap()
 
-    fun setSelection(pageIndex: Int, rects: List<RectF>) {
-        activeSelection = pageIndex to rects
+    fun setWordSelection(pageIndex: Int, words: List<WordToken>, startIdx: Int, endIdx: Int) {
+        activeSelPage = pageIndex
+        activeSelWords = words
+        activeSelRange = startIdx to endIdx
         notifyDataSetChanged()
     }
 
     fun clearSelection() {
-        activeSelection = null
+        activeSelPage = -1
+        activeSelWords = emptyList()
+        activeSelRange = null
         notifyDataSetChanged()
     }
 
@@ -87,27 +94,38 @@ class PdfPageAdapter(
             renderJob?.cancel()
             val pv = binding.pageView
             pv.highlightMode = highlightMode
-            pv.selectMode = selectMode
             pv.commentPlacementMode = commentPlacementMode
             pv.activeHighlightColorHex = activeHighlightColorHex
             pv.onHighlightCreated = { rect -> onHighlightCreated(pageIndex, rect) }
-            pv.onSelectionDragged = { rect -> onSelectionDragged(pageIndex, rect) }
+            pv.onLongPressSelect = { nx, ny -> onLongPressSelect(pageIndex, nx, ny) }
+            pv.onSelectionUpdated = { text, lines, pt -> onSelectionUpdated(pageIndex, text, lines, pt) }
+            pv.onSelectionCleared = onSelectionCleared
             pv.onCommentPlaced = { nx, ny -> onCommentPlaced(pageIndex, nx, ny) }
             pv.onAnnotationTapped = onAnnotationTapped
 
             val pageAnns = annotationsByPage[pageIndex].orEmpty()
             val pageMatches = matchesByPage[pageIndex].orEmpty()
-            val selBoxes = activeSelection?.takeIf { it.first == pageIndex }?.second.orEmpty()
+            val isSelPage = pageIndex == activeSelPage
             val notePoint = pendingNote?.takeIf { it.first == pageIndex }?.let { it.second to it.third }
             val estAspect = engine.getEstimatedAspect(pageIndex)
 
             val cached = engine.getCachedBitmap(pageIndex, targetWidth)
-            pv.setPageData(cached, estAspect, readingMode, opacityPct, pageAnns, pageMatches, selBoxes, notePoint)
+            pv.setPageData(
+                cached, estAspect, readingMode, opacityPct, pageAnns, pageMatches,
+                if (isSelPage) activeSelWords else emptyList(),
+                if (isSelPage) activeSelRange else null,
+                notePoint
+            )
 
             if (cached == null) {
                 renderJob = scope.launch {
                     val bmp = engine.renderPage(pageIndex, targetWidth)
-                    pv.setPageData(bmp, estAspect, readingMode, opacityPct, pageAnns, pageMatches, selBoxes, notePoint)
+                    pv.setPageData(
+                        bmp, estAspect, readingMode, opacityPct, pageAnns, pageMatches,
+                        if (isSelPage) activeSelWords else emptyList(),
+                        if (isSelPage) activeSelRange else null,
+                        notePoint
+                    )
                 }
             }
         }

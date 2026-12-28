@@ -15,7 +15,6 @@
     <color name="text_secondary">#5D6470</color>
     <color name="text_tertiary">#8B93A1</color>
 
-    <!-- Vivid, saturated highlight palette -->
     <color name="hl_yellow">#FFEA00</color>
     <color name="hl_green">#00E676</color>
     <color name="hl_pink">#FF4081</color>

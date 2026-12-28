@@ -18,9 +18,7 @@ class TReaderApp : Application() {
         super.onCreate()
         preferences = AppPreferences(this)
         preferences.applyTheme()
-
         PDFBoxResourceLoader.init(this)
-
         val db = TReaderDatabase.getInstance(this)
         repository = PdfRepository(db.documentDao(), db.bookmarkDao(), db.annotationDao())
     }

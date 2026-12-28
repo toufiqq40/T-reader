@@ -16,7 +16,7 @@ import com.treader.pdf.databinding.SheetIndexBinding
 import com.treader.pdf.pdf.TocNode
 
 class IndexBottomSheet(
-    private val initialTab: Int, // 0 = Bookmarks, 1 = Collapsible TOC, 2 = Comments
+    private val initialTab: Int,
     private val currentPageBookmarked: Boolean,
     private val tocTree: List<TocNode>,
     private val bookmarks: List<BookmarkEntity>,
@@ -30,6 +30,7 @@ class IndexBottomSheet(
 
     private var _binding: SheetIndexBinding? = null
     private val binding get() = _binding!!
+    private val rowAdapter = RowAdapter()
 
     override fun getTheme(): Int = R.style.TReaderBottomSheet
 
@@ -40,6 +41,8 @@ class IndexBottomSheet(
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         binding.rvIndexItems.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvIndexItems.adapter = rowAdapter
+
         binding.btnIndexBack.setOnClickListener {
             dismiss()
             onBackToMenu()
@@ -69,6 +72,12 @@ class IndexBottomSheet(
         }
     }
 
+    private fun refreshTocInPlace() {
+        val flat = mutableListOf<TocNode>()
+        flattenVisibleToc(tocTree, flat)
+        rowAdapter.updateItems(flat.map { Row.Toc(it) })
+    }
+
     private fun showTab(tab: Int) {
         if (tab == 2) {
             binding.tabBookmarks.visibility = View.GONE
@@ -78,7 +87,7 @@ class IndexBottomSheet(
             binding.tvEmptyTab.text = "No comments or highlights yet."
             binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-            binding.rvIndexItems.adapter = RowAdapter(rows)
+            rowAdapter.updateItems(rows)
             return
         }
 
@@ -94,14 +103,14 @@ class IndexBottomSheet(
             binding.tvEmptyTab.text = "No bookmarks yet."
             binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-            binding.rvIndexItems.adapter = RowAdapter(rows)
+            rowAdapter.updateItems(rows)
         } else {
             val flat = mutableListOf<TocNode>()
             flattenVisibleToc(tocTree, flat)
             binding.tvEmptyTab.text = "This PDF has no embedded table of contents."
             binding.tvEmptyTab.visibility = if (flat.isEmpty()) View.VISIBLE else View.GONE
             binding.rvIndexItems.visibility = if (flat.isEmpty()) View.GONE else View.VISIBLE
-            binding.rvIndexItems.adapter = RowAdapter(flat.map { Row.Toc(it) })
+            rowAdapter.updateItems(flat.map { Row.Toc(it) })
         }
     }
 
@@ -111,7 +120,14 @@ class IndexBottomSheet(
         data class Ann(val item: AnnotationEntity) : Row()
     }
 
-    private inner class RowAdapter(private val items: List<Row>) : RecyclerView.Adapter<RowAdapter.VH>() {
+    private inner class RowAdapter : RecyclerView.Adapter<RowAdapter.VH>() {
+        private var items: List<Row> = emptyList()
+
+        fun updateItems(next: List<Row>) {
+            items = next
+            notifyDataSetChanged()
+        }
+
         inner class VH(val b: ItemIndexRowBinding) : RecyclerView.ViewHolder(b.root)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(
@@ -150,9 +166,10 @@ class IndexBottomSheet(
                             if (row.node.isExpanded) R.drawable.ic_chevron_down
                             else R.drawable.ic_chevron_right
                         )
+                        // Updates adapter in place -> preserves exact scroll position!
                         b.btnRowExpand.setOnClickListener {
                             row.node.isExpanded = !row.node.isExpanded
-                            showTab(1)
+                            refreshTocInPlace()
                         }
                     } else {
                         b.btnRowExpand.visibility = View.GONE

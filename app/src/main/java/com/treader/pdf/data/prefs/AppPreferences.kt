@@ -21,11 +21,16 @@ class AppPreferences(context: Context) {
             prefs.edit().putInt(KEY_READING_MODE, value.id).apply()
         }
 
-    /** Highlight alpha percentage (25..95), vivid default 60% */
     var highlightOpacityPct: Int
         get() = prefs.getInt(KEY_HIGHLIGHT_OPACITY, 60).coerceIn(25, 95)
         set(value) {
             prefs.edit().putInt(KEY_HIGHLIGHT_OPACITY, value.coerceIn(25, 95)).apply()
+        }
+
+    var autoRotateEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_ROTATE, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_ROTATE, value).apply()
         }
 
     fun applyTheme() {
@@ -36,5 +41,6 @@ class AppPreferences(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_READING_MODE = "reading_mode"
         private const val KEY_HIGHLIGHT_OPACITY = "highlight_opacity"
+        private const val KEY_AUTO_ROTATE = "auto_rotate"
     }
 }

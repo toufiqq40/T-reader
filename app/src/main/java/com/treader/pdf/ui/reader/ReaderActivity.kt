@@ -3,6 +3,7 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
@@ -30,7 +31,6 @@ import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
-import com.treader.pdf.pdf.TextSelectionResult
 import com.treader.pdf.pdf.TocNode
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -57,14 +57,19 @@ class ReaderActivity : AppCompatActivity() {
     private var readingMode = ReadingMode.NORMAL
     private var activeColorHex = "#FFEA00"
     private var opacityPct = 60
+    private var autoRotate = true
 
     private var highlightActive = false
-    private var selectActive = false
     private var commentModeActive = false
     private var isDraggingPagePill = false
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
-    private var pendingSelection: Pair<Int, TextSelectionResult>? = null
+    private var pendingSnippet: String = ""
+
+    private var selPageIdx: Int = -1
+    private var selText: String = ""
+    private var selLineRects: List<RectF> = emptyList()
+    private var selNoteAnchor: Pair<Float, Float> = 0.85f to 0.2f
 
     private var tocTree: List<TocNode> = emptyList()
     private var bookmarks: List<BookmarkEntity> = emptyList()
@@ -79,6 +84,9 @@ class ReaderActivity : AppCompatActivity() {
 
         readingMode = app.preferences.defaultReadingMode
         opacityPct = app.preferences.highlightOpacityPct
+        autoRotate = app.preferences.autoRotateEnabled
+        applyOrientation()
+
         handleIntent(intent)
         setupControls()
     }
@@ -87,6 +95,17 @@ class ReaderActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = if (autoRotate) {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        binding.btnRotate.setColorFilter(
+            getColor(if (autoRotate) R.color.accent_blue else R.color.text_primary)
+        )
     }
 
     private fun handleIntent(incoming: Intent?) {
@@ -133,7 +152,15 @@ class ReaderActivity : AppCompatActivity() {
                     targetWidth = screenW,
                     initialOpacityPct = opacityPct,
                     onHighlightCreated = { pageIdx, rect -> createHighlight(pageIdx, rect) },
-                    onSelectionDragged = { pageIdx, rect -> performTextSelection(pageIdx, rect) },
+                    onLongPressSelect = { pageIdx, nx, ny -> startWordSelection(pageIdx, nx, ny) },
+                    onSelectionUpdated = { pageIdx, text, lines, pt ->
+                        selPageIdx = pageIdx
+                        selText = text
+                        selLineRects = lines
+                        selNoteAnchor = pt
+                        binding.selectionActionBar.visibility = View.VISIBLE
+                    },
+                    onSelectionCleared = { clearActiveSelection() },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
                     onAnnotationTapped = { ann -> showAnnotationDialog(ann) }
                 ).also { it.readingMode = readingMode }
@@ -178,6 +205,17 @@ class ReaderActivity : AppCompatActivity() {
     private fun setupControls() {
         binding.btnBack.setOnClickListener { finish() }
 
+        binding.btnRotate.setOnClickListener {
+            autoRotate = !autoRotate
+            app.preferences.autoRotateEnabled = autoRotate
+            applyOrientation()
+            Toast.makeText(
+                this,
+                if (autoRotate) "Auto-rotate ON" else "Rotation locked (Portrait)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
         binding.zoomLayout.isRecyclerScrolling = {
             binding.rvPages.scrollState != RecyclerView.SCROLL_STATE_IDLE
         }
@@ -191,7 +229,6 @@ class ReaderActivity : AppCompatActivity() {
         }
         binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
-        // Scroll sync -> movable right-edge page pill
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (isDraggingPagePill) return
@@ -205,7 +242,7 @@ class ReaderActivity : AppCompatActivity() {
             }
         })
 
-        // Hold & drag page number pill to fly through the PDF instantly!
+        // Hold & drag movable right-edge page number pill
         binding.tvPagePill.setOnTouchListener { v, ev ->
             val total = renderEngine?.pageCount ?: 1
             val maxY = (binding.canvasContainer.height - v.height - 24).coerceAtLeast(1)
@@ -242,43 +279,49 @@ class ReaderActivity : AppCompatActivity() {
         binding.btnShare.setOnClickListener { shareCurrentPdf() }
         binding.btnMenu.setOnClickListener { openMenuSheet() }
 
-        // Bottom tools
-        binding.toolSelect.setOnClickListener { toggleSelectMode() }
+        // Clean 4-button bottom bar
         binding.toolComment.setOnClickListener { toggleCommentPlacementMode() }
         binding.toolHighlight.setOnClickListener { toggleHighlightMode() }
         binding.toolBookmark.setOnClickListener { toggleCurrentBookmark() }
         binding.toolToc.setOnClickListener { openIndexSheet(1) }
 
-        // Selection floating bar actions
+        // Long-press text selection floating actions
         binding.btnSelCopy.setOnClickListener {
-            val sel = pendingSelection?.second ?: return@setOnClickListener
-            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("PDF Text", sel.text))
-            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+            if (selText.isNotEmpty()) {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("PDF Text", selText))
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+            }
             clearActiveSelection()
         }
         binding.btnSelHighlight.setOnClickListener {
-            val (pageIdx, sel) = pendingSelection ?: return@setOnClickListener
-            lifecycleScope.launch {
-                for (lr in sel.lineRects) {
-                    repo.insertAnnotation(
-                        AnnotationEntity(
-                            fileHash = fileHash,
-                            pageIndex = pageIdx,
-                            left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
-                            colorHex = activeColorHex,
-                            snippet = sel.text.take(180)
+            val page = selPageIdx
+            val lines = selLineRects
+            val snippet = selText.take(180)
+            if (page >= 0 && lines.isNotEmpty()) {
+                lifecycleScope.launch {
+                    for (lr in lines) {
+                        repo.insertAnnotation(
+                            AnnotationEntity(
+                                fileHash = fileHash,
+                                pageIndex = page,
+                                left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
+                                colorHex = activeColorHex,
+                                snippet = snippet
+                            )
                         )
-                    )
+                    }
+                    Toast.makeText(this@ReaderActivity, "Highlighted", Toast.LENGTH_SHORT).show()
                 }
-                Toast.makeText(this@ReaderActivity, "Highlighted selection", Toast.LENGTH_SHORT).show()
             }
             clearActiveSelection()
         }
         binding.btnSelNote.setOnClickListener {
-            val (pageIdx, sel) = pendingSelection ?: return@setOnClickListener
+            val p = selPageIdx
+            val anchor = selNoteAnchor
+            val snip = selText.take(120)
             clearActiveSelection()
-            beginCommentInput(pageIdx, sel.unionRect.right.coerceIn(0.1f, 0.9f), sel.unionRect.top.coerceIn(0.1f, 0.9f), sel.text.take(120))
+            if (p >= 0) beginCommentInput(p, anchor.first, anchor.second, snip)
         }
         binding.btnSelClose.setOnClickListener { clearActiveSelection() }
 
@@ -345,6 +388,47 @@ class ReaderActivity : AppCompatActivity() {
         binding.btnFindPrev.setOnClickListener { stepMatch(-1) }
     }
 
+    private fun startWordSelection(pageIndex: Int, nx: Float, ny: Float) {
+        val te = textEngine
+        if (te == null) {
+            Toast.makeText(this, "Indexing text… try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val words = te.getWordsForPage(pageIndex)
+            if (words.isEmpty()) {
+                Toast.makeText(this@ReaderActivity, "No selectable text on this page", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            var bestIdx = 0
+            var bestDist = Float.MAX_VALUE
+            for (i in words.indices) {
+                val r = words[i].rect
+                val dx = r.centerX() - nx
+                val dy = (r.centerY() - ny) * 1.4f
+                val d = dx * dx + dy * dy
+                if (d < bestDist) {
+                    bestDist = d
+                    bestIdx = i
+                }
+            }
+            selPageIdx = pageIndex
+            selText = words[bestIdx].text
+            selLineRects = listOf(RectF(words[bestIdx].rect))
+            selNoteAnchor = words[bestIdx].rect.right.coerceIn(0.1f, 0.9f) to words[bestIdx].rect.top.coerceIn(0.1f, 0.9f)
+            pageAdapter?.setWordSelection(pageIndex, words, bestIdx, bestIdx)
+            binding.selectionActionBar.visibility = View.VISIBLE
+        }
+    }
+
+    private fun clearActiveSelection() {
+        selPageIdx = -1
+        selText = ""
+        selLineRects = emptyList()
+        pageAdapter?.clearSelection()
+        binding.selectionActionBar.visibility = View.GONE
+    }
+
     private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
         val total = renderEngine?.pageCount ?: 1
         binding.tvPagePill.text = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
@@ -365,12 +449,6 @@ class ReaderActivity : AppCompatActivity() {
             binding.ivToolHighlight.setColorFilter(getColor(R.color.text_primary))
             binding.tvToolHighlight.setTextColor(getColor(R.color.text_secondary))
         }
-        if (selectActive) {
-            selectActive = false
-            pageAdapter?.selectMode = false
-            binding.ivToolSelect.setColorFilter(getColor(R.color.text_primary))
-            binding.tvToolSelect.setTextColor(getColor(R.color.text_secondary))
-        }
         if (commentModeActive) {
             commentModeActive = false
             pageAdapter?.commentPlacementMode = false
@@ -380,20 +458,6 @@ class ReaderActivity : AppCompatActivity() {
         binding.tvModeHint.visibility = View.GONE
         binding.zoomLayout.interactionLocked = false
         clearActiveSelection()
-    }
-
-    private fun toggleSelectMode() {
-        val enable = !selectActive
-        clearAllModes()
-        if (enable) {
-            selectActive = true
-            pageAdapter?.selectMode = true
-            binding.zoomLayout.interactionLocked = true
-            binding.tvModeHint.text = "Drag over text to select & copy"
-            binding.tvModeHint.visibility = View.VISIBLE
-            binding.ivToolSelect.setColorFilter(getColor(R.color.accent_blue))
-            binding.tvToolSelect.setTextColor(getColor(R.color.accent_blue))
-        }
     }
 
     private fun toggleHighlightMode() {
@@ -425,33 +489,6 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
-    private fun performTextSelection(pageIndex: Int, rect: RectF) {
-        val te = textEngine
-        if (te == null) {
-            Toast.makeText(this, "Indexing text… try again in a moment", Toast.LENGTH_SHORT).show()
-            return
-        }
-        lifecycleScope.launch {
-            val res = te.selectTextInRect(pageIndex, rect)
-            if (res == null) {
-                Toast.makeText(this@ReaderActivity, "No selectable text found here", Toast.LENGTH_SHORT).show()
-            } else {
-                pendingSelection = pageIndex to res
-                pageAdapter?.setSelection(pageIndex, res.lineRects)
-                binding.tvModeHint.visibility = View.GONE
-                binding.selectionActionBar.visibility = View.VISIBLE
-            }
-        }
-    }
-
-    private fun clearActiveSelection() {
-        pendingSelection = null
-        pageAdapter?.clearSelection()
-        binding.selectionActionBar.visibility = View.GONE
-    }
-
-    private var pendingSnippet: String = ""
-
     private fun beginCommentInput(pageIndex: Int, nx: Float, ny: Float, snippet: String = "") {
         pendingCommentPos = Triple(pageIndex, nx, ny)
         pendingSnippet = snippet
@@ -474,10 +511,8 @@ class ReaderActivity : AppCompatActivity() {
                     AnnotationEntity(
                         fileHash = fileHash,
                         pageIndex = pos.first,
-                        left = pos.second,
-                        top = pos.third,
-                        right = pos.second + 0.05f,
-                        bottom = pos.third + 0.05f,
+                        left = pos.second, top = pos.third,
+                        right = pos.second + 0.05f, bottom = pos.third + 0.05f,
                         colorHex = "#FFD60A",
                         snippet = label,
                         note = text,
@@ -632,14 +667,14 @@ class ReaderActivity : AppCompatActivity() {
     private fun createHighlight(pageIndex: Int, rect: RectF) {
         if (fileHash.isEmpty()) return
         lifecycleScope.launch {
-            val extracted = textEngine?.selectTextInRect(pageIndex, rect)?.text.orEmpty()
+            val extracted = textEngine?.extractSnippetInRect(pageIndex, rect).orEmpty()
             repo.insertAnnotation(
                 AnnotationEntity(
                     fileHash = fileHash,
                     pageIndex = pageIndex,
                     left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom,
                     colorHex = activeColorHex,
-                    snippet = extracted.take(180)
+                    snippet = extracted
                 )
             )
         }
