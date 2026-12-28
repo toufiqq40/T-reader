@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">T-reader</string>
+    <string name="welcome_back">Welcome back</string>
+    <string name="tab_recent">Recent</string>
+    <string name="tab_starred">Starred</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_files">Files</string>
+    <string name="search_recents_hint">Search recent PDFs</string>
+    <string name="open_pdf">Open PDF</string>
+    <string name="empty_recent_title">No recent PDFs</string>
+    <string name="empty_recent_subtitle">Tap + to open a PDF, or open any PDF from your file browser and choose T-reader.</string>
+    <string name="empty_starred_title">No starred PDFs</string>
+    <string name="empty_starred_subtitle">Tap the star inside a document menu to keep important study PDFs here.</string>
+    <string name="find_hint">Find in document…</string>
+    <string name="settings_title">Settings</string>
+    <string name="set_default_title">Set as default PDF reader</string>
+    <string name="set_default_subtitle">Opens Android App Info → Open by default so PDFs open straight in T-reader.</string>
+    <string name="reading_mode_title">Default reading mode</string>
+    <string name="theme_title">App theme</string>
+    <string name="backup_export_title">Export notes &amp; bookmarks</string>
+    <string name="backup_export_subtitle">Save all study data as a portable .json backup file.</string>
+    <string name="backup_import_title">Import backup</string>
+    <string name="backup_import_subtitle">Restore or merge bookmarks, highlights, and notes from a .json file.</string>
+    <string name="clear_cache_title">Clear thumbnail cache</string>
+    <string name="reopen_prompt">Access to this folder expired. Re-open the PDF from your file browser — your page, bookmarks, and notes will restore instantly.</string>
+</resources>

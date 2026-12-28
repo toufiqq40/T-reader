@@ -1,0 +1,67 @@
+package com.treader.pdf.ui.home
+
+import android.graphics.BitmapFactory
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.treader.pdf.data.db.PdfDocumentEntity
+import com.treader.pdf.databinding.ItemRecentPdfBinding
+import com.treader.pdf.pdf.PdfRenderEngine
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class RecentAdapter(
+    private val onClick: (PdfDocumentEntity) -> Unit,
+    private val onMoreClick: (View, PdfDocumentEntity) -> Unit
+) : ListAdapter<PdfDocumentEntity, RecentAdapter.Holder>(Diff) {
+
+    private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+
+    inner class Holder(private val binding: ItemRecentPdfBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+
+        fun bind(item: PdfDocumentEntity) {
+            binding.tvTitle.text = item.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
+
+            val dateStr = dateFmt.format(Date(item.lastOpenedAt))
+            val sizeStr = formatBytes(item.fileSize)
+            binding.tvMeta.text = if (sizeStr.isNotEmpty()) "PDF • $dateStr • $sizeStr" else "PDF • $dateStr"
+            binding.ivStarIndicator.visibility = if (item.isStarred) View.VISIBLE else View.GONE
+
+            val thumbFile = PdfRenderEngine.getThumbnailFile(binding.root.context, item.fileHash)
+            if (thumbFile.exists() && thumbFile.length() > 0) {
+                binding.ivThumb.setImageBitmap(BitmapFactory.decodeFile(thumbFile.absolutePath))
+                binding.ivThumb.visibility = View.VISIBLE
+                binding.tvPdfBadge.visibility = View.GONE
+            } else {
+                binding.ivThumb.setImageDrawable(null)
+                binding.ivThumb.visibility = View.GONE
+                binding.tvPdfBadge.visibility = View.VISIBLE
+            }
+
+            binding.root.setOnClickListener { onClick(item) }
+            binding.btnMore.setOnClickListener { onMoreClick(it, item) }
+        }
+
+        private fun formatBytes(bytes: Long): String = when {
+            bytes <= 0L -> ""
+            bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024f)
+            else -> "%.1f MB".format(bytes / (1024f * 1024f))
+        }
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(
+        ItemRecentPdfBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+    )
+
+    override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(getItem(position))
+
+    object Diff : DiffUtil.ItemCallback<PdfDocumentEntity>() {
+        override fun areItemsTheSame(a: PdfDocumentEntity, b: PdfDocumentEntity) = a.fileHash == b.fileHash
+        override fun areContentsTheSame(a: PdfDocumentEntity, b: PdfDocumentEntity) = a == b
+    }
+}

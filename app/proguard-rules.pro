@@ -1,0 +1,8 @@
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class com.tom_roush.harmony.** { *; }
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
+-dontwarn org.bouncycastle.**
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *

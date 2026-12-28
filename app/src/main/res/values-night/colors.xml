@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_red">#FA0F00</color>
+    <color name="brand_red_soft">#2E1110</color>
+    <color name="accent_blue">#74B9FF</color>
+
+    <!-- True Acrobat Android OLED Black & Graphite Chrome -->
+    <color name="bg_app">#000000</color>
+    <color name="bg_chrome">#1B1B1B</color>
+    <color name="bg_sheet">#1E1E1E</color>
+    <color name="bg_reader_canvas">#121212</color>
+    <color name="divider">#2A2A2A</color>
+    <color name="btn_active_bg">#333333</color>
+
+    <color name="text_primary">#F5F5F5</color>
+    <color name="text_secondary">#9E9E9E</color>
+    <color name="text_tertiary">#757575</color>
+    <color name="page_badge_bg">#D91F1F1F</color>
+</resources>

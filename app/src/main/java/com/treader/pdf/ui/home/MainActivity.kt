@@ -1,0 +1,158 @@
+package com.treader.pdf.ui.home
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.PopupMenu
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.addTextChangedListener
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.treader.pdf.R
+import com.treader.pdf.TReaderApp
+import com.treader.pdf.data.db.PdfDocumentEntity
+import com.treader.pdf.databinding.ActivityMainBinding
+import com.treader.pdf.ui.reader.ReaderActivity
+import com.treader.pdf.ui.settings.SettingsActivity
+import kotlinx.coroutines.launch
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var adapter: RecentAdapter
+    private var allRecents: List<PdfDocumentEntity> = emptyList()
+    private var showingStarredTab = false
+
+    private val openPdfLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+            }
+            launchReader(uri)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val repo = (application as TReaderApp).repository
+
+        adapter = RecentAdapter(
+            onClick = { doc -> openRecentDocument(doc) },
+            onMoreClick = { anchor, doc ->
+                PopupMenu(this, anchor).apply {
+                    menu.add(0, 1, 0, "Open")
+                    menu.add(0, 2, 1, if (doc.isStarred) "Unstar" else "Add to Starred")
+                    menu.add(0, 3, 2, "Remove from Recents")
+                    setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            1 -> openRecentDocument(doc)
+                            2 -> lifecycleScope.launch { repo.setStarred(doc.fileHash, !doc.isStarred) }
+                            3 -> lifecycleScope.launch { repo.deleteDocument(doc.fileHash) }
+                        }
+                        true
+                    }
+                }.show()
+            }
+        )
+
+        binding.rvRecents.layoutManager = LinearLayoutManager(this)
+        binding.rvRecents.adapter = adapter
+
+        binding.tabRecent.setOnClickListener { selectTab(false) }
+        binding.tabStarred.setOnClickListener { selectTab(true) }
+
+        binding.fabOpenPdf.setOnClickListener { pickPdf() }
+        binding.navFiles.setOnClickListener { pickPdf() }
+        binding.btnSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        binding.btnSearchRecents.setOnClickListener {
+            val showing = binding.searchInputLayout.visibility == View.VISIBLE
+            binding.searchInputLayout.visibility = if (showing) View.GONE else View.VISIBLE
+            if (showing) {
+                binding.etSearchRecents.text?.clear()
+                filterList("")
+            } else {
+                binding.etSearchRecents.requestFocus()
+            }
+        }
+
+        binding.etSearchRecents.addTextChangedListener { editable ->
+            filterList(editable?.toString().orEmpty())
+        }
+
+        lifecycleScope.launch {
+            repo.observeRecents().collect { list ->
+                allRecents = list
+                filterList(binding.etSearchRecents.text?.toString().orEmpty())
+            }
+        }
+    }
+
+    private fun selectTab(starred: Boolean) {
+        showingStarredTab = starred
+        binding.tvTabRecent.setTextColor(getColor(if (!starred) R.color.text_primary else R.color.text_secondary))
+        binding.tvTabStarred.setTextColor(getColor(if (starred) R.color.text_primary else R.color.text_secondary))
+        binding.indRecent.visibility = if (!starred) View.VISIBLE else View.INVISIBLE
+        binding.indStarred.visibility = if (starred) View.VISIBLE else View.INVISIBLE
+        filterList(binding.etSearchRecents.text?.toString().orEmpty())
+    }
+
+    private fun pickPdf() {
+        openPdfLauncher.launch(arrayOf("application/pdf"))
+    }
+
+    private fun filterList(query: String) {
+        val base = if (showingStarredTab) allRecents.filter { it.isStarred } else allRecents
+        val q = query.trim().lowercase()
+        val filtered = if (q.isEmpty()) base else base.filter { it.displayName.lowercase().contains(q) }
+
+        adapter.submitList(filtered)
+        binding.tvRecentCount.text = if (filtered.isEmpty()) "" else "${filtered.size}"
+
+        val empty = filtered.isEmpty()
+        binding.emptyState.visibility = if (empty) View.VISIBLE else View.GONE
+        binding.rvRecents.visibility = if (empty) View.GONE else View.VISIBLE
+        if (empty) {
+            binding.tvEmptyTitle.text = getString(
+                if (showingStarredTab) R.string.empty_starred_title else R.string.empty_recent_title
+            )
+            binding.tvEmptySubtitle.text = getString(
+                if (showingStarredTab) R.string.empty_starred_subtitle else R.string.empty_recent_subtitle
+            )
+        }
+    }
+
+    private fun openRecentDocument(doc: PdfDocumentEntity) {
+        if (doc.lastUri.isBlank()) {
+            Toast.makeText(this, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
+            return
+        }
+        val uri = Uri.parse(doc.lastUri)
+        val canRead = try {
+            contentResolver.openInputStream(uri)?.use { true } ?: false
+        } catch (_: Exception) {
+            false
+        }
+        if (canRead) launchReader(uri)
+        else Toast.makeText(this, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
+    }
+
+    private fun launchReader(uri: Uri) {
+        startActivity(Intent(this, ReaderActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = uri
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+    }
+}
