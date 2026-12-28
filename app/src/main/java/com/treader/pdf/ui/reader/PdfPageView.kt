@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.pdf.ReadingMode
+import kotlin.math.abs
 
 class PdfPageView @JvmOverloads constructor(
     context: Context,
@@ -23,11 +24,17 @@ class PdfPageView @JvmOverloads constructor(
     private var readingMode: ReadingMode = ReadingMode.NORMAL
     private var annotations: List<AnnotationEntity> = emptyList()
     private var searchRects: List<Pair<RectF, Boolean>> = emptyList()
+    private var selectionRects: List<RectF> = emptyList()
     private var pendingNotePoint: Pair<Float, Float>? = null
+    private var highlightAlpha: Int = 153 // 60% vivid default
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val searchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val selectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(105, 47, 128, 237)
+        style = Paint.Style.FILL
+    }
     private val noteFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FFD60A")
         style = Paint.Style.FILL
@@ -46,35 +53,44 @@ class PdfPageView @JvmOverloads constructor(
     private val previewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
     var highlightMode: Boolean = false
+    var selectMode: Boolean = false
     var commentPlacementMode: Boolean = false
-    var activeHighlightColorHex: String = "#FFE066"
+    var activeHighlightColorHex: String = "#FFEA00"
+
     var onHighlightCreated: ((RectF) -> Unit)? = null
+    var onSelectionDragged: ((RectF) -> Unit)? = null
     var onCommentPlaced: ((nx: Float, ny: Float) -> Unit)? = null
     var onAnnotationTapped: ((AnnotationEntity) -> Unit)? = null
 
     private var dragStartX = 0f
     private var dragStartY = 0f
     private var dragRect: RectF? = null
+    private var downTouchX = 0f
+    private var downTouchY = 0f
 
     fun setPageData(
         bmp: Bitmap?,
         estimatedAspect: Float,
         mode: ReadingMode,
+        opacityPct: Int,
         pageAnnotations: List<AnnotationEntity>,
         matches: List<Pair<RectF, Boolean>>,
+        selectedBoxes: List<RectF>,
         pendingNote: Pair<Float, Float>? = null
     ) {
         val nextAspect = if (bmp != null && bmp.width > 0) {
             bmp.height.toFloat() / bmp.width.toFloat()
         } else estimatedAspect
 
-        val aspectChanged = kotlin.math.abs(nextAspect - aspectRatio) > 0.02f
+        val aspectChanged = abs(nextAspect - aspectRatio) > 0.02f
         aspectRatio = nextAspect
         bitmap = bmp
         readingMode = mode
+        highlightAlpha = ((opacityPct.coerceIn(25, 95) / 100f) * 255f).toInt()
         bitmapPaint.colorFilter = mode.createColorFilter()
         annotations = pageAnnotations
         searchRects = matches
+        selectionRects = selectedBoxes
         pendingNotePoint = pendingNote
 
         if (aspectChanged) requestLayout()
@@ -101,50 +117,50 @@ class PdfPageView @JvmOverloads constructor(
 
         // Search match boxes
         for ((normRect, isCurrent) in searchRects) {
-            searchPaint.color = if (isCurrent) Color.argb(150, 250, 15, 0)
-            else Color.argb(105, 255, 159, 28)
-            val r = RectF(
-                normRect.left * width,
-                normRect.top * height,
-                normRect.right * width,
-                normRect.bottom * height
-            )
+            searchPaint.color = if (isCurrent) Color.argb(165, 250, 15, 0)
+            else Color.argb(120, 255, 159, 28)
+            val r = RectF(normRect.left * width, normRect.top * height, normRect.right * width, normRect.bottom * height)
             canvas.drawRoundRect(r, 4f, 4f, searchPaint)
         }
 
-        // Highlights & sticky notes
+        // Vivid highlights & sticky notes
         for (ann in annotations) {
             if (ann.isStickyNote) {
                 drawNoteBubble(canvas, ann.left * width, ann.top * height, selected = false)
             } else {
                 val baseColor = try { Color.parseColor(ann.colorHex) } catch (_: Exception) { Color.YELLOW }
                 highlightPaint.color = Color.argb(
-                    if (readingMode == ReadingMode.INVERTED_DARK) 95 else 115,
+                    highlightAlpha,
                     Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor)
                 )
-                val r = RectF(
-                    ann.left * width,
-                    ann.top * height,
-                    ann.right * width,
-                    ann.bottom * height
-                )
-                canvas.drawRoundRect(r, 6f, 6f, highlightPaint)
+                val r = RectF(ann.left * width, ann.top * height, ann.right * width, ann.bottom * height)
+                canvas.drawRoundRect(r, 5f, 5f, highlightPaint)
                 if (ann.note.isNotBlank()) {
                     drawNoteBubble(canvas, r.right, r.top, selected = false, scale = 0.72f)
                 }
             }
         }
 
-        // Pending comment icon (dashed blue selection ring like Acrobat!)
+        // Selected text boxes
+        for (sr in selectionRects) {
+            val r = RectF(sr.left * width, sr.top * height, sr.right * width, sr.bottom * height)
+            canvas.drawRoundRect(r, 4f, 4f, selectPaint)
+        }
+
+        // Pending comment icon (dashed blue selection ring)
         pendingNotePoint?.let { (nx, ny) ->
             drawNoteBubble(canvas, nx * width, ny * height, selected = true)
         }
 
-        // Active highlight drag preview
+        // Active drag preview
         dragRect?.let { r ->
-            val baseColor = try { Color.parseColor(activeHighlightColorHex) } catch (_: Exception) { Color.YELLOW }
-            previewPaint.color = Color.argb(115, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
-            canvas.drawRoundRect(r, 6f, 6f, previewPaint)
+            if (selectMode) {
+                canvas.drawRoundRect(r, 4f, 4f, selectPaint)
+            } else {
+                val baseColor = try { Color.parseColor(activeHighlightColorHex) } catch (_: Exception) { Color.YELLOW }
+                previewPaint.color = Color.argb(highlightAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+                canvas.drawRoundRect(r, 5f, 5f, previewPaint)
+            }
         }
     }
 
@@ -160,7 +176,8 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (highlightMode) {
+        // 1. Drag modes (Highlight OR Text Select)
+        if (highlightMode || selectMode) {
             parent?.requestDisallowInterceptTouchEvent(true)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -187,43 +204,71 @@ class PdfPageView @JvmOverloads constructor(
                     dragRect = null
                     invalidate()
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    if (finalRect != null && finalRect.width() > 24f && finalRect.height() > 14f && width > 0 && height > 0) {
-                        onHighlightCreated?.invoke(
-                            RectF(
-                                (finalRect.left / width).coerceIn(0f, 1f),
-                                (finalRect.top / height).coerceIn(0f, 1f),
-                                (finalRect.right / width).coerceIn(0f, 1f),
-                                (finalRect.bottom / height).coerceIn(0f, 1f)
-                            )
+                    if (finalRect != null && finalRect.width() > 20f && finalRect.height() > 14f && width > 0 && height > 0) {
+                        val norm = RectF(
+                            (finalRect.left / width).coerceIn(0f, 1f),
+                            (finalRect.top / height).coerceIn(0f, 1f),
+                            (finalRect.right / width).coerceIn(0f, 1f),
+                            (finalRect.bottom / height).coerceIn(0f, 1f)
                         )
+                        if (selectMode) onSelectionDragged?.invoke(norm)
+                        else onHighlightCreated?.invoke(norm)
                     }
                     return true
                 }
             }
         }
 
-        if (commentPlacementMode && event.actionMasked == MotionEvent.ACTION_UP) {
-            val nx = (event.x / width.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
-            val ny = (event.y / height.coerceAtLeast(1)).coerceIn(0.05f, 0.95f)
-            onCommentPlaced?.invoke(nx, ny)
-            return true
+        // 2. Comment placement mode (MUST return true on ACTION_DOWN so ACTION_UP arrives!)
+        if (commentPlacementMode) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downTouchX = event.x
+                    downTouchY = event.y
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (abs(event.x - downTouchX) < 36f && abs(event.y - downTouchY) < 36f) {
+                        val nx = (event.x / width.coerceAtLeast(1)).coerceIn(0.06f, 0.94f)
+                        val ny = (event.y / height.coerceAtLeast(1)).coerceIn(0.06f, 0.94f)
+                        onCommentPlaced?.invoke(nx, ny)
+                    }
+                    return true
+                }
+            }
         }
 
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            val nx = event.x / width.coerceAtLeast(1)
-            val ny = event.y / height.coerceAtLeast(1)
-            val hit = annotations.firstOrNull { ann ->
+        // 3. Tapping existing sticky notes / highlights in normal reading mode
+        val hitTest: (Float, Float) -> AnnotationEntity? = { x, y ->
+            val nx = x / width.coerceAtLeast(1)
+            val ny = y / height.coerceAtLeast(1)
+            annotations.firstOrNull { ann ->
                 if (ann.isStickyNote) {
                     val dx = (ann.left - nx) * width
                     val dy = (ann.top - ny) * height
-                    (dx * dx + dy * dy) <= 40f * 40f
+                    (dx * dx + dy * dy) <= 44f * 44f
                 } else {
                     nx in ann.left..ann.right && ny in ann.top..ann.bottom
                 }
             }
-            if (hit != null) {
-                onAnnotationTapped?.invoke(hit)
-                return true
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (hitTest(event.x, event.y) != null) {
+                    downTouchX = event.x
+                    downTouchY = event.y
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (abs(event.x - downTouchX) < 32f && abs(event.y - downTouchY) < 32f) {
+                    val hit = hitTest(event.x, event.y)
+                    if (hit != null) {
+                        onAnnotationTapped?.invoke(hit)
+                        return true
+                    }
+                }
             }
         }
 

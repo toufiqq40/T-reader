@@ -8,7 +8,6 @@ class AppPreferences(context: Context) {
 
     private val prefs = context.getSharedPreferences("treader_prefs", Context.MODE_PRIVATE)
 
-    // Default to OLED Dark just like Acrobat Android screenshots
     var themeMode: Int
         get() = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_YES)
         set(value) {
@@ -22,6 +21,13 @@ class AppPreferences(context: Context) {
             prefs.edit().putInt(KEY_READING_MODE, value.id).apply()
         }
 
+    /** Highlight alpha percentage (25..95), vivid default 60% */
+    var highlightOpacityPct: Int
+        get() = prefs.getInt(KEY_HIGHLIGHT_OPACITY, 60).coerceIn(25, 95)
+        set(value) {
+            prefs.edit().putInt(KEY_HIGHLIGHT_OPACITY, value.coerceIn(25, 95)).apply()
+        }
+
     fun applyTheme() {
         AppCompatDelegate.setDefaultNightMode(themeMode)
     }
@@ -29,5 +35,6 @@ class AppPreferences(context: Context) {
     companion object {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_READING_MODE = "reading_mode"
+        private const val KEY_HIGHLIGHT_OPACITY = "highlight_opacity"
     }
 }

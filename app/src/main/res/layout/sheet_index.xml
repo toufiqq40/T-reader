@@ -13,7 +13,6 @@
         android:layout_gravity="center_horizontal"
         android:background="@drawable/bg_sheet_handle" />
 
-    <!-- Header: < Back + Bookmarks | Table of Contents -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="52dp"
@@ -97,7 +96,6 @@
             android:layout_height="40dp" />
     </LinearLayout>
 
-    <!-- Add bookmark to this page action row -->
     <LinearLayout
         android:id="@+id/rowAddCurrentBookmark"
         android:layout_width="match_parent"
@@ -134,7 +132,7 @@
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvIndexItems"
         android:layout_width="match_parent"
-        android:layout_height="340dp"
+        android:layout_height="360dp"
         android:clipToPadding="false"
         android:paddingBottom="16dp" />
 

@@ -136,7 +136,7 @@ object BackupManager {
                             top = o.getDouble("top").toFloat(),
                             right = o.getDouble("right").toFloat(),
                             bottom = o.getDouble("bottom").toFloat(),
-                            colorHex = o.optString("colorHex", "#FFE066"),
+                            colorHex = o.optString("colorHex", "#FFEA00"),
                             snippet = o.optString("snippet", ""),
                             note = o.optString("note", ""),
                             isStickyNote = o.optBoolean("isStickyNote", false),

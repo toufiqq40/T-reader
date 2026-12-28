@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Acrobat Android signature red + action blue -->
     <color name="brand_red">#FA0F00</color>
     <color name="brand_red_soft">#2E1110</color>
     <color name="accent_blue">#6CB4FF</color>
-    <color name="accent_blue_dark">#1A1A1A</color>
 
-    <!-- Light theme (optional toggle) -->
     <color name="bg_app">#F5F6F8</color>
     <color name="bg_chrome">#FFFFFF</color>
     <color name="bg_sheet">#FFFFFF</color>
@@ -18,14 +15,14 @@
     <color name="text_secondary">#5D6470</color>
     <color name="text_tertiary">#8B93A1</color>
 
-    <!-- Highlights & Sticky Note -->
-    <color name="hl_yellow">#FFE066</color>
-    <color name="hl_green">#8CE99A</color>
-    <color name="hl_pink">#FFA8C5</color>
-    <color name="hl_blue">#74C0FC</color>
+    <!-- Vivid, saturated highlight palette -->
+    <color name="hl_yellow">#FFEA00</color>
+    <color name="hl_green">#00E676</color>
+    <color name="hl_pink">#FF4081</color>
+    <color name="hl_blue">#00B0FF</color>
     <color name="note_yellow">#FFD60A</color>
 
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
-    <color name="page_badge_bg">#CC1E1E1E</color>
+    <color name="page_badge_bg">#E61C1C1C</color>
 </resources>

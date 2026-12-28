@@ -14,7 +14,6 @@
         android:layout_gravity="center_horizontal"
         android:background="@drawable/bg_sheet_handle" />
 
-    <!-- File Header + Star Toggle -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -64,7 +63,6 @@
         android:layout_marginHorizontal="16dp"
         android:background="@color/divider" />
 
-    <!-- View settings -->
     <LinearLayout
         android:id="@+id/rowViewSettings"
         android:layout_width="match_parent"
@@ -97,7 +95,6 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- Pages (Jump) -->
     <LinearLayout
         android:id="@+id/rowPages"
         android:layout_width="match_parent"
@@ -130,7 +127,6 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- Bookmarks & Table of Contents -->
     <LinearLayout
         android:id="@+id/rowBookmarksToc"
         android:layout_width="match_parent"
@@ -163,7 +159,6 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- Comment List -->
     <LinearLayout
         android:id="@+id/rowCommentList"
         android:layout_width="match_parent"
@@ -196,7 +191,6 @@
             app:tint="@color/text_secondary" />
     </LinearLayout>
 
-    <!-- Add bookmark -->
     <LinearLayout
         android:id="@+id/rowAddBookmark"
         android:layout_width="match_parent"

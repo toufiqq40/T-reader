@@ -1,15 +1,19 @@
 package com.treader.pdf.ui.reader
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -26,7 +30,8 @@ import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
-import com.treader.pdf.pdf.TocEntry
+import com.treader.pdf.pdf.TextSelectionResult
+import com.treader.pdf.pdf.TocNode
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,12 +55,18 @@ class ReaderActivity : AppCompatActivity() {
 
     private var currentPage = 0
     private var readingMode = ReadingMode.NORMAL
-    private var activeColorHex = "#FFE066"
-    private var highlightActive = false
-    private var commentModeActive = false
-    private var pendingCommentPos: Triple<Int, Float, Float>? = null
+    private var activeColorHex = "#FFEA00"
+    private var opacityPct = 60
 
-    private var tocEntries: List<TocEntry> = emptyList()
+    private var highlightActive = false
+    private var selectActive = false
+    private var commentModeActive = false
+    private var isDraggingPagePill = false
+
+    private var pendingCommentPos: Triple<Int, Float, Float>? = null
+    private var pendingSelection: Pair<Int, TextSelectionResult>? = null
+
+    private var tocTree: List<TocNode> = emptyList()
     private var bookmarks: List<BookmarkEntity> = emptyList()
     private var annotations: List<AnnotationEntity> = emptyList()
     private var searchMatches: List<SearchMatch> = emptyList()
@@ -67,6 +78,7 @@ class ReaderActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         readingMode = app.preferences.defaultReadingMode
+        opacityPct = app.preferences.highlightOpacityPct
         handleIntent(intent)
         setupControls()
     }
@@ -85,8 +97,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         pdfUri = uri
         loadPdf(uri)
     }
@@ -120,7 +131,9 @@ class ReaderActivity : AppCompatActivity() {
                     engine = engine,
                     scope = lifecycleScope,
                     targetWidth = screenW,
+                    initialOpacityPct = opacityPct,
                     onHighlightCreated = { pageIdx, rect -> createHighlight(pageIdx, rect) },
+                    onSelectionDragged = { pageIdx, rect -> performTextSelection(pageIdx, rect) },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
                     onAnnotationTapped = { ann -> showAnnotationDialog(ann) }
                 ).also { it.readingMode = readingMode }
@@ -132,7 +145,7 @@ class ReaderActivity : AppCompatActivity() {
 
                 currentPage = doc.lastPage.coerceIn(0, (engine.pageCount - 1).coerceAtLeast(0))
                 binding.rvPages.scrollToPosition(currentPage)
-                updatePagePill(currentPage)
+                binding.tvPagePill.post { updatePagePillPosition(currentPage, false) }
                 binding.loadingOverlay.visibility = View.GONE
 
                 launch {
@@ -152,7 +165,7 @@ class ReaderActivity : AppCompatActivity() {
                     val te = PdfTextEngine.open(this@ReaderActivity, uri)
                     textEngine?.close()
                     textEngine = te
-                    if (te != null) tocEntries = te.extractToc()
+                    if (te != null) tocTree = te.extractTocTree()
                 }
             } catch (e: Exception) {
                 binding.loadingOverlay.visibility = View.GONE
@@ -165,8 +178,11 @@ class ReaderActivity : AppCompatActivity() {
     private fun setupControls() {
         binding.btnBack.setOnClickListener { finish() }
 
+        binding.zoomLayout.isRecyclerScrolling = {
+            binding.rvPages.scrollState != RecyclerView.SCROLL_STATE_IDLE
+        }
         binding.zoomLayout.onZoomChanged = { scale ->
-            if (scale > 1.04f) {
+            if (scale > 1.05f) {
                 binding.tvZoomReset.text = "${(scale * 100).toInt()}% ↺"
                 binding.tvZoomReset.visibility = View.VISIBLE
             } else {
@@ -175,37 +191,103 @@ class ReaderActivity : AppCompatActivity() {
         }
         binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
+        // Scroll sync -> movable right-edge page pill
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (isDraggingPagePill) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
                 val pos = lm.findFirstVisibleItemPosition()
-                if (pos >= 0 && pos != currentPage) {
+                if (pos >= 0) {
                     currentPage = pos
-                    updatePagePill(pos)
+                    updatePagePillPosition(pos, false)
                     updateBookmarkIcon()
                 }
             }
         })
 
-        binding.tvPagePill.setOnClickListener { showJumpToPageDialog() }
+        // Hold & drag page number pill to fly through the PDF instantly!
+        binding.tvPagePill.setOnTouchListener { v, ev ->
+            val total = renderEngine?.pageCount ?: 1
+            val maxY = (binding.canvasContainer.height - v.height - 24).coerceAtLeast(1)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    isDraggingPagePill = true
+                    updatePagePillPosition(currentPage, true)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val newY = (ev.rawY - binding.canvasContainer.top - v.height / 2f)
+                        .coerceIn(12f, maxY.toFloat())
+                    v.translationY = newY - 12f
+                    val frac = ((newY - 12f) / maxY.toFloat()).coerceIn(0f, 1f)
+                    val target = (frac * (total - 1)).toInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+                    binding.tvPagePill.text = "${target + 1} / $total"
+                    if (target != currentPage) {
+                        currentPage = target
+                        (binding.rvPages.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target, 0)
+                        updateBookmarkIcon()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDraggingPagePill = false
+                    updatePagePillPosition(currentPage, false)
+                    true
+                }
+                else -> false
+            }
+        }
 
         binding.btnDarkMode.setOnClickListener { cycleReadingMode() }
         binding.btnShare.setOnClickListener { shareCurrentPdf() }
         binding.btnMenu.setOnClickListener { openMenuSheet() }
 
-        // Bottom Acrobat tool bar
+        // Bottom tools
+        binding.toolSelect.setOnClickListener { toggleSelectMode() }
         binding.toolComment.setOnClickListener { toggleCommentPlacementMode() }
         binding.toolHighlight.setOnClickListener { toggleHighlightMode() }
         binding.toolBookmark.setOnClickListener { toggleCurrentBookmark() }
         binding.toolToc.setOnClickListener { openIndexSheet(1) }
-        binding.toolMore.setOnClickListener { openMenuSheet() }
 
-        // Highlight palette dots
+        // Selection floating bar actions
+        binding.btnSelCopy.setOnClickListener {
+            val sel = pendingSelection?.second ?: return@setOnClickListener
+            val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("PDF Text", sel.text))
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+            clearActiveSelection()
+        }
+        binding.btnSelHighlight.setOnClickListener {
+            val (pageIdx, sel) = pendingSelection ?: return@setOnClickListener
+            lifecycleScope.launch {
+                for (lr in sel.lineRects) {
+                    repo.insertAnnotation(
+                        AnnotationEntity(
+                            fileHash = fileHash,
+                            pageIndex = pageIdx,
+                            left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
+                            colorHex = activeColorHex,
+                            snippet = sel.text.take(180)
+                        )
+                    )
+                }
+                Toast.makeText(this@ReaderActivity, "Highlighted selection", Toast.LENGTH_SHORT).show()
+            }
+            clearActiveSelection()
+        }
+        binding.btnSelNote.setOnClickListener {
+            val (pageIdx, sel) = pendingSelection ?: return@setOnClickListener
+            clearActiveSelection()
+            beginCommentInput(pageIdx, sel.unionRect.right.coerceIn(0.1f, 0.9f), sel.unionRect.top.coerceIn(0.1f, 0.9f), sel.text.take(120))
+        }
+        binding.btnSelClose.setOnClickListener { clearActiveSelection() }
+
+        // Highlight colors + opacity slider
         val dots = listOf(
-            binding.dotYellow to "#FFE066",
-            binding.dotGreen to "#8CE99A",
-            binding.dotPink to "#FFA8C5",
-            binding.dotBlue to "#74C0FC"
+            binding.dotYellow to "#FFEA00",
+            binding.dotGreen to "#00E676",
+            binding.dotPink to "#FF4081",
+            binding.dotBlue to "#00B0FF"
         )
         dots.forEach { (view, hex) ->
             view.setOnClickListener {
@@ -218,6 +300,20 @@ class ReaderActivity : AppCompatActivity() {
         }
         binding.dotYellow.scaleX = 1.25f
         binding.dotYellow.scaleY = 1.25f
+
+        binding.seekOpacity.progress = (opacityPct - 25).coerceIn(0, 70)
+        binding.tvOpacityPct.text = "$opacityPct%"
+        binding.seekOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
+                opacityPct = (25 + progress).coerceIn(25, 95)
+                binding.tvOpacityPct.text = "$opacityPct%"
+                pageAdapter?.opacityPct = opacityPct
+            }
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) {
+                app.preferences.highlightOpacityPct = opacityPct
+            }
+        })
 
         // Inline comment bar
         binding.btnCommentCancel.setOnClickListener { cancelCommentInput() }
@@ -249,6 +345,161 @@ class ReaderActivity : AppCompatActivity() {
         binding.btnFindPrev.setOnClickListener { stepMatch(-1) }
     }
 
+    private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
+        val total = renderEngine?.pageCount ?: 1
+        binding.tvPagePill.text = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
+        val containerH = binding.canvasContainer.height
+        val pillH = binding.tvPagePill.height
+        if (containerH > pillH + 24 && total > 1) {
+            val frac = pageIndex.toFloat() / (total - 1).toFloat()
+            val travel = (containerH - pillH - 24).toFloat()
+            binding.tvPagePill.translationY = frac * travel
+        }
+    }
+
+    private fun clearAllModes() {
+        if (highlightActive) {
+            highlightActive = false
+            pageAdapter?.highlightMode = false
+            binding.highlightPalette.visibility = View.GONE
+            binding.ivToolHighlight.setColorFilter(getColor(R.color.text_primary))
+            binding.tvToolHighlight.setTextColor(getColor(R.color.text_secondary))
+        }
+        if (selectActive) {
+            selectActive = false
+            pageAdapter?.selectMode = false
+            binding.ivToolSelect.setColorFilter(getColor(R.color.text_primary))
+            binding.tvToolSelect.setTextColor(getColor(R.color.text_secondary))
+        }
+        if (commentModeActive) {
+            commentModeActive = false
+            pageAdapter?.commentPlacementMode = false
+            binding.ivToolComment.setColorFilter(getColor(R.color.text_primary))
+            binding.tvToolComment.setTextColor(getColor(R.color.text_secondary))
+        }
+        binding.tvModeHint.visibility = View.GONE
+        binding.zoomLayout.interactionLocked = false
+        clearActiveSelection()
+    }
+
+    private fun toggleSelectMode() {
+        val enable = !selectActive
+        clearAllModes()
+        if (enable) {
+            selectActive = true
+            pageAdapter?.selectMode = true
+            binding.zoomLayout.interactionLocked = true
+            binding.tvModeHint.text = "Drag over text to select & copy"
+            binding.tvModeHint.visibility = View.VISIBLE
+            binding.ivToolSelect.setColorFilter(getColor(R.color.accent_blue))
+            binding.tvToolSelect.setTextColor(getColor(R.color.accent_blue))
+        }
+    }
+
+    private fun toggleHighlightMode() {
+        val enable = !highlightActive
+        clearAllModes()
+        if (enable) {
+            highlightActive = true
+            pageAdapter?.highlightMode = true
+            binding.zoomLayout.interactionLocked = true
+            binding.highlightPalette.visibility = View.VISIBLE
+            binding.ivToolHighlight.setColorFilter(getColor(R.color.accent_blue))
+            binding.tvToolHighlight.setTextColor(getColor(R.color.accent_blue))
+        }
+    }
+
+    private fun toggleCommentPlacementMode() {
+        val enable = !commentModeActive
+        clearAllModes()
+        if (enable) {
+            commentModeActive = true
+            pageAdapter?.commentPlacementMode = true
+            binding.zoomLayout.interactionLocked = true
+            binding.tvModeHint.text = "Tap anywhere on the page to add comment"
+            binding.tvModeHint.visibility = View.VISIBLE
+            binding.ivToolComment.setColorFilter(getColor(R.color.accent_blue))
+            binding.tvToolComment.setTextColor(getColor(R.color.accent_blue))
+        } else {
+            cancelCommentInput()
+        }
+    }
+
+    private fun performTextSelection(pageIndex: Int, rect: RectF) {
+        val te = textEngine
+        if (te == null) {
+            Toast.makeText(this, "Indexing text… try again in a moment", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val res = te.selectTextInRect(pageIndex, rect)
+            if (res == null) {
+                Toast.makeText(this@ReaderActivity, "No selectable text found here", Toast.LENGTH_SHORT).show()
+            } else {
+                pendingSelection = pageIndex to res
+                pageAdapter?.setSelection(pageIndex, res.lineRects)
+                binding.tvModeHint.visibility = View.GONE
+                binding.selectionActionBar.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun clearActiveSelection() {
+        pendingSelection = null
+        pageAdapter?.clearSelection()
+        binding.selectionActionBar.visibility = View.GONE
+    }
+
+    private var pendingSnippet: String = ""
+
+    private fun beginCommentInput(pageIndex: Int, nx: Float, ny: Float, snippet: String = "") {
+        pendingCommentPos = Triple(pageIndex, nx, ny)
+        pendingSnippet = snippet
+        pageAdapter?.pendingNote = pendingCommentPos
+        binding.tvModeHint.visibility = View.GONE
+        binding.bottomBar.visibility = View.GONE
+        binding.commentInputBar.visibility = View.VISIBLE
+        binding.etCommentInput.text?.clear()
+        binding.etCommentInput.requestFocus()
+        showKeyboard(binding.etCommentInput)
+    }
+
+    private fun savePendingComment() {
+        val pos = pendingCommentPos ?: return
+        val text = binding.etCommentInput.text.toString().trim()
+        if (text.isNotEmpty() && fileHash.isNotEmpty()) {
+            val label = if (pendingSnippet.isNotBlank()) pendingSnippet else "Comment (Page ${pos.first + 1})"
+            lifecycleScope.launch {
+                repo.insertAnnotation(
+                    AnnotationEntity(
+                        fileHash = fileHash,
+                        pageIndex = pos.first,
+                        left = pos.second,
+                        top = pos.third,
+                        right = pos.second + 0.05f,
+                        bottom = pos.third + 0.05f,
+                        colorHex = "#FFD60A",
+                        snippet = label,
+                        note = text,
+                        isStickyNote = true
+                    )
+                )
+            }
+            Toast.makeText(this, "Comment saved", Toast.LENGTH_SHORT).show()
+        }
+        cancelCommentInput()
+        clearAllModes()
+    }
+
+    private fun cancelCommentInput() {
+        hideKeyboard(binding.etCommentInput)
+        pendingCommentPos = null
+        pendingSnippet = ""
+        pageAdapter?.pendingNote = null
+        binding.commentInputBar.visibility = View.GONE
+        binding.bottomBar.visibility = View.VISIBLE
+    }
+
     private fun openMenuSheet() {
         ReaderMenuBottomSheet(
             docTitle = docDisplayName,
@@ -271,7 +522,7 @@ class ReaderActivity : AppCompatActivity() {
         IndexBottomSheet(
             initialTab = tab,
             currentPageBookmarked = bookmarks.any { it.pageIndex == currentPage },
-            toc = tocEntries,
+            tocTree = tocTree,
             bookmarks = bookmarks,
             annotations = annotations,
             onBackToMenu = { openMenuSheet() },
@@ -280,79 +531,6 @@ class ReaderActivity : AppCompatActivity() {
             onDeleteBookmark = { bm -> lifecycleScope.launch { repo.deleteBookmark(bm.id) } },
             onDeleteAnnotation = { ann -> lifecycleScope.launch { repo.deleteAnnotation(ann.id) } }
         ).show(supportFragmentManager, "index")
-    }
-
-    private fun toggleHighlightMode() {
-        if (commentModeActive) toggleCommentPlacementMode()
-        highlightActive = !highlightActive
-        pageAdapter?.highlightMode = highlightActive
-        binding.zoomLayout.interactionLocked = highlightActive
-        binding.highlightPalette.visibility = if (highlightActive) View.VISIBLE else View.GONE
-        binding.ivToolHighlight.setColorFilter(
-            getColor(if (highlightActive) R.color.accent_blue else R.color.text_primary)
-        )
-        binding.tvToolHighlight.setTextColor(
-            getColor(if (highlightActive) R.color.accent_blue else R.color.text_secondary)
-        )
-    }
-
-    private fun toggleCommentPlacementMode() {
-        if (highlightActive) toggleHighlightMode()
-        commentModeActive = !commentModeActive
-        pageAdapter?.commentPlacementMode = commentModeActive
-        binding.zoomLayout.interactionLocked = commentModeActive
-        binding.tvCommentHint.visibility = if (commentModeActive) View.VISIBLE else View.GONE
-        binding.ivToolComment.setColorFilter(
-            getColor(if (commentModeActive) R.color.accent_blue else R.color.text_primary)
-        )
-        binding.tvToolComment.setTextColor(
-            getColor(if (commentModeActive) R.color.accent_blue else R.color.text_secondary)
-        )
-        if (!commentModeActive) cancelCommentInput()
-    }
-
-    private fun beginCommentInput(pageIndex: Int, nx: Float, ny: Float) {
-        pendingCommentPos = Triple(pageIndex, nx, ny)
-        pageAdapter?.pendingNote = pendingCommentPos
-        binding.tvCommentHint.visibility = View.GONE
-        binding.bottomBar.visibility = View.GONE
-        binding.commentInputBar.visibility = View.VISIBLE
-        binding.etCommentInput.text?.clear()
-        binding.etCommentInput.requestFocus()
-        showKeyboard(binding.etCommentInput)
-    }
-
-    private fun savePendingComment() {
-        val pos = pendingCommentPos ?: return
-        val text = binding.etCommentInput.text.toString().trim()
-        if (text.isNotEmpty() && fileHash.isNotEmpty()) {
-            lifecycleScope.launch {
-                repo.insertAnnotation(
-                    AnnotationEntity(
-                        fileHash = fileHash,
-                        pageIndex = pos.first,
-                        left = pos.second,
-                        top = pos.third,
-                        right = pos.second + 0.05f,
-                        bottom = pos.third + 0.05f,
-                        colorHex = "#FFD60A",
-                        snippet = "Comment (Page ${pos.first + 1})",
-                        note = text,
-                        isStickyNote = true
-                    )
-                )
-            }
-        }
-        cancelCommentInput()
-        if (commentModeActive) toggleCommentPlacementMode()
-    }
-
-    private fun cancelCommentInput() {
-        hideKeyboard(binding.etCommentInput)
-        pendingCommentPos = null
-        pageAdapter?.pendingNote = null
-        binding.commentInputBar.visibility = View.GONE
-        binding.bottomBar.visibility = View.VISIBLE
     }
 
     private fun cycleReadingMode() {
@@ -454,17 +632,14 @@ class ReaderActivity : AppCompatActivity() {
     private fun createHighlight(pageIndex: Int, rect: RectF) {
         if (fileHash.isEmpty()) return
         lifecycleScope.launch {
-            val extracted = textEngine?.extractTextInRect(pageIndex, rect).orEmpty()
+            val extracted = textEngine?.selectTextInRect(pageIndex, rect)?.text.orEmpty()
             repo.insertAnnotation(
                 AnnotationEntity(
                     fileHash = fileHash,
                     pageIndex = pageIndex,
-                    left = rect.left,
-                    top = rect.top,
-                    right = rect.right,
-                    bottom = rect.bottom,
+                    left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom,
                     colorHex = activeColorHex,
-                    snippet = extracted
+                    snippet = extracted.take(180)
                 )
             )
         }
@@ -494,12 +669,8 @@ class ReaderActivity : AppCompatActivity() {
         val safe = pageIndex.coerceIn(0, max.coerceAtLeast(0))
         currentPage = safe
         (binding.rvPages.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(safe, 0)
-        updatePagePill(safe)
+        updatePagePillPosition(safe, false)
         updateBookmarkIcon()
-    }
-
-    private fun updatePagePill(pageIndex: Int) {
-        binding.tvPagePill.text = "${pageIndex + 1}"
     }
 
     private fun updateBookmarkIcon() {

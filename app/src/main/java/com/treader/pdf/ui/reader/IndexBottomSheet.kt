@@ -13,12 +13,12 @@ import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ItemIndexRowBinding
 import com.treader.pdf.databinding.SheetIndexBinding
-import com.treader.pdf.pdf.TocEntry
+import com.treader.pdf.pdf.TocNode
 
 class IndexBottomSheet(
-    private val initialTab: Int, // 0 = Bookmarks, 1 = TOC, 2 = Comments
+    private val initialTab: Int, // 0 = Bookmarks, 1 = Collapsible TOC, 2 = Comments
     private val currentPageBookmarked: Boolean,
-    private val toc: List<TocEntry>,
+    private val tocTree: List<TocNode>,
     private val bookmarks: List<BookmarkEntity>,
     private val annotations: List<AnnotationEntity>,
     private val onBackToMenu: () -> Unit,
@@ -60,9 +60,17 @@ class IndexBottomSheet(
         showTab(initialTab)
     }
 
+    private fun flattenVisibleToc(nodes: List<TocNode>, out: MutableList<TocNode>) {
+        for (node in nodes) {
+            out.add(node)
+            if (node.isExpanded && node.children.isNotEmpty()) {
+                flattenVisibleToc(node.children, out)
+            }
+        }
+    }
+
     private fun showTab(tab: Int) {
         if (tab == 2) {
-            // Comment / Highlight list mode
             binding.tabBookmarks.visibility = View.GONE
             binding.tabToc.visibility = View.GONE
             binding.rowAddCurrentBookmark.visibility = View.GONE
@@ -81,16 +89,25 @@ class IndexBottomSheet(
         binding.indToc.visibility = if (!isBm) View.VISIBLE else View.INVISIBLE
         binding.rowAddCurrentBookmark.visibility = if (isBm) View.VISIBLE else View.GONE
 
-        val rows = if (isBm) bookmarks.map { Row.Bm(it) } else toc.map { Row.Toc(it) }
-        binding.tvEmptyTab.text = if (isBm) "No bookmarks yet." else "This PDF has no embedded table of contents."
-        binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-        binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-        binding.rvIndexItems.adapter = RowAdapter(rows)
+        if (isBm) {
+            val rows = bookmarks.map { Row.Bm(it) }
+            binding.tvEmptyTab.text = "No bookmarks yet."
+            binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+            binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
+            binding.rvIndexItems.adapter = RowAdapter(rows)
+        } else {
+            val flat = mutableListOf<TocNode>()
+            flattenVisibleToc(tocTree, flat)
+            binding.tvEmptyTab.text = "This PDF has no embedded table of contents."
+            binding.tvEmptyTab.visibility = if (flat.isEmpty()) View.VISIBLE else View.GONE
+            binding.rvIndexItems.visibility = if (flat.isEmpty()) View.GONE else View.VISIBLE
+            binding.rvIndexItems.adapter = RowAdapter(flat.map { Row.Toc(it) })
+        }
     }
 
     private sealed class Row {
         data class Bm(val item: BookmarkEntity) : Row()
-        data class Toc(val item: TocEntry) : Row()
+        data class Toc(val node: TocNode) : Row()
         data class Ann(val item: AnnotationEntity) : Row()
     }
 
@@ -107,25 +124,43 @@ class IndexBottomSheet(
             val b = holder.b
             when (val row = items[position]) {
                 is Row.Bm -> {
+                    b.rowContainer.setPaddingRelative(48, 28, 36, 28)
                     b.colorStripe.visibility = View.GONE
                     b.tvRowSubtitle.visibility = View.GONE
                     b.tvRowPage.visibility = View.GONE
-                    b.ivRowChevron.visibility = View.GONE
+                    b.btnRowExpand.visibility = View.GONE
                     b.btnRowDelete.visibility = View.VISIBLE
                     b.tvRowTitle.text = row.item.label
                     b.root.setOnClickListener { onJumpToPage(row.item.pageIndex); dismiss() }
                     b.btnRowDelete.setOnClickListener { onDeleteBookmark(row.item); dismiss() }
                 }
                 is Row.Toc -> {
+                    val indent = 36 + (row.node.depth * 36)
+                    b.rowContainer.setPaddingRelative(indent, 26, 20, 26)
                     b.colorStripe.visibility = View.GONE
                     b.tvRowSubtitle.visibility = View.GONE
                     b.btnRowDelete.visibility = View.GONE
-                    b.tvRowPage.visibility = View.GONE
-                    b.ivRowChevron.visibility = if (row.item.hasChildren) View.VISIBLE else View.GONE
-                    b.tvRowTitle.text = "${"    ".repeat(row.item.depth)}${row.item.title}"
-                    b.root.setOnClickListener { onJumpToPage(row.item.pageIndex); dismiss() }
+                    b.tvRowPage.visibility = View.VISIBLE
+                    b.tvRowPage.text = "p. ${row.node.pageIndex + 1}"
+                    b.tvRowTitle.text = row.node.title
+
+                    if (row.node.children.isNotEmpty()) {
+                        b.btnRowExpand.visibility = View.VISIBLE
+                        b.btnRowExpand.setImageResource(
+                            if (row.node.isExpanded) R.drawable.ic_chevron_down
+                            else R.drawable.ic_chevron_right
+                        )
+                        b.btnRowExpand.setOnClickListener {
+                            row.node.isExpanded = !row.node.isExpanded
+                            showTab(1)
+                        }
+                    } else {
+                        b.btnRowExpand.visibility = View.GONE
+                    }
+                    b.root.setOnClickListener { onJumpToPage(row.node.pageIndex); dismiss() }
                 }
                 is Row.Ann -> {
+                    b.rowContainer.setPaddingRelative(44, 28, 24, 28)
                     b.colorStripe.visibility = View.VISIBLE
                     val col = try { Color.parseColor(row.item.colorHex) } catch (_: Exception) { Color.YELLOW }
                     b.colorStripe.setBackgroundColor(if (row.item.isStickyNote) Color.parseColor("#FFD60A") else col)
@@ -135,7 +170,7 @@ class IndexBottomSheet(
                     b.tvRowSubtitle.text = row.item.note
                     b.tvRowPage.visibility = View.VISIBLE
                     b.tvRowPage.text = "p. ${row.item.pageIndex + 1}"
-                    b.ivRowChevron.visibility = View.GONE
+                    b.btnRowExpand.visibility = View.GONE
                     b.btnRowDelete.visibility = View.VISIBLE
                     b.root.setOnClickListener { onJumpToPage(row.item.pageIndex); dismiss() }
                     b.btnRowDelete.setOnClickListener { onDeleteAnnotation(row.item); dismiss() }

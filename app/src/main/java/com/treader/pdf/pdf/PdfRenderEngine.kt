@@ -15,11 +15,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-/**
- * Thread-safe native PdfRenderer with:
- * - Cached exact page aspect ratios (prevents RecyclerView layout jumps/stucks!)
- * - In-memory LRU bitmap cache for instant scrolling
- */
 class PdfRenderEngine(
     private val pfd: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
@@ -67,14 +62,8 @@ class PdfRenderEngine(
 
     fun close() {
         cache.evictAll()
-        try {
-            renderer.close()
-        } catch (_: Exception) {
-        }
-        try {
-            pfd.close()
-        } catch (_: Exception) {
-        }
+        try { renderer.close() } catch (_: Exception) {}
+        try { pfd.close() } catch (_: Exception) {}
     }
 
     companion object {

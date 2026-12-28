@@ -17,7 +17,9 @@ class PdfPageAdapter(
     private val engine: PdfRenderEngine,
     private val scope: CoroutineScope,
     private val targetWidth: Int,
+    initialOpacityPct: Int,
     private val onHighlightCreated: (pageIndex: Int, rect: RectF) -> Unit,
+    private val onSelectionDragged: (pageIndex: Int, rect: RectF) -> Unit,
     private val onCommentPlaced: (pageIndex: Int, nx: Float, ny: Float) -> Unit,
     private val onAnnotationTapped: (AnnotationEntity) -> Unit
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
@@ -29,20 +31,37 @@ class PdfPageAdapter(
     var readingMode: ReadingMode = ReadingMode.NORMAL
         set(value) { field = value; notifyDataSetChanged() }
 
+    var opacityPct: Int = initialOpacityPct
+        set(value) { field = value; notifyDataSetChanged() }
+
     var highlightMode: Boolean = false
+        set(value) { field = value; notifyDataSetChanged() }
+
+    var selectMode: Boolean = false
         set(value) { field = value; notifyDataSetChanged() }
 
     var commentPlacementMode: Boolean = false
         set(value) { field = value; notifyDataSetChanged() }
 
-    var activeHighlightColorHex: String = "#FFE066"
+    var activeHighlightColorHex: String = "#FFEA00"
         set(value) { field = value; notifyDataSetChanged() }
 
     var pendingNote: Triple<Int, Float, Float>? = null
         set(value) { field = value; notifyDataSetChanged() }
 
+    private var activeSelection: Pair<Int, List<RectF>>? = null
     private var annotationsByPage: Map<Int, List<AnnotationEntity>> = emptyMap()
     private var matchesByPage: Map<Int, List<Pair<RectF, Boolean>>> = emptyMap()
+
+    fun setSelection(pageIndex: Int, rects: List<RectF>) {
+        activeSelection = pageIndex to rects
+        notifyDataSetChanged()
+    }
+
+    fun clearSelection() {
+        activeSelection = null
+        notifyDataSetChanged()
+    }
 
     fun setAnnotations(all: List<AnnotationEntity>) {
         annotationsByPage = all.groupBy { it.pageIndex }
@@ -68,24 +87,27 @@ class PdfPageAdapter(
             renderJob?.cancel()
             val pv = binding.pageView
             pv.highlightMode = highlightMode
+            pv.selectMode = selectMode
             pv.commentPlacementMode = commentPlacementMode
             pv.activeHighlightColorHex = activeHighlightColorHex
             pv.onHighlightCreated = { rect -> onHighlightCreated(pageIndex, rect) }
+            pv.onSelectionDragged = { rect -> onSelectionDragged(pageIndex, rect) }
             pv.onCommentPlaced = { nx, ny -> onCommentPlaced(pageIndex, nx, ny) }
             pv.onAnnotationTapped = onAnnotationTapped
 
             val pageAnns = annotationsByPage[pageIndex].orEmpty()
             val pageMatches = matchesByPage[pageIndex].orEmpty()
+            val selBoxes = activeSelection?.takeIf { it.first == pageIndex }?.second.orEmpty()
             val notePoint = pendingNote?.takeIf { it.first == pageIndex }?.let { it.second to it.third }
             val estAspect = engine.getEstimatedAspect(pageIndex)
 
             val cached = engine.getCachedBitmap(pageIndex, targetWidth)
-            pv.setPageData(cached, estAspect, readingMode, pageAnns, pageMatches, notePoint)
+            pv.setPageData(cached, estAspect, readingMode, opacityPct, pageAnns, pageMatches, selBoxes, notePoint)
 
             if (cached == null) {
                 renderJob = scope.launch {
                     val bmp = engine.renderPage(pageIndex, targetWidth)
-                    pv.setPageData(bmp, estAspect, readingMode, pageAnns, pageMatches, notePoint)
+                    pv.setPageData(bmp, estAspect, readingMode, opacityPct, pageAnns, pageMatches, selBoxes, notePoint)
                 }
             }
         }
