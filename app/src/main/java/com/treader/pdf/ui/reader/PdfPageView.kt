@@ -365,10 +365,6 @@ class PdfPageView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun refreshForModeFlags() {
-        invalidate()
-    }
-
     private fun applyReadingAppearance(mode: ReadingMode, opacityPct: Int) {
         readingMode = mode
         // Use fuller alpha on light paper with MULTIPLY so yellow is rich & vibrant

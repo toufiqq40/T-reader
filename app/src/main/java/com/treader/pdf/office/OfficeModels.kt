@@ -281,10 +281,7 @@ data class PptxSlide(
     val hidden: Boolean = false,
     /** Title-placeholder text, when the slide has one (used for the PDF outline/bookmarks). */
     val title: String? = null
-) {
-    /** Solid background colour if any (used for default text colour decisions). */
-    val backgroundHex: String? get() = (background as? PptxFill.Solid)?.hex
-}
+)
 
 data class PptxModel(
     val pageWidthPt: Float,
@@ -294,54 +291,6 @@ data class PptxModel(
     /** Section names (p14:sectionLst) in deck order. */
     val sections: List<String> = emptyList()
 )
-
-/**
- * Greedy word wrap. [measure] returns the rendered width of a string in the same
- * units as [maxWidth]. Words longer than a line are hard-split. Existing newlines
- * in [text] force breaks.
- */
-fun wrapText(text: String, maxWidth: Float, measure: (String) -> Float): List<String> {
-    if (maxWidth <= 0f) return listOf(text)
-    val out = ArrayList<String>()
-    for (segment in text.split("\n")) {
-        val words = segment.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.isEmpty()) {
-            out.add("")
-            continue
-        }
-        var line = ""
-        fun flush() {
-            if (line.isNotEmpty()) {
-                out.add(line)
-                line = ""
-            }
-        }
-        for (word in words) {
-            val candidate = if (line.isEmpty()) word else "$line $word"
-            if (measure(candidate) <= maxWidth || line.isEmpty()) {
-                line = candidate
-                // Hard-split a single word that is wider than the whole line
-                while (measure(line) > maxWidth && line.length > 1) {
-                    var cut = line.length
-                    while (cut > 1 && measure(line.substring(0, cut)) > maxWidth) cut--
-                    out.add(line.substring(0, cut))
-                    line = line.substring(cut)
-                }
-            } else {
-                flush()
-                line = word
-                while (measure(line) > maxWidth && line.length > 1) {
-                    var cut = line.length
-                    while (cut > 1 && measure(line.substring(0, cut)) > maxWidth) cut--
-                    out.add(line.substring(0, cut))
-                    line = line.substring(cut)
-                }
-            }
-        }
-        flush()
-    }
-    return out
-}
 
 private val CHAR_REPLACEMENTS = mapOf(
     '\u2192' to "->", '\u2190' to "<-", '\u2191' to "^", '\u2193' to "v",

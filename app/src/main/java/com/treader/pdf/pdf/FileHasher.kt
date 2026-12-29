@@ -20,7 +20,7 @@ object FileHasher {
             pfd.use {
                 val size = it.statSize
                 val digest = MessageDigest.getInstance("SHA-256")
-                digest.update(size.toString().toByteArray())
+                digest.update(size.toString().toByteArray(Charsets.UTF_8))
 
                 if (size in 1..FULL_HASH_LIMIT) {
                     context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -32,7 +32,10 @@ object FileHasher {
                     }
                 } else {
                     try {
-                        FileInputStream(it.fileDescriptor).use { fis ->
+                        // NOTE: intentionally NOT use{}d — this stream wraps the
+                        // ParcelFileDescriptor's shared fd; closing it here could close a
+                        // reused fd number. pfd.use{} owns the descriptor.
+                        FileInputStream(it.fileDescriptor).let { fis ->
                             val channel = fis.channel
                             val buf = ByteBuffer.allocate(SAMPLE_SIZE)
                             // A single channel.read() is NOT guaranteed to fill the buffer;
@@ -53,6 +56,10 @@ object FileHasher {
                             if (size > SAMPLE_SIZE.toLong()) updateSample((size - SAMPLE_SIZE).coerceAtLeast(0L))
                         }
                     } catch (_: Exception) {
+                        // The channel path may have partially updated the digest; restart
+                        // cleanly so the fallback fingerprint matches the primary path.
+                        digest.reset()
+                        digest.update(size.toString().toByteArray(Charsets.UTF_8))
                         context.contentResolver.openInputStream(uri)?.use { stream ->
                             val buf = ByteArray(SAMPLE_SIZE)
                             var total = 0

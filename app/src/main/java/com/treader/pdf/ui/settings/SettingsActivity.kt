@@ -15,6 +15,7 @@ import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
 import com.treader.pdf.ui.animation.applyPressSpring
 import com.treader.pdf.ui.animation.requestHighRefreshRate
+import com.treader.pdf.pdf.PdfIndexCache
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
 import kotlinx.coroutines.Dispatchers
@@ -133,8 +134,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowClearCache.setOnClickListener {
             // deleteRecursively() is disk I/O: keep it off the main thread
             lifecycleScope.launch {
-                withContext(Dispatchers.IO) { PdfRenderEngine.clearThumbnailCache(this@SettingsActivity) }
-                Toast.makeText(this@SettingsActivity, "Thumbnail cache cleared", Toast.LENGTH_SHORT).show()
+                withContext(Dispatchers.IO) {
+                    PdfRenderEngine.clearThumbnailCache(this@SettingsActivity)
+                    PdfIndexCache.clearAll(this@SettingsActivity)
+                }
+                Toast.makeText(this@SettingsActivity, "Cache cleared", Toast.LENGTH_SHORT).show()
             }
         }
     }

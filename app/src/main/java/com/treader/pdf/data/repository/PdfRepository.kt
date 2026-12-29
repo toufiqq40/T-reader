@@ -50,7 +50,6 @@ class PdfRepository(
     suspend fun upsertDocumentRaw(doc: PdfDocumentEntity) = documentDao.upsert(doc)
 
     fun observeBookmarks(hash: String): Flow<List<BookmarkEntity>> = bookmarkDao.observeForDoc(hash)
-    suspend fun getBookmarks(hash: String): List<BookmarkEntity> = bookmarkDao.getForDoc(hash)
     suspend fun getAllBookmarks(): List<BookmarkEntity> = bookmarkDao.getAll()
 
     suspend fun toggleBookmark(hash: String, pageIndex: Int): Boolean {
@@ -64,12 +63,10 @@ class PdfRepository(
         }
     }
 
-    suspend fun insertBookmark(bookmark: BookmarkEntity) = bookmarkDao.insert(bookmark)
     suspend fun insertBookmarks(bookmarks: List<BookmarkEntity>) = bookmarkDao.insertAll(bookmarks)
     suspend fun deleteBookmark(id: Long) = bookmarkDao.deleteById(id)
 
     fun observeAnnotations(hash: String): Flow<List<AnnotationEntity>> = annotationDao.observeForDoc(hash)
-    suspend fun getAnnotations(hash: String): List<AnnotationEntity> = annotationDao.getForDoc(hash)
     suspend fun getAllAnnotations(): List<AnnotationEntity> = annotationDao.getAll()
     suspend fun insertAnnotation(annotation: AnnotationEntity): Long = annotationDao.insert(annotation)
     suspend fun insertAnnotations(annotations: List<AnnotationEntity>) = annotationDao.insertAll(annotations)

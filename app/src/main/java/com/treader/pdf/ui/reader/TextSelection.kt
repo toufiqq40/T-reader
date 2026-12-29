@@ -33,10 +33,6 @@ object TextSelection {
         return lines
     }
 
-    /** Height of a selection grip capsule: the edge word's height, with a minimum grab size. */
-    fun handleCapsuleHeight(wordHeight: Float, minHeight: Float): Float =
-        max(wordHeight, minHeight)
-
     /** Which selection caret (start or end) a finger position is closer to, horizontally. */
     fun isStartHandleNear(fingerX: Float, startCaretX: Float, endCaretX: Float): Boolean =
         abs(fingerX - startCaretX) <= abs(fingerX - endCaretX)

@@ -21,10 +21,6 @@ object OfficeParsers {
 
     // ------------------------------------------------------------------ zip
 
-    /** Reads a whole zip package into memory with size guards (untrusted input). */
-    fun readZip(input: InputStream): Map<String, ByteArray> =
-        readZipFiltered(input, { true })
-
     /** Reads only XML and relationship parts; large media entries are skipped over. */
     fun readZipXml(input: InputStream): Map<String, ByteArray> =
         readZipFiltered(input, { it.endsWith(".xml") || it.endsWith(".rels") })
@@ -1408,13 +1404,14 @@ object OfficeParsers {
                         // equations) when it holds content we understand; the Fallback is the
                         // same content in legacy VML/picture form.
                         val choice = child.kid("Choice")
+                        val fallback = child.kid("Fallback")
                         val choiceUsable = choice != null && (
                             choice.descendants("drawing").isNotEmpty() ||
                                 choice.descendants("pict").isNotEmpty() ||
                                 choice.descendants("oMath").isNotEmpty())
                         when {
-                            choiceUsable -> walkInline(choice!!)
-                            child.kid("Fallback") != null -> walkInline(child.kid("Fallback")!!)
+                            choiceUsable && choice != null -> walkInline(choice)
+                            fallback != null -> walkInline(fallback)
                             choice != null -> walkInline(choice)
                         }
                     }

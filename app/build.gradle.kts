@@ -12,8 +12,8 @@ android {
         applicationId = "com.treader.pdf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "1.9.8"
+        versionCode = 22
+        versionName = "1.9.9"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -69,7 +69,6 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.activity:activity-ktx:1.9.1")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
 

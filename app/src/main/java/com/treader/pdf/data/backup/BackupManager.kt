@@ -85,42 +85,47 @@ object BackupManager {
                 ?: error("Cannot read backup file")
             val root = JSONObject(raw)
 
-            val docsArr = root.optJSONArray("documents") ?: JSONArray()
-            for (i in 0 until docsArr.length()) {
-                val o = docsArr.getJSONObject(i)
-                val hash = o.getString("fileHash")
-                if (repo.getDocument(hash) == null) {
-                    repo.upsertDocumentRaw(
-                        PdfDocumentEntity(
-                            fileHash = hash,
-                            displayName = o.optString("displayName", "Document.pdf"),
-                            lastUri = o.optString("lastUri", ""),
-                            fileSize = o.optLong("fileSize", 0L),
-                            pageCount = o.optInt("pageCount", 1),
-                            lastPage = o.optInt("lastPage", 0),
-                            isStarred = o.optBoolean("isStarred", false),
-                            lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis()),
-                            isHidden = o.optBoolean("isHidden", false)
-                        )
-                    )
-                }
-            }
-
-            // Fetch existing rows ONCE and batch the inserts: the old loop ran a DB query
-            // per bookmark/annotation (O(n^2) on import) plus one transaction per row.
+            // Existing rows are fetched ONCE up front (the old code ran one DB query per
+            // document). Entries are parsed tolerantly: the old getString/getInt/getDouble
+            // calls threw on the first malformed row and aborted the whole import, losing
+            // every valid entry after it. Now bad rows are skipped individually and the
+            // result counts what was actually inserted.
             val knownHashes = repo.getAllDocuments().map { it.fileHash }.toMutableSet()
             val bookmarkPages = repo.getAllBookmarks()
                 .groupBy({ it.fileHash }, { it.pageIndex }).mapValues { it.value.toMutableSet() }.toMutableMap()
             val existingAnns = repo.getAllAnnotations()
                 .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }.toMutableMap()
 
+            var insertedDocs = 0
+            val docsArr = root.optJSONArray("documents") ?: JSONArray()
+            for (i in 0 until docsArr.length()) {
+                val o = docsArr.optJSONObject(i) ?: continue
+                val hash = o.optString("fileHash")
+                if (hash.isBlank() || hash in knownHashes) continue
+                repo.upsertDocumentRaw(
+                    PdfDocumentEntity(
+                        fileHash = hash,
+                        displayName = o.optString("displayName", "Document.pdf"),
+                        lastUri = o.optString("lastUri", ""),
+                        fileSize = o.optLong("fileSize", 0L),
+                        pageCount = o.optInt("pageCount", 1),
+                        lastPage = o.optInt("lastPage", 0),
+                        isStarred = o.optBoolean("isStarred", false),
+                        lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis()),
+                        isHidden = o.optBoolean("isHidden", false)
+                    )
+                )
+                knownHashes.add(hash)
+                insertedDocs++
+            }
+
             val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
             val bookmarksToInsert = mutableListOf<BookmarkEntity>()
             for (i in 0 until bmArr.length()) {
-                val o = bmArr.getJSONObject(i)
-                val hash = o.getString("fileHash")
-                val page = o.getInt("pageIndex")
-                if (hash !in knownHashes) continue
+                val o = bmArr.optJSONObject(i) ?: continue
+                val hash = o.optString("fileHash")
+                val page = o.optInt("pageIndex", -1)
+                if (hash.isBlank() || page < 0 || hash !in knownHashes) continue
                 val pages = bookmarkPages.getOrPut(hash) { mutableSetOf() }
                 if (page in pages) continue
                 pages.add(page)
@@ -138,16 +143,21 @@ object BackupManager {
             val anArr = root.optJSONArray("annotations") ?: JSONArray()
             val annotationsToInsert = mutableListOf<AnnotationEntity>()
             for (i in 0 until anArr.length()) {
-                val o = anArr.getJSONObject(i)
-                val hash = o.getString("fileHash")
-                val page = o.getInt("pageIndex")
+                val o = anArr.optJSONObject(i) ?: continue
+                val hash = o.optString("fileHash")
+                val page = o.optInt("pageIndex", -1)
+                if (hash.isBlank() || page < 0 || hash !in knownHashes) continue
+                val lD = o.optDouble("left", Double.NaN)
+                val tD = o.optDouble("top", Double.NaN)
+                val rD = o.optDouble("right", Double.NaN)
+                val bD = o.optDouble("bottom", Double.NaN)
+                if (lD.isNaN() || tD.isNaN() || rD.isNaN() || bD.isNaN()) continue
+                val l = lD.toFloat()
+                val t = tD.toFloat()
+                val r = rD.toFloat()
+                val b = bD.toFloat()
                 val created = o.optLong("createdAt", System.currentTimeMillis())
-                if (hash !in knownHashes) continue
                 val sticky = o.optBoolean("isStickyNote", false)
-                val l = o.getDouble("left").toFloat()
-                val t = o.getDouble("top").toFloat()
-                val r = o.getDouble("right").toFloat()
-                val b = o.getDouble("bottom").toFloat()
                 val known = existingAnns.getOrPut(hash) { mutableListOf() }
                 val duplicate = known.any {
                     it.pageIndex == page && it.createdAt == created && it.isStickyNote == sticky &&
@@ -171,6 +181,6 @@ object BackupManager {
             }
             if (annotationsToInsert.isNotEmpty()) repo.insertAnnotations(annotationsToInsert)
 
-            BackupResult(docsArr.length(), bmArr.length(), anArr.length())
+            BackupResult(insertedDocs, bookmarksToInsert.size, annotationsToInsert.size)
         }
 }
