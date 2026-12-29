@@ -249,7 +249,7 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
         val comps = ArrayList<Float>(arr.size())
         for (item in arr) {
             val n = item as? COSNumber ?: return null
-            comps.add(n.toFloat())
+            comps.add(n.floatValue())
         }
         fun channel(v: Float): Int = (v * 255f).toInt().coerceIn(0, 255)
         return when (comps.size) {
