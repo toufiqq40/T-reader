@@ -365,15 +365,13 @@ object OfficePdfWriter {
         h: Float,
         pageHeight: Float
     ) {
-        var image = cache[cacheKey]
-        if (image == null) {
-            image = try {
-                PDImageXObject.createFromByteArray(document, bytes, cacheKey)
-            } catch (_: Exception) {
-                return // unsupported format (e.g. EMF/WMF) — skip rather than fail conversion
-            }
-            cache[cacheKey] = image
+        val cached = cache[cacheKey]
+        val image = cached ?: try {
+            PDImageXObject.createFromByteArray(document, bytes, cacheKey)
+        } catch (_: Exception) {
+            return // unsupported format (e.g. EMF/WMF) — skip rather than fail conversion
         }
+        if (cached == null) cache[cacheKey] = image
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
     }
 
@@ -602,23 +600,27 @@ object OfficePdfWriter {
         private fun buildOutline() {
             if (outlineEntries.isEmpty()) return
             runCatching {
-                val outline = PDDocumentOutline(document)
+                val outline = PDDocumentOutline()
                 val stack = ArrayDeque<Pair<Int, PDOutlineItem>>()
                 for (entry in outlineEntries) {
                     val page = pages.getOrNull(entry.page) ?: continue
                     val item = PDOutlineItem()
                     item.title = entry.title.ifBlank { "Section" }
-                    item.destination =
-                        PDPageXYZDestination(page, model.marginLeftPt, entry.yBottom, -1f)
+                    val dest = PDPageXYZDestination()
+                    dest.page = page
+                    dest.left = model.marginLeftPt.toInt()
+                    dest.top = entry.yBottom.toInt()
+                    dest.zoom = -1f
+                    item.destination = dest
                     if (entry.level == 1) runCatching { item.openNode() }
                     while (stack.isNotEmpty() && stack.last().first >= entry.level) {
                         stack.removeLast()
                     }
                     val parent = stack.lastOrNull()?.second
-                    if (parent == null) outline.appendChild(item) else parent.appendChild(item)
+                    if (parent == null) outline.addLast(item) else parent.addLast(item)
                     stack.addLast(entry.level to item)
                 }
-                document.documentCatalog.outline = outline
+                document.documentCatalog.documentOutline = outline
             }
         }
     }
