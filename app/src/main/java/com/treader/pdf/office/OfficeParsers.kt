@@ -118,7 +118,7 @@ object OfficeParsers {
     fun parseDocx(entries: Map<String, ByteArray>): DocxModel {
         val docBytes = entries["word/document.xml"] ?: error("word/document.xml missing")
         val document = parseXml(docBytes)
-        val body = document.descendants("body").firstOrNull() ?: error("w:body missing")
+        val body = document.documentElement.descendants("body").firstOrNull() ?: error("w:body missing")
         val rels = parseRels(entries["word/_rels/document.xml.rels"])
         val styleNames = parseDocxStyles(entries["word/styles.xml"])
         val numbering = parseDocxNumbering(entries["word/numbering.xml"])
@@ -403,13 +403,13 @@ object OfficeParsers {
 
         var pageW = 720f // 10in default
         var pageH = 405f // 7.5in... corrected below from sldSz when present
-        pres.descendants("sldSz").firstOrNull()?.let { sz ->
+        pres.documentElement.descendants("sldSz").firstOrNull()?.let { sz ->
             sz.attr("cx")?.toDoubleOrNull()?.let { pageW = (it / 12700.0).toFloat() }
             sz.attr("cy")?.toDoubleOrNull()?.let { pageH = (it / 12700.0).toFloat() }
         }
 
         val slidePaths = ArrayList<String>()
-        val sldIdLst = pres.descendants("sldIdLst").firstOrNull()
+        val sldIdLst = pres.documentElement.descendants("sldIdLst").firstOrNull()
         sldIdLst?.kids("sld")?.forEach { sld ->
             val rid = sld.attr("r:id") ?: return@forEach
             val target = presRels[rid] ?: return@forEach
