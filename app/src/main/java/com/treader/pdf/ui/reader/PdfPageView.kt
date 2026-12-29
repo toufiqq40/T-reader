@@ -513,33 +513,50 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     companion object {
-        private val COLOR_DARK_BG = Color.parseColor("#181A1F")
+        private val COLOR_DARK_BG = Color.parseColor("#000000")
         private const val LOUPE_MAGNIFY = 2.3f
     }
 
     /**
-     * Acrobat selection grip: a plain rounded-corner blue block centred on the caret
-     * (as in Acrobat mobile screenshots — no tip, no outline). Height follows the edge
-     * word at 1x but is capped screen-constant, so at high zoom it stays finger-sized.
+     * Acrobat selection grip: a teardrop pin centred on the caret — a round head
+     * tapering to a point that touches the caret between words (as in the Acrobat
+     * mobile screenshots). Total height follows the edge word at 1x but is capped
+     * screen-constant, so at high zoom it stays finger-sized. The returned rect is
+     * the pin's bounding box (head left/right, head top, tip bottom).
      */
     private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF {
         val zoom = zoomScale().coerceAtLeast(1f)
         val caretX = if (isStart) wordView.left else wordView.right
-        val h = wordView.height().coerceIn(dp(22f) / zoom, dp(32f) / zoom)
-        val w = (h * 0.78f).coerceIn(dp(18f) / zoom, dp(26f) / zoom)
-        val cy = wordView.centerY()
-        var left = caretX - w / 2f
+        val h = (wordView.height() * 1.18f).coerceIn(dp(26f) / zoom, dp(38f) / zoom)
+        val w = (h * 0.76f).coerceIn(dp(20f) / zoom, dp(30f) / zoom)
+        val tipY = wordView.centerY() + dp(3f) / zoom
+        var cx = caretX
         if (width > 0) {
             val margin = dp(2f) / zoom
-            left = left.coerceIn(margin, (width - w - margin).coerceAtLeast(margin))
+            cx = cx.coerceIn(margin + w / 2f, (width - margin - w / 2f).coerceAtLeast(margin + w / 2f))
         }
-        return RectF(left, cy - h / 2f, left + w, cy + h / 2f)
+        return RectF(cx - w / 2f, tipY - h, cx + w / 2f, tipY)
     }
 
     private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
         val rect = handleBlockRect(wordView, isStart)
-        val radius = rect.width() * 0.30f
-        canvas.drawRoundRect(rect, radius, radius, handlePaint)
+        val caretX = if (isStart) wordView.left else wordView.right
+        val w = rect.width()
+        val cx = rect.centerX()
+        val circleCy = rect.top + w / 2f
+        // Round head…
+        canvas.drawCircle(cx, circleCy, w / 2f, handlePaint)
+        // …tapering to the point at the caret. The triangle's base corners sit inside
+        // the circle, so head+point merge into one smooth teardrop silhouette.
+        val baseHalf = w * 0.30f
+        val baseY = circleCy + w * 0.30f
+        val tip = Path().apply {
+            moveTo(cx - baseHalf, baseY)
+            lineTo(cx + baseHalf, baseY)
+            lineTo(caretX, rect.bottom)
+            close()
+        }
+        canvas.drawPath(tip, handlePaint)
     }
 
     /** Distance from the finger to a handle's block or caret. [wordView] is in view coords. */

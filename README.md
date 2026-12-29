@@ -1,4 +1,4 @@
-# T-reader (v1.9.1)
+# T-reader (v1.9.2)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -34,6 +34,10 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 - **Handles corrected to Acrobat's real grips:** plain rounded-corner blue blocks centred on the caret (no tip), as in the Acrobat screenshots.
 - **Annotation panel now matches Acrobat's:** centred "n of m" pager across all highlights/comments in the document, colour dot at top-right (tap to cycle the highlight colour), author + date with **no page number**, and an italic "Highlighted text" placeholder when there's no note — the highlighted snippet is never shown. Comment input hints read "Add a comment…" / "Reply…" like Acrobat's.
 - **Tapped highlight outline:** one blue outline around the whole highlight block (lines joined into a single contour) instead of a box per line.
+
+## What's New in v1.9.2
+- **Handles redrawn as Acrobat teardrop pins:** round head tapering to a point that touches the caret between words, matching the Acrobat mobile screenshots (the plain rounded blocks in 1.9.1 were still not it).
+- **Pure AMOLED black theme:** the dark theme's bars, sheets, reader canvas, inverted-dark page background, selection popup and Go-to-page card are now true #000000 black, so OLED screens draw no power on anything but the page itself. Light theme unchanged.
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.
