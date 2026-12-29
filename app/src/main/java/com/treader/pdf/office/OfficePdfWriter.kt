@@ -8,6 +8,8 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDFFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.util.Matrix
@@ -15,6 +17,8 @@ import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.P
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -26,18 +30,30 @@ import kotlin.math.sin
  * "from top of page" (matching Word/PowerPoint); conversion to PDF's
  * bottom-left origin happens at draw time.
  */
-object OfficePdfWriter {
+class OfficePdfWriter {
 
     private const val LEADING = 1.18f
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     private val WHITE = floatArrayOf(1f, 1f, 1f)
     private val TOKEN_REGEX = Regex("\\n| +|\\S+")
 
+    // A writer instance belongs to one conversion. Keeping the resolver here avoids a
+    // document-keyed global cache and makes concurrent conversions independent.
+    private var fonts: FontResolver? = null
+    private val fontResolver: FontResolver get() = checkNotNull(fonts) { "Writer is not active" }
+
     fun writeDocx(document: PDDocument, model: DocxModel) {
-        DocxLayout(document, model).write()
+        fonts = FontResolver(document)
+        try {
+            DocxLayout(document, model).write()
+        } finally {
+            fonts = null
+        }
     }
 
     fun writePptx(document: PDDocument, model: PptxModel) {
+        fonts = FontResolver(document)
+        try {
         val pages = ArrayList<PDPage>()
         val imageCache = HashMap<String, PDImageXObject>()
         for (slide in model.slides) {
@@ -88,6 +104,9 @@ object OfficePdfWriter {
         if (pages.isEmpty()) {
             document.addPage(PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt)))
         }
+        } finally {
+            fonts = null
+        }
     }
 
     // ------------------------------------------------------------------ shared types
@@ -98,7 +117,8 @@ object OfficePdfWriter {
         val size: Float,
         val bold: Boolean,
         val newline: Boolean = false,
-        val family: String? = null
+        val family: String? = null,
+        val font: PDFFont
     ) {
         val space: Boolean get() = !newline && text.isNotEmpty() && text.isBlank()
     }
@@ -116,29 +136,149 @@ object OfficePdfWriter {
 
     // ------------------------------------------------------------------ fonts / measuring
 
-    private fun fontFor(bold: Boolean, italic: Boolean, family: String? = null): PDType1Font =
-        when (family) {
-            "serif" -> when {
-                bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
-                bold -> PDType1Font.TIMES_BOLD
-                italic -> PDType1Font.TIMES_ITALIC
-                else -> PDType1Font.TIMES_ROMAN
+    private data class PreparedText(val font: PDFFont, val text: String)
+
+    /** Selects standard fonts when possible and embedded system Unicode fonts otherwise. */
+    private class FontResolver(private val document: PDDocument) {
+        private data class Style(val bold: Boolean, val italic: Boolean, val family: String?)
+        private data class Request(val text: String, val style: Style)
+
+        private val standardCache = HashMap<Style, PDType1Font>()
+        private val preparedCache = HashMap<Request, PreparedText>()
+        private val loadedFonts = HashMap<String, PDType0Font?>()
+        private val candidateFiles: List<File> by lazy { findFontFiles() }
+
+        fun prepare(text: String, bold: Boolean, italic: Boolean, family: String?): PreparedText {
+            val style = Style(bold, italic, family)
+            val request = Request(text, style)
+            preparedCache[request]?.let { return it }
+            val standard = standardFont(style)
+            val result = when {
+                canEncode(standard, text) -> PreparedText(standard, text)
+                else -> findUnicodeFont(text, style)?.let { PreparedText(it, text) }
+                    ?: PreparedText(standard, sanitizeForStandardFont(text))
             }
-            "mono" -> when {
-                bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
-                bold -> PDType1Font.COURIER_BOLD
-                italic -> PDType1Font.COURIER_OBLIQUE
-                else -> PDType1Font.COURIER
-            }
-            else -> when {
-                bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
-                bold -> PDType1Font.HELVETICA_BOLD
-                italic -> PDType1Font.HELVETICA_OBLIQUE
-                else -> PDType1Font.HELVETICA
+            preparedCache[request] = result
+            return result
+        }
+
+        private fun standardFont(style: Style): PDType1Font = standardCache.getOrPut(style) {
+            val bold = style.bold
+            val italic = style.italic
+            when (style.family) {
+                "serif" -> when {
+                    bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
+                    bold -> PDType1Font.TIMES_BOLD
+                    italic -> PDType1Font.TIMES_ITALIC
+                    else -> PDType1Font.TIMES_ROMAN
+                }
+                "mono" -> when {
+                    bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
+                    bold -> PDType1Font.COURIER_BOLD
+                    italic -> PDType1Font.COURIER_OBLIQUE
+                    else -> PDType1Font.COURIER
+                }
+                else -> when {
+                    bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                    bold -> PDType1Font.HELVETICA_BOLD
+                    italic -> PDType1Font.HELVETICA_OBLIQUE
+                    else -> PDType1Font.HELVETICA
+                }
             }
         }
 
-    private fun measureText(text: String, font: PDType1Font, size: Float): Float =
+        private fun canEncode(font: PDFFont, text: String): Boolean =
+            supports(font, text.codePoints().toArray())
+
+        private fun findUnicodeFont(text: String, style: Style): PDType0Font? {
+            val points = text.codePoints().toArray()
+                .filter { it != '\n'.code && it != '\r'.code && it != '\t'.code }
+                .toIntArray()
+            if (points.isEmpty()) return null
+            val hint = scriptHint(points)
+            val ordered = candidateFiles.sortedWith { a, b ->
+                val aName = a.name.lowercase()
+                val bName = b.name.lowercase()
+                val aHint = if (hint != null && aName.contains(hint)) 0 else 1
+                val bHint = if (hint != null && bName.contains(hint)) 0 else 1
+                if (aHint != bHint) aHint - bHint else fontStyleRank(aName, style) - fontStyleRank(bName, style)
+            }
+            for (file in ordered) {
+                val font = loadFont(file) ?: continue
+                if (supports(font, points)) return font
+            }
+            return null
+        }
+
+        private fun loadFont(file: File): PDType0Font? {
+            val key = file.absolutePath
+            if (loadedFonts.containsKey(key)) return loadedFonts[key]
+            val font = try {
+                if (!file.isFile || file.length() <= 0L || file.length() > 16L * 1024L * 1024L) null
+                else PDType0Font.load(document, file)
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            loadedFonts[key] = font
+            return font
+        }
+
+        private fun supports(font: PDFFont, points: IntArray): Boolean = try {
+            for (point in points) {
+                if (point == '\n'.code || point == '\r'.code || point == '\t'.code) continue
+                font.encode(String(Character.toChars(point)))
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+
+        private fun findFontFiles(): List<File> {
+            val files = ArrayList<File>()
+            for (directory in listOf(File("/system/fonts"), File("/system/font"))) {
+                directory.listFiles()?.forEach { file ->
+                    val name = file.name.lowercase()
+                    if (file.isFile && (name.endsWith(".ttf") || name.endsWith(".otf")) &&
+                        !name.contains("emoji") && !name.contains("color")
+                    ) files.add(file)
+                }
+            }
+            return files.distinctBy { it.absolutePath }.sortedBy { it.name }
+        }
+
+        private fun fontStyleRank(name: String, style: Style): Int {
+            var rank = 0
+            if (name.contains("regular")) rank -= 4
+            if (name.contains("bold") && style.bold) rank -= 2
+            if ((name.contains("italic") || name.contains("oblique")) && style.italic) rank -= 2
+            if ((name.contains("bold") || name.contains("italic") || name.contains("oblique")) &&
+                !(style.bold || style.italic)
+            ) rank += 3
+            return rank
+        }
+
+        private fun scriptHint(points: IntArray): String? = when {
+            points.any { it in 0x0980..0x09FF } -> "bengali"
+            points.any { it in 0x0900..0x097F } -> "devanagari"
+            points.any { it in 0x0B80..0x0BFF } -> "tamil"
+            points.any { it in 0x0C00..0x0C7F } -> "telugu"
+            points.any { it in 0x0C80..0x0CFF } -> "kannada"
+            points.any { it in 0x0D00..0x0D7F } -> "malayalam"
+            points.any { it in 0x0E00..0x0E7F } -> "thai"
+            points.any { it in 0x0600..0x06FF } -> "arabic"
+            points.any { it in 0x0590..0x05FF } -> "hebrew"
+            points.any { it in 0x0400..0x04FF } -> "cyrillic"
+            points.any { it in 0x0370..0x03FF } -> "greek"
+            points.any { it in 0x3040..0x30FF } -> "japan"
+            points.any { it in 0x4E00..0x9FFF } -> "cjk"
+            points.any { it in 0xAC00..0xD7AF || it in 0x1100..0x11FF } -> "korean"
+            else -> null
+        }
+    }
+
+    private fun measureText(text: String, font: PDFFont, size: Float): Float =
         try {
             font.getStringWidth(text) / 1000f * size
         } catch (_: Exception) {
@@ -147,7 +287,7 @@ object OfficePdfWriter {
 
     private fun tokWidth(tok: Tok): Float =
         if (tok.newline || tok.text.isEmpty()) 0f
-        else measureText(tok.text, fontFor(tok.bold, tok.run.italic, tok.family), tok.size) +
+        else measureText(tok.text, tok.font, tok.size) +
             tok.run.charSpacingPt * tok.text.length
 
     private fun hexRgb(hex: String?): FloatArray? {
@@ -215,16 +355,25 @@ object OfficePdfWriter {
     ): List<Tok> {
         val out = ArrayList<Tok>()
         for (run in para.runs) {
-            val clean = sanitizeForStandardFont(run.text.replace("\t", "    "))
-            if (clean.isEmpty()) continue
             val size = ((if (run.sizePt > 0f) run.sizePt else defaultSize) * scale).coerceAtLeast(1f)
             val bold = run.bold || defaultBold
-            for (match in TOKEN_REGEX.findAll(clean)) {
+            val prepared = fontResolver.prepare(
+                normalizeOfficeText(run.text.replace("\t", "    ")),
+                bold, run.italic, run.fontFamily
+            )
+            if (prepared.text.isEmpty()) continue
+            for (match in TOKEN_REGEX.findAll(prepared.text)) {
                 val v = match.value
                 when {
-                    v == "\n" -> out.add(Tok("", run, size, bold, newline = true, family = run.fontFamily))
-                    v.isBlank() -> out.add(Tok(v, run, size, bold, family = run.fontFamily))
-                    else -> out.add(Tok(v, run, size, bold, family = run.fontFamily))
+                    v == "\n" -> out.add(
+                        Tok("", run, size, bold, newline = true, family = run.fontFamily, font = prepared.font)
+                    )
+                    v.isBlank() -> out.add(
+                        Tok(v, run, size, bold, family = run.fontFamily, font = prepared.font)
+                    )
+                    else -> out.add(
+                        Tok(v, run, size, bold, family = run.fontFamily, font = prepared.font)
+                    )
                 }
             }
         }
@@ -347,7 +496,7 @@ object OfficePdfWriter {
 
         cs.beginText()
         var currentX = startX
-        var curFont: PDType1Font? = null
+        var curFont: PDFFont? = null
         var curSize = -1f
         var curSpacing = -1f
         var curColorKey: String? = null
@@ -358,7 +507,7 @@ object OfficePdfWriter {
             // Td offsets are relative to the previous *line* start. Setting an absolute
             // text matrix for each run keeps mixed fonts/styles from overlapping.
             cs.setTextMatrix(Matrix.getTranslateInstance(currentX, baselineFromBottom))
-            val font = fontFor(tok.bold, tok.run.italic, tok.family)
+            val font = tok.font
             if (font !== curFont || tok.size != curSize) {
                 cs.setFont(font, tok.size)
                 curFont = font
@@ -405,13 +554,14 @@ object OfficePdfWriter {
         size: Float,
         color: FloatArray
     ) {
-        val font = fontFor(false, false)
-        val w = measureText(label, font, size)
+        val prepared = fontResolver.prepare(label, false, false, null)
+        if (prepared.text.isBlank()) return
+        val w = measureText(prepared.text, prepared.font, size)
         cs.beginText()
-        cs.setFont(font, size)
+        cs.setFont(prepared.font, size)
         cs.setNonStrokingColor(color[0], color[1], color[2])
         cs.newLineAtOffset(rightEdgeX - w, baselineFromBottom)
-        cs.showText(label)
+        cs.showText(prepared.text)
         cs.endText()
     }
 
@@ -586,20 +736,19 @@ object OfficePdfWriter {
         align: Int = 0,
         width: Float = 0f
     ) {
-        val clean = sanitizeForStandardFont(text)
-        if (clean.isBlank()) return
-        val font = fontFor(bold, false, family)
-        val w = measureText(clean, font, size)
+        val prepared = fontResolver.prepare(normalizeOfficeText(text), bold, false, family)
+        if (prepared.text.isBlank()) return
+        val w = measureText(prepared.text, prepared.font, size)
         val startX = when (align) {
             1 -> xLeft + (width - w) / 2f
             2 -> xLeft + width - w
             else -> xLeft
         }
         cs.beginText()
-        cs.setFont(font, size)
+        cs.setFont(prepared.font, size)
         cs.setNonStrokingColor(color[0], color[1], color[2])
         cs.newLineAtOffset(startX, baselineFromBottom)
-        cs.showText(clean)
+        cs.showText(prepared.text)
         cs.endText()
     }
 
@@ -943,7 +1092,8 @@ object OfficePdfWriter {
                 cs.fill()
                 val label = series.name.ifBlank { "Series ${idx + 1}" }
                 drawTextAt(cs, label, lx + 12f, pageHeight - (lyTop + 8f), 9f, false, defaultColor)
-                lx += measureText(sanitizeForStandardFont(label), fontFor(false, false), 9f) + 24f
+                val prepared = fontResolver.prepare(normalizeOfficeText(label), false, false, null)
+                lx += measureText(prepared.text, prepared.font, 9f) + 24f
             }
         }
 

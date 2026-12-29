@@ -312,6 +312,20 @@ private val WINANSI_EXTRA = setOf('\u2022', '\u20AC', '\u201A', '\u0192', '\u202
     '\u201C', '\u201D', '\u2022', '\u2013', '\u2014', '\u02DC', '\u2122', '\u0161', '\u203A',
     '\u0153', '\u017E', '\u0178')
 
+/** Normalizes Office punctuation without discarding scripts that need an embedded font. */
+fun normalizeOfficeText(text: String): String {
+    val sb = StringBuilder(text.length)
+    for (c in text) {
+        val replacement = CHAR_REPLACEMENTS[c]
+        when {
+            replacement != null -> sb.append(replacement)
+            c == '\r' -> Unit
+            else -> sb.append(c)
+        }
+    }
+    return sb.toString()
+}
+
 /**
  * Makes text safe for the PDF standard 14 fonts (WinAnsiEncoding): maps common
  * symbols to ASCII equivalents and drops anything unencodable instead of letting
@@ -319,7 +333,7 @@ private val WINANSI_EXTRA = setOf('\u2022', '\u20AC', '\u201A', '\u0192', '\u202
  */
 fun sanitizeForStandardFont(text: String): String {
     val sb = StringBuilder(text.length)
-    for (c in text) {
+    for (c in normalizeOfficeText(text)) {
         val replacement = CHAR_REPLACEMENTS[c]
         when {
             replacement != null -> sb.append(replacement)

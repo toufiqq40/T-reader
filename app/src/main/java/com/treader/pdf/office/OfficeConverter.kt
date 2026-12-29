@@ -24,7 +24,7 @@ object OfficeConverter {
 
     // Bump this when the Office writer changes in a way that requires old converted PDFs to be
     // regenerated. Annotations remain keyed by the original document hash, not this cache name.
-    private const val CONVERSION_VERSION = 2
+    private const val CONVERSION_VERSION = 3
     private val conversionLocks = ConcurrentHashMap<String, Mutex>()
 
     fun labelFor(kind: OfficeKind?): String = when (kind) {
@@ -168,7 +168,7 @@ object OfficeConverter {
                                 collectDocxMedia(parsed.headerBlocks, wanted)
                                 collectDocxMedia(parsed.footerBlocks, wanted)
                                 val media = extractMedia(context, uri, wanted)
-                                OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
+                                OfficePdfWriter().writeDocx(document, parsed.copy(media = media))
                             }
                             OfficeKind.PPTX -> {
                                 val parsed = OfficeParsers.parsePptx(xmlEntries)
@@ -176,7 +176,7 @@ object OfficeConverter {
                                 val wanted = HashSet<String>()
                                 collectPptxMedia(parsed, wanted)
                                 val media = extractMedia(context, uri, wanted)
-                                OfficePdfWriter.writePptx(document, parsed.copy(media = media))
+                                OfficePdfWriter().writePptx(document, parsed.copy(media = media))
                             }
                         }
                         ensureActive()
