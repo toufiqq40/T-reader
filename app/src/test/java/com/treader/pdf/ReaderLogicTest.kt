@@ -59,10 +59,22 @@ class ReaderLogicTest {
 
     @Test
     fun ligaturesExpandForSearchAndCopy() {
-        assertEquals("office", com.treader.pdf.pdf.normalizeLigatures("o\uFB03ce"))
-        assertEquals("file", com.treader.pdf.pdf.normalizeLigatures("\uFB01le"))
-        assertEquals("staff", com.treader.pdf.pdf.normalizeLigatures("\uFB05taff"))
-        assertEquals("plain", com.treader.pdf.pdf.normalizeLigatures("plain"))
+        fun n(s: String) = com.treader.pdf.pdf.normalizeLigatures(s)
+        val officeIn = "o\uFB03ce"
+        val office = n(officeIn)
+        val file = n("\uFB01le")
+        val staff = n("\uFB05taff")
+        val plain = n("plain")
+        if (office != "office" || file != "file" || staff != "staff" || plain != "plain") {
+            throw AssertionError(
+                "DIAG office=[$office] file=[$file] staff=[$staff] plain=[$plain] " +
+                    "inCodes=${officeIn.map { it.code }} outCodes=${office.map { it.code }}"
+            )
+        }
+        assertEquals("office", office)
+        assertEquals("file", file)
+        assertEquals("staff", staff)
+        assertEquals("plain", plain)
     }
 
     @Test
