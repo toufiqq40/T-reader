@@ -437,6 +437,7 @@ class PdfPageView @JvmOverloads constructor(
                     invalidate()
                     return true
                 }
+                else -> Unit
             }
         }
 
