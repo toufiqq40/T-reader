@@ -55,6 +55,8 @@ class ZoomLayout @JvmOverloads constructor(
     var interactionLocked: Boolean = false
     var isRecyclerScrolling: () -> Boolean = { false }
     var onZoomChanged: ((Float) -> Unit)? = null
+    /** Fired whenever the page transform is applied (pinch, pan, fling, settle). */
+    var onUserInteracted: (() -> Unit)? = null
     var onZoomSettled: ((Float) -> Unit)? = null
     /** Called when zoomed vertical pan overflows bounds so RecyclerView can scroll seamlessly. */
     var onVerticalOverflow: ((Int) -> Unit)? = null
@@ -376,5 +378,6 @@ class ZoomLayout @JvmOverloads constructor(
         child.scaleY = scaleFactor
         child.translationX = dx
         child.translationY = dy
+        onUserInteracted?.invoke()
     }
 }
