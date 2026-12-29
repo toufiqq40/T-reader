@@ -244,7 +244,7 @@ object OfficePdfWriter {
             val bottomY = pageH - (topY + scaledH)
             // The thumbnail is drawn in slide coordinates under a scaling transform.
             stream.saveGraphicsState()
-            stream.concatenate(Matrix(scale, 0f, 0f, scale, tx, bottomY))
+            stream.transform(Matrix(scale, 0f, 0f, scale, tx, bottomY))
             drawSlideBackground(stream, document, model, slide, imageCache)
             drawSlideItems(stream, document, model, slide, imageCache, defaultColor, slideNumber)
             stream.restoreGraphicsState()
@@ -2285,7 +2285,7 @@ object OfficePdfWriter {
             val sn = sin(theta).toFloat()
             val cxB = cxPt
             val cyB = model.pageHeightPt - cyTopPt
-            cs.concatenate(
+            cs.transform(
                 Matrix(c, sn, -sn, c, cxB - (c * cxB - sn * cyB), cyB - (sn * cxB + c * cyB))
             )
         }
