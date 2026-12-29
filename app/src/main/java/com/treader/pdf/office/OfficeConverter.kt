@@ -8,6 +8,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
 
 /**
@@ -44,6 +45,73 @@ object OfficeConverter {
             DOCX_MIME -> OfficeKind.DOCX
             PPTX_MIME -> OfficeKind.PPTX
             else -> null
+        }
+    }
+
+    /** Detects DOCX/PPTX from a file's extension. Null means "not an Office document". */
+    fun kindOf(file: File): OfficeKind? = when (file.extension.lowercase()) {
+        "docx" -> OfficeKind.DOCX
+        "pptx" -> OfficeKind.PPTX
+        else -> null
+    }
+
+    /**
+     * Easy one-shot conversion: DOCX/PPTX at [uri] -> PDF at [output].
+     * Returns the output file on success, null when the input is not a supported
+     * Office document or conversion fails. Unlike [ensureConvertedPdf] this writes
+     * exactly where the caller wants (no cache), so it serves "Convert to PDF" actions.
+     */
+    suspend fun convertToPdf(context: Context, uri: Uri, output: File): File? {
+        val kind = kindOf(context, uri) ?: return null
+        if (output.exists() && !isValidPdf(output)) output.delete()
+        return convertToFile(context, uri, kind, output)
+    }
+
+    /** File-based variant of [convertToPdf] for documents already on local storage. */
+    suspend fun convertToPdf(context: Context, input: File, output: File): File? {
+        val kind = kindOf(input) ?: return null
+        return withContext(Dispatchers.IO) {
+            runCatching { PDFBoxResourceLoader.init(context) }
+            val bytes = runCatching { input.readBytes() }.getOrNull() ?: return@withContext null
+            if (convertBytes(kind, bytes, output)) output else null
+        }
+    }
+
+    /**
+     * Pure-JVM core (no Android APIs): converts in-memory DOCX/PPTX bytes to a PDF
+     * file. Used by the file-based converter and by unit tests.
+     */
+    fun convertBytes(kind: OfficeKind, input: ByteArray, output: File): Boolean {
+        return try {
+            output.parentFile?.mkdirs()
+            // Pass 1: XML/rels only (media skipped, not retained) — fast and light.
+            val xmlEntries = OfficeParsers.readZipXml(ByteArrayInputStream(input))
+            PDDocument().use { document ->
+                when (kind) {
+                    OfficeKind.DOCX -> {
+                        val parsed = OfficeParsers.parseDocx(xmlEntries)
+                        val wanted = HashSet<String>()
+                        collectDocxMedia(parsed.blocks, wanted)
+                        collectDocxMedia(parsed.headerBlocks, wanted)
+                        collectDocxMedia(parsed.footerBlocks, wanted)
+                        val media = OfficeParsers.readZipEntries(ByteArrayInputStream(input), wanted)
+                        OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
+                    }
+                    OfficeKind.PPTX -> {
+                        val parsed = OfficeParsers.parsePptx(xmlEntries)
+                        val wanted = HashSet<String>()
+                        collectPptxMedia(parsed, wanted)
+                        val media = OfficeParsers.readZipEntries(ByteArrayInputStream(input), wanted)
+                        OfficePdfWriter.writePptx(document, parsed.copy(media = media))
+                    }
+                }
+                document.save(output)
+            }
+            isValidPdf(output)
+        } catch (_: Exception) {
+            false
+        } catch (_: OutOfMemoryError) {
+            false
         }
     }
 
@@ -122,9 +190,21 @@ object OfficeConverter {
         uri: Uri,
         fileHash: String,
         kind: OfficeKind
-    ): File? = withContext(Dispatchers.IO) {
+    ): File? {
         val target = convertedPdfFile(context, fileHash)
+        if (isValidPdf(target)) return target
+        return convertToFile(context, uri, kind, target)
+    }
+
+    /** Streaming conversion into [target] via a validated temp file (atomic replace). */
+    private suspend fun convertToFile(
+        context: Context,
+        uri: Uri,
+        kind: OfficeKind,
+        target: File
+    ): File? = withContext(Dispatchers.IO) {
         if (isValidPdf(target)) return@withContext target
+        target.parentFile?.mkdirs()
 
         try {
             runCatching { PDFBoxResourceLoader.init(context) }
@@ -134,7 +214,7 @@ object OfficeConverter {
             } ?: return@withContext null
             ensureActive()
 
-            val tmp = File(target.parentFile, "$fileHash.pdf.tmp")
+            val tmp = File(target.parentFile, "${target.name}.tmp")
             try {
                 PDDocument().use { document ->
                     when (kind) {

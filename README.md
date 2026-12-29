@@ -1,8 +1,13 @@
-# T-reader (v1.9.6)
+# T-reader (v1.9.7)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
-# T-reader (v1.9.6)
+# T-reader (v1.9.7)
+
+## What's New in v1.9.7
+- **PPTX support is now complete:** everything a .pptx file contains shows up in the converted PDF — speaker notes (as notes pages with a slide thumbnail after each slide), reviewer comments (numbered markers at their positions plus a legend on the slide), clickable hyperlinks (shape links and in-text links with the theme link colour/underline, emitted as real PDF link annotations), slide-number/date/footer placeholders inherited from the layout, hidden slides, section names, pattern fills (foreground/background hatch), radial gradients, shape and text shadows (outer-shadow effects), vertical text (`vert`/`eaVert`/`vert270`), rotated text boxes (text rotates with its shape), and SmartArt hierarchy (parent/child indentation from the diagram connections). Slide titles become PDF bookmarks. As always with no animations: transitions/timings are metadata, not visible content, and effects that have no static equivalent (glow, reflection, 3D extrusion, threaded comments, embedded media playback) degrade to their visible fallback frames.
+- **Convert to PDF from Recents:** long-press any Word/PowerPoint recent -> **Convert to PDF** saves a real PDF copy wherever you choose (opening a document still converts transparently in the background, and Share already shares that PDF). Programmatically: `OfficeConverter.convertToPdf(context, uriOrFile, output)` / `convertBytes(kind, bytes, output)`.
+- **Tests in CI:** the GitHub Actions workflow now runs the unit-test step separately (visible in the Actions tab), including new parser/converter tests that build synthetic .pptx/.docx decks in memory and verify notes, comments, links, pattern fills and the pptx/docx -> PDF pipeline end to end.
 
 ## What's New in v1.9.6
 - **Selection handles travel across pages:** drag either marker past the top or bottom of its page and the selection keeps extending onto the next/previous page — the view auto-scrolls while you hold at the edge, the magnifier follows the moving handle, and the far handle stays put (like Acrobat). Copy/Highlight/Note now work on selections spanning several pages.

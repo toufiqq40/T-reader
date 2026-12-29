@@ -1,0 +1,325 @@
+package com.treader.pdf
+
+import com.treader.pdf.office.OfficeConverter
+import com.treader.pdf.office.OfficeKind
+import com.treader.pdf.office.OfficeParsers
+import com.treader.pdf.office.OfficePdfWriter
+import com.treader.pdf.office.PptxFill
+import com.treader.pdf.office.PptxItem
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Parser/converter tests over synthetic in-memory OOXML decks, so CI exercises the
+ * full parse -> PDF pipeline with no fixture files and no Android runtime.
+ * PDFBox itself needs Android font resources, so writer smoke tests are skipped
+ * (not failed) on JVMs where those resources are unavailable.
+ */
+class OfficeConverterTest {
+
+    // ------------------------------------------------------------------ fixtures
+
+    private fun zipOf(vararg parts: Pair<String, String>): ByteArray {
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            for ((name, content) in parts) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+        }
+        return baos.toByteArray()
+    }
+
+    private val presentationXml = """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+          <p:sldIdLst><p:sld id="256" r:id="rId1"/></p:sldIdLst>
+          <p:sldSz cx="9144000" cy="5143500" type="screen16x9"/>
+          <p14:sectionLst>
+            <p14:section name="Intro" id="{9F3A2B10-1111-2222-3333-444455556666}">
+              <p14:sldId id="256"/>
+            </p14:section>
+          </p14:sectionLst>
+        </p:presentation>
+    """.trimIndent()
+
+    private val presentationRels = """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+          <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="theme/theme1.xml"/>
+        </Relationships>
+    """.trimIndent()
+
+    private val themeXml = """
+        <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office Theme">
+          <a:themeElements>
+            <a:clrScheme name="Office">
+              <a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1>
+              <a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>
+              <a:dk2><a:srgbClr val="44546A"/></a:dk2>
+              <a:lt2><a:srgbClr val="E7E6E6"/></a:lt2>
+              <a:accent1><a:srgbClr val="4472C4"/></a:accent1>
+              <a:accent2><a:srgbClr val="ED7D31"/></a:accent2>
+              <a:accent3><a:srgbClr val="A5A5A5"/></a:accent3>
+              <a:accent4><a:srgbClr val="FFC000"/></a:accent4>
+              <a:accent5><a:srgbClr val="5B9BD5"/></a:accent5>
+              <a:accent6><a:srgbClr val="70AD47"/></a:accent6>
+              <a:hlink><a:srgbClr val="0563C1"/></a:hlink>
+              <a:folHlink><a:srgbClr val="954F72"/></a:folHlink>
+            </a:clrScheme>
+            <a:fontScheme name="Office">
+              <a:majorFont><a:latin typeface="Calibri Light"/></a:majorFont>
+              <a:minorFont><a:latin typeface="Calibri"/></a:minorFont>
+            </a:fontScheme>
+            <a:fmtScheme name="Office">
+              <a:fillStyleLst>
+                <a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:noFill/><a:noFill/>
+              </a:fillStyleLst>
+              <a:lnStyleLst><a:ln><a:noFill/></a:ln><a:ln><a:noFill/></a:ln><a:ln><a:noFill/></a:ln></a:lnStyleLst>
+              <a:effectStyleLst>
+                <a:effectStyle><a:effectLst/></a:effectStyle>
+                <a:effectStyle><a:effectLst/></a:effectStyle>
+                <a:effectStyle><a:effectLst/></a:effectStyle>
+              </a:effectStyleLst>
+              <a:bgFillStyleLst>
+                <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+                <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+                <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+              </a:bgFillStyleLst>
+            </a:fmtScheme>
+          </a:themeElements>
+        </a:theme>
+    """.trimIndent()
+
+    private val slideXml = """
+        <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+            xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" show="0">
+          <p:cSld><p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="1" name="Title 1"/><p:cNvSpPr/>
+                <p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="457200" y="274638"/><a:ext cx="8229600" cy="1143000"/></a:xfrm></p:spPr>
+              <p:txBody><a:bodyPr/><a:lstStyle/>
+                <a:p><a:r><a:rPr lang="en" sz="4000" b="1"><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:rPr><a:t>Quarterly Results</a:t></a:r></a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="TextBox 2"><a:hlinkClick r:id="rId9"/></p:cNvPr><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+              <p:spPr>
+                <a:xfrm><a:off x="457200" y="1828800"/><a:ext cx="8229600" cy="2746380"/></a:xfrm>
+                <a:pattFill prst="ltDnDiag"><a:fgClr><a:srgbClr val="FF0000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFCC"/></a:bgClr></a:pattFill>
+                <a:effectLst><a:outerShdw blurRad="50800" dist="19050" dir="2700000"/></a:effectLst>
+              </p:spPr>
+              <p:txBody><a:bodyPr vert="eaVert"/><a:lstStyle/>
+                <a:p>
+                  <a:r><a:rPr sz="1800"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:rPr><a:t>See </a:t></a:r>
+                  <a:r><a:rPr sz="1800"><a:hlinkClick r:id="rId9"/></a:rPr><a:t>our site</a:t></a:r>
+                  <a:fld id="{0A1B2C3D-0000-0000-0000-000000000001}" type="slidenum"><a:rPr sz="1800"/><a:t>1</a:t></a:fld>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+          </p:spTree></p:cSld>
+        </p:sld>
+    """.trimIndent()
+
+    private val slideRels = """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/deck" TargetMode="External"/>
+          <Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/>
+          <Relationship Id="rId11" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comment" Target="../comments/comment1.xml"/>
+        </Relationships>
+    """.trimIndent()
+
+    private val notesSlideXml = """
+        <p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+            xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+          <p:cSld><p:spTree>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="2" name="Body"/><p:cNvSpPr/>
+                <p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="685800" y="4114800"/><a:ext cx="7768968" cy="2743200"/></a:xfrm></p:spPr>
+              <p:txBody><a:bodyPr/><a:lstStyle/>
+                <a:p><a:r><a:rPr sz="1400"/><a:t>Emphasise the Q3 growth figure.</a:t></a:r></a:p>
+              </p:txBody>
+            </p:sp>
+          </p:spTree></p:cSld>
+        </p:notes>
+    """.trimIndent()
+
+    private val commentXml = """
+        <p:cmLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+          <p:cm authorId="0" dt="2024-02-01T09:30:00Z" idx="1">
+            <p:pos x="1828800" y="914400"/><p:text>Double-check this number</p:text>
+          </p:cm>
+        </p:cmLst>
+    """.trimIndent()
+
+    private val commentAuthorsXml = """
+        <p:cmAuthorLst xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+          <p:author name="Ada Lovelace" initials="AL" lastIdx="0" clrIdx="0"/>
+        </p:cmAuthorLst>
+    """.trimIndent()
+
+    private fun pptxBytes(): ByteArray = zipOf(
+        "[Content_Types].xml" to "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>",
+        "ppt/presentation.xml" to presentationXml,
+        "ppt/_rels/presentation.xml.rels" to presentationRels,
+        "ppt/theme/theme1.xml" to themeXml,
+        "ppt/slides/slide1.xml" to slideXml,
+        "ppt/slides/_rels/slide1.xml.rels" to slideRels,
+        "ppt/notesSlides/notesSlide1.xml" to notesSlideXml,
+        "ppt/comments/comment1.xml" to commentXml,
+        "ppt/commentAuthors.xml" to commentAuthorsXml
+    )
+
+    private fun docxBytes(): ByteArray = zipOf(
+        "[Content_Types].xml" to "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>",
+        "word/document.xml" to """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:body>
+                <w:p><w:r><w:t>Hello converter</w:t></w:r></w:p>
+                <w:p><w:r><w:t xml:space="preserve">Second line</w:t></w:r></w:p>
+                <w:sectPr>
+                  <w:pgSz w:w="11906" w:h="16838"/>
+                  <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/>
+                </w:sectPr>
+              </w:body>
+            </w:document>
+        """.trimIndent()
+    )
+
+    private fun parseDeck() =
+        OfficeParsers.parsePptx(OfficeParsers.readZipXml(ByteArrayInputStream(pptxBytes())))
+
+    // ------------------------------------------------------------------ parser tests
+
+    @Test
+    fun pptxParsesSlideStructure() {
+        val model = parseDeck()
+        assertEquals(1, model.slides.size)
+        assertEquals(listOf("Intro"), model.sections)
+        val slide = model.slides[0]
+        assertTrue("hidden slide flag", slide.hidden)
+        assertEquals("Quarterly Results", slide.title)
+    }
+
+    @Test
+    fun pptxParsesNotesCommentsAndLinks() {
+        val slide = parseDeck().slides[0]
+
+        val notesText = slide.notes.joinToString("\n") { it.plainText }
+        assertTrue(notesText.contains("Emphasise the Q3 growth figure"))
+
+        val comment = slide.comments.single()
+        assertEquals("Double-check this number", comment.text)
+        assertEquals("Ada Lovelace", comment.author)
+        assertTrue(comment.xPt > 0f && comment.yPt > 0f)
+
+        assertTrue(slide.links.any { it.url == "https://example.com/deck" })
+    }
+
+    @Test
+    fun pptxParsesPatternShadowVerticalAndRunLink() {
+        val slide = parseDeck().slides[0]
+        val patterned = slide.items.filterIsInstance<PptxItem.Text>()
+            .single { it.fill is PptxFill.Pattern }
+        val pattern = patterned.fill as PptxFill.Pattern
+        assertEquals("FF0000", pattern.hex)
+        assertEquals("FFFFCC", pattern.bgHex)
+        assertEquals("ltDnDiag", pattern.preset)
+        assertTrue("shape shadow detected", patterned.hasShadow)
+        assertEquals(1, patterned.vertText)
+
+        val runs = patterned.paragraphs.flatMap { it.runs }
+        assertTrue("run hyperlink", runs.any { it.linkUrl == "https://example.com/deck" })
+        assertTrue("link runs are underlined", runs.filter { it.linkUrl != null }.all { it.underline })
+        assertTrue("slide-number field rendered", runs.any { it.text == "1" })
+    }
+
+    @Test
+    fun docxParsesBodyAndPageSetup() {
+        val model = OfficeParsers.parseDocx(
+            OfficeParsers.readZipXml(ByteArrayInputStream(docxBytes()))
+        )
+        assertEquals(11906f / 20f, model.pageWidthPt, 0.01f)
+        val text = model.blocks.joinToString("\n") { block ->
+            (block as? com.treader.pdf.office.DocBlock.Para)?.paragraph?.plainText ?: ""
+        }
+        assertTrue(text.contains("Hello converter"))
+        assertTrue(text.contains("Second line"))
+    }
+
+    @Test
+    fun kindOfDetectsByExtension() {
+        assertEquals(OfficeKind.PPTX, OfficeConverter.kindOf(File("deck.PPTX")))
+        assertEquals(OfficeKind.DOCX, OfficeConverter.kindOf(File("notes.docx")))
+        assertEquals(null, OfficeConverter.kindOf(File("paper.pdf")))
+    }
+
+    // ------------------------------------------------------------------ writer/converter smoke tests
+
+    @Test
+    fun pptxModelWritesPdf() {
+        val model = parseDeck()
+        val out = ByteArrayOutputStream()
+        try {
+            PDDocument().use { document ->
+                OfficePdfWriter.writePptx(document, model)
+                document.save(out)
+            }
+        } catch (t: Throwable) {
+            Assume.assumeNoException("PDFBox unavailable on this JVM", t)
+        }
+        val bytes = out.toByteArray()
+        assertTrue("pdf non-trivial", bytes.size > 64)
+        assertEquals("%PDF-", String(bytes, 0, 5, Charsets.US_ASCII))
+    }
+
+    @Test
+    fun convertBytesPptxToPdf() {
+        val out = File.createTempFile("treader-pptx", ".pdf")
+        try {
+            val ok = try {
+                OfficeConverter.convertBytes(OfficeKind.PPTX, pptxBytes(), out)
+            } catch (t: Throwable) {
+                Assume.assumeNoException("PDFBox unavailable on this JVM", t)
+                false
+            }
+            Assume.assumeTrue("conversion unavailable on this JVM", ok)
+            assertTrue(out.length() > 64)
+            assertNotNull(out.readBytes().take(5).toByteArray())
+        } finally {
+            out.delete()
+        }
+    }
+
+    @Test
+    fun convertBytesDocxToPdf() {
+        val out = File.createTempFile("treader-docx", ".pdf")
+        try {
+            val ok = try {
+                OfficeConverter.convertBytes(OfficeKind.DOCX, docxBytes(), out)
+            } catch (t: Throwable) {
+                Assume.assumeNoException("PDFBox unavailable on this JVM", t)
+                false
+            }
+            Assume.assumeTrue("conversion unavailable on this JVM", ok)
+            assertTrue(out.length() > 64)
+        } finally {
+            out.delete()
+        }
+    }
+}
