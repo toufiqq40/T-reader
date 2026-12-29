@@ -10,11 +10,13 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
+import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
+import com.treader.pdf.ui.UiMotion.requestHighFrameRate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,10 +64,16 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.reader_close_enter, R.anim.reader_close_exit)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.requestHighFrameRate()
 
         binding.btnBack.setOnClickListener { finish() }
         refreshLabels()

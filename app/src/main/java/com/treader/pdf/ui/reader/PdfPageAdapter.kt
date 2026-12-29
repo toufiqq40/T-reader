@@ -34,7 +34,8 @@ class PdfPageAdapter(
     private val zoomScale: () -> Float,
     private val onSelectionDragStateChanged: (dragging: Boolean) -> Unit = {},
     private val onSelectionCrossedEdge: (forward: Boolean, pageIndex: Int, isStart: Boolean, fixedIdx: Int, index: Int, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
-    private val onGlobalHandleGrab: (pageIndex: Int, isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _, _, _ -> }
+    private val onGlobalHandleGrab: (pageIndex: Int, isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _, _, _ -> },
+    private val onFirstPageContent: (() -> Unit)? = null
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
 
     init {
@@ -45,6 +46,13 @@ class PdfPageAdapter(
     // colour, active annotation) repaint the visible pages in place instead of
     // notifyDataSetChanged() + full rebind (which cancelled every in-flight page render).
     private val attachedHolders = mutableSetOf<PageHolder>()
+    private var firstContentDelivered = false
+
+    private fun deliverFirstContent() {
+        if (firstContentDelivered) return
+        firstContentDelivered = true
+        onFirstPageContent?.invoke()
+    }
 
     var readingMode: ReadingMode = ReadingMode.NORMAL
         set(value) {
@@ -114,7 +122,11 @@ class PdfPageAdapter(
     }
 
     private fun notifyPageChanged(page: Int) {
-        if (page in 0 until itemCount) notifyItemChanged(page)
+        if (page !in 0 until itemCount) return
+        // An item change can detach/recreate a holder and cancel its native render. Update an
+        // attached page in place instead; off-screen pages will bind when they become visible.
+        val holder = attachedHolders.firstOrNull { it.bindingAdapterPosition == page }
+        if (holder != null) holder.bind(page) else notifyItemChanged(page)
     }
 
     private var zoomFactor: Float = 1f
@@ -131,18 +143,22 @@ class PdfPageAdapter(
         val delta = kotlin.math.abs(bucket - lastBucketWidth).toFloat() / lastBucketWidth.coerceAtLeast(1)
         if (delta > 0.08f) {
             lastBucketWidth = bucket
-            // Rebind only attached pages. A full notifyDataSetChanged() here cancels every
-            // in-flight render, including pages that are scrolling off screen.
-            attachedHolders.toList().forEach { holder ->
-                val position = holder.bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) notifyItemChanged(position)
-            }
+            // Rebind attached pages directly. notifyItemChanged()/notifyDataSetChanged() can
+            // recycle a holder and cancel its native render, producing a blank-page flash.
+            refreshAttachedPages()
         }
     }
 
-    /** Rotation/resize: holders rebind with their new measured width on the next bind. */
+    /** Rotation/resize or an overlay refresh, without throwing away visible page bitmaps. */
     fun refreshForSize() {
-        notifyDataSetChanged()
+        refreshAttachedPages()
+    }
+
+    private fun refreshAttachedPages() {
+        attachedHolders.toList().forEach { holder ->
+            val position = holder.bindingAdapterPosition
+            if (position != RecyclerView.NO_POSITION) holder.bind(position)
+        }
     }
 
     private fun targetWidthFor(measuredPageWidth: Int, scale: Float = zoomFactor): Int {
@@ -423,7 +439,9 @@ class PdfPageAdapter(
 
         val pageView get() = binding.pageView
         private var renderJob: Job? = null
+        private var refreshJob: Job? = null
         private var renderRequestId = 0L
+        private var renderTargetWidth = -1
         private var boundPage = -1
 
         init {
@@ -480,15 +498,31 @@ class PdfPageAdapter(
             // Cancellation is cooperative; native rendering can finish after this call. Invalidate
             // the request as well so its result cannot overwrite a newer page or width.
             renderRequestId++
+            refreshJob?.cancel()
+            refreshJob = null
             renderJob?.cancel()
             renderJob = null
         }
 
+        private fun scheduleRenderRefresh(pageIndex: Int, activeJob: Job) {
+            refreshJob?.cancel()
+            refreshJob = scope.launch {
+                activeJob.join()
+                if (boundPage == pageIndex && renderJob === activeJob) {
+                    refreshJob = null
+                    bind(pageIndex)
+                }
+            }
+        }
+
         fun bind(pageIndex: Int) {
-            cancelRender()
-            boundPage = pageIndex
-            val requestId = renderRequestId
             val pv = binding.pageView
+            // A holder can be rebound for a sharper render or an overlay refresh. Keep its
+            // current page visible until the replacement arrives; a recycled holder bound to a
+            // different page must not retain the old document's bitmap.
+            val retainedBitmap = if (boundPage == pageIndex) {
+                pv.currentBitmap()?.takeIf { !it.isRecycled }
+            } else null
             pv.highlightMode = highlightMode
             pv.commentPlacementMode = commentPlacementMode
             pv.activeHighlightColorHex = activeHighlightColorHex
@@ -507,7 +541,20 @@ class PdfPageAdapter(
             val targetW = targetWidthFor(pv.width, if (isSelPage) maxOf(zoomFactor, 2.3f) else zoomFactor)
 
             val exact = engine.getCachedBitmap(pageIndex, targetW)
-            val fallback = exact ?: engine.getBestCachedBitmap(pageIndex, targetW)
+            val fallback = exact
+                ?: engine.getBestCachedBitmap(pageIndex, targetW)
+                ?: retainedBitmap
+
+            // A same-page rebind must not cancel the only render that can fill an empty view.
+            // Let that render finish; if the zoom bucket changed, queue one follow-up bind after
+            // it completes instead of repeatedly cancelling native work.
+            val activeRender = renderJob?.takeIf { it.isActive }
+            val keepActiveRender = boundPage == pageIndex && activeRender != null && exact == null
+            if (!keepActiveRender) {
+                cancelRender()
+                boundPage = pageIndex
+            }
+            val requestId = renderRequestId
 
             val selWords = if (inSel) wordsProvider(pageIndex) else emptyList()
             val selRange = if (inSel && sel != null) sliceRangeFor(pageIndex, sel, selWords) else null
@@ -523,18 +570,35 @@ class PdfPageAdapter(
                 showEndHandle = pageIndex == selEndpoints?.second?.page,
                 selectionGlobal = selEndpoints != null && selEndpoints.first.page != selEndpoints.second.page
             )
+            if (fallback != null && !fallback.isRecycled) deliverFirstContent()
+
+            if (keepActiveRender) {
+                activeRender?.let {
+                    if (renderTargetWidth != targetW) scheduleRenderRefresh(pageIndex, it)
+                }
+                return
+            }
 
             if (exact == null) {
+                renderTargetWidth = targetW
                 renderJob = scope.launch {
                     try {
                         val rendered = engine.renderPage(pageIndex, targetW)
                         if (requestId == renderRequestId && boundPage == pageIndex) {
-                            pv.setBitmap(rendered)
+                            val current = pv.currentBitmap()
+                            // A queued sharper render must never be overwritten by an older,
+                            // lower-resolution result. Keeping the sharper bitmap also avoids a
+                            // visible resolution drop during a zoom settle.
+                            if (current == null || current.isRecycled || rendered.width >= current.width) {
+                                pv.setBitmap(rendered)
+                            }
+                            deliverFirstContent()
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
-                        // Damaged page: leave it blank instead of crashing
+                        // Keep an already visible page rather than replacing it with a blank.
+                        // A first-time damaged page simply remains on its background.
                     } catch (_: OutOfMemoryError) {
                         engine.evictAll()
                     }

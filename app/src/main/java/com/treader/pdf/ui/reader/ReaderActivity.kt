@@ -39,6 +39,9 @@ import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
 import com.treader.pdf.pdf.TocNode
+import com.treader.pdf.ui.UiMotion
+import com.treader.pdf.ui.UiMotion.requestHighFrameRate
+import com.treader.pdf.ui.UiMotion.springAnimate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -47,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,6 +111,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     // Top-centre of the first selected line (normalized), used to anchor the floating popup
     private var selAnchorNorm: Pair<Float, Float>? = null
     private var selectionDragInProgress = false
+    private var selectionBarRequested = false
     private var selEndPage = -1
     private var selEndAnchorNorm: Pair<Float, Float>? = null
     // Cross-page handle drag, owned by the activity once a handle grab goes global or a
@@ -153,6 +158,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onCreate(savedInstanceState)
         binding = ActivityReaderBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.requestHighFrameRate()
+        binding.rvPages.requestHighFrameRate()
 
         readingMode = app.preferences.defaultReadingMode
         opacityPct = app.preferences.highlightOpacityPct
@@ -165,6 +172,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(R.anim.reader_close_enter, R.anim.reader_close_exit)
     }
 
     override fun onPause() {
@@ -182,16 +194,22 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         barsVisible = !barsVisible
         if (barsVisible) {
+            binding.topBar.animate().cancel()
+            binding.bottomBar.animate().cancel()
             binding.topBar.visibility = View.VISIBLE
             binding.bottomBar.visibility = View.VISIBLE
             showPagePill()
-            binding.topBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-            binding.bottomBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            binding.topBar.springAnimate().alpha(1f).translationY(0f).start()
+            binding.bottomBar.springAnimate().alpha(1f).translationY(0f).start()
         } else {
-            binding.topBar.animate().alpha(0f).translationY(-binding.topBar.height.toFloat()).setDuration(180L)
+            binding.topBar.animate().cancel()
+            binding.bottomBar.animate().cancel()
+            binding.topBar.animate().alpha(0f).translationY(-binding.topBar.height.toFloat())
+                .setDuration(260L).setInterpolator(UiMotion.smoothInterpolator)
                 .withEndAction { if (!barsVisible) binding.topBar.visibility = View.GONE }
                 .start()
-            binding.bottomBar.animate().alpha(0f).translationY(binding.bottomBar.height.toFloat()).setDuration(180L)
+            binding.bottomBar.animate().alpha(0f).translationY(binding.bottomBar.height.toFloat())
+                .setDuration(260L).setInterpolator(UiMotion.smoothInterpolator)
                 .withEndAction { if (!barsVisible) binding.bottomBar.visibility = View.GONE }
                 .start()
         }
@@ -268,6 +286,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         releaseDocument()
         val generation = documentGeneration
         pdfUri = uri
+        binding.loadingOverlay.animate().cancel()
+        binding.loadingOverlay.alpha = 1f
         binding.loadingOverlay.visibility = View.VISIBLE
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         documentScope = scope
@@ -276,7 +296,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             try {
                 val (hash, size) = FileHasher.computeFingerprint(this@ReaderActivity, uri)
                 if (generation != documentGeneration) return@launch
-                val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
+                val officeKind = withContext(Dispatchers.IO) {
+                    OfficeConverter.kindOf(this@ReaderActivity, uri)
+                }
                 effectiveOfficeKind = officeKind
                 val effectiveUri = if (officeKind == null) {
                     uri
@@ -303,24 +325,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     engine.annotationOverlayProvider = { page, w, h ->
                         annRenderer.renderOverlay(page, w, h)
                     }
-                    launch {
-                        try {
-                            val hasAnnotations = annRenderer.warmUp()
-                            if (hasAnnotations && generation == documentGeneration) {
-                                // Early renders intentionally have no overlay. Invalidate them so
-                                // the one-time refresh cannot reuse an overlay-less cached bitmap.
-                                renderEngine?.evictAll()
-                                binding.rvPages.post {
-                                    if (generation == documentGeneration) pageAdapter?.refreshForSize()
-                                }
-                            }
-                        } catch (_: Exception) {
-                        }
-                    }
+                    // The one-time warm-up is scheduled after the first reader layout so it
+                    // cannot compete with the initial native page render.
                 }
                 fileHash = hash
 
-                val displayName = resolveDisplayName(uri)
+                val displayName = withContext(Dispatchers.IO) { resolveDisplayName(uri) }
                 docDisplayName = displayName.removeSuffix(".pdf").removeSuffix(".PDF")
                     .removeSuffix(".docx").removeSuffix(".DOCX")
                     .removeSuffix(".pptx").removeSuffix(".PPTX")
@@ -393,6 +403,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     },
                     onGlobalHandleGrab = { pageIdx, isStart, gnx, gny, rawX, rawY ->
                         startHostDragFromGrab(pageIdx, isStart, gnx, gny, rawX, rawY)
+                    },
+                    onFirstPageContent = {
+                        if (generation == documentGeneration) dismissLoadingOverlay(generation)
                     }
                 ).also { it.readingMode = readingMode }
 
@@ -416,7 +429,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     updatePagePillPosition(currentPage, false)
                     showPagePill()
                 }
-                binding.loadingOverlay.visibility = View.GONE
+                // The adapter callback dismisses this after real content is available. The
+                // fallback prevents a damaged first page from leaving an endless spinner.
+                scheduleLoadingOverlayFallback(generation)
 
                 launch {
                     repo.observeBookmarks(hash).collect { list ->
@@ -430,20 +445,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         pageAdapter?.setAnnotations(list)
                     }
                 }
-                launch { PdfRenderEngine.renderThumbnailIfNeeded(this@ReaderActivity, effectiveUri, hash) }
-
-                // Load persistent cached index instantly OR index once in background with circular % ring!
-                launch {
-                    try {
-                        loadOrBuildIndex(effectiveUri, hash, generation)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        binding.indexProgressGroup.visibility = View.GONE
-                    } catch (_: OutOfMemoryError) {
-                        binding.indexProgressGroup.visibility = View.GONE
-                    }
-                }
+                scheduleBackgroundWork(engine, effectiveUri, hash, generation, annotationRenderer)
             } catch (e: CancellationException) {
                 if (renderEngine !== opened) opened?.close()
                 throw e
@@ -463,6 +465,90 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
     }
 
+    private fun dismissLoadingOverlay(generation: Long) {
+        if (generation != documentGeneration) return
+        val overlay = binding.loadingOverlay
+        if (overlay.visibility != View.VISIBLE) return
+        overlay.animate().cancel()
+        overlay.animate().alpha(0f).setDuration(180L)
+            .setInterpolator(UiMotion.smoothInterpolator)
+            .withEndAction {
+                if (generation == documentGeneration) {
+                    overlay.visibility = View.GONE
+                    overlay.alpha = 1f
+                }
+            }
+            .start()
+    }
+
+    private fun scheduleLoadingOverlayFallback(generation: Long) {
+        binding.rvPages.postDelayed({
+            if (generation == documentGeneration &&
+                binding.loadingOverlay.visibility == View.VISIBLE &&
+                binding.loadingOverlay.alpha >= 1f
+            ) {
+                dismissLoadingOverlay(generation)
+            }
+        }, 6000L)
+    }
+
+    /** Starts optional work only after the first layout, and never for a stale document. */
+    private fun scheduleBackgroundWork(
+        engine: PdfRenderEngine,
+        uri: Uri,
+        hash: String,
+        generation: Long,
+        annRenderer: PdfAnnotationRenderer?
+    ) {
+        val scope = documentScope ?: return
+        binding.rvPages.postDelayed({
+            if (generation != documentGeneration || documentScope !== scope) return@postDelayed
+
+            if (annRenderer != null && annotationRenderer === annRenderer) {
+                scope.launch {
+                    try {
+                        val hasAnnotations = annRenderer.warmUp()
+                        if (hasAnnotations && generation == documentGeneration) {
+                            // Early renders may have been made before the overlay was ready.
+                            // Invalidate only page bitmaps; visible pages keep their current
+                            // bitmap while the overlay-aware replacements are rendered.
+                            renderEngine?.invalidatePageCache()
+                            binding.rvPages.post {
+                                if (generation == documentGeneration) pageAdapter?.refreshForSize()
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            scope.launch {
+                try {
+                    engine.writeThumbnailIfNeeded(this@ReaderActivity, hash)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+
+            // Cached indexes are cheap to load; a missing index is built only after the first
+            // page has had a chance to render, rather than delaying that page behind PDFBox.
+            scope.launch {
+                try {
+                    loadOrBuildIndex(uri, hash, generation)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    binding.indexProgressGroup.visibility = View.GONE
+                } catch (_: OutOfMemoryError) {
+                    binding.indexProgressGroup.visibility = View.GONE
+                }
+            }
+        }, 450L)
+    }
+
     private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
         pageRenderScope?.cancel()
         pageRenderScope = null
@@ -472,6 +558,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         renderEngine = null
         annotationRenderer?.close()
         annotationRenderer = null
+        binding.loadingOverlay.animate().cancel()
+        binding.loadingOverlay.alpha = 1f
         binding.loadingOverlay.visibility = View.GONE
         Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
         finish()
@@ -579,11 +667,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
-                if (newState != RecyclerView.SCROLL_STATE_IDLE) pokePagePill()
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) {
+                    rv.requestHighFrameRate()
+                    pokePagePill()
+                }
                 if (newState == RecyclerView.SCROLL_STATE_IDLE && !isDraggingPagePill) schedulePagePillHide()
             }
 
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                rv.requestHighFrameRate()
                 if (!isDraggingPagePill) pokePagePill()
                 if (isDraggingPagePill) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
@@ -869,7 +961,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             selectionDragInProgress = false
         }
         pageAdapter?.clearSelection()
+        selectionBarRequested = false
+        binding.selectionActionBar.animate().cancel()
         binding.selectionActionBar.visibility = View.GONE
+        binding.selectionActionBar.alpha = 1f
+        binding.selectionActionBar.scaleX = 1f
+        binding.selectionActionBar.scaleY = 1f
     }
 
     // ---- Cross-page selection handle drag (host-owned) -----------------------------------
@@ -1143,9 +1240,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             return
         }
         pillPeeking = false
+        pill.animate().cancel()
         pill.visibility = View.VISIBLE
         pill.elevation = 6f * resources.displayMetrics.density
-        pill.animate().alpha(1f).translationX(0f).setDuration(180L).start()
+        pill.springAnimate().alpha(1f).translationX(0f).start()
         schedulePagePillHide()
     }
 
@@ -1160,9 +1258,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private fun hidePagePill() {
         val pill = binding.tvPagePill
         pillPeeking = true
+        pill.animate().cancel()
         pill.elevation = 0f
         val peekShift = (pill.width * 0.55f).coerceAtLeast(0f)
-        pill.animate().alpha(0f).translationX(peekShift).setDuration(220L)
+        pill.animate().alpha(0f).translationX(peekShift).setDuration(260L)
+            .setInterpolator(UiMotion.smoothInterpolator)
             .withEndAction { if (pillPeeking) pill.visibility = View.INVISIBLE }
             .start()
     }
@@ -1171,12 +1271,36 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun showSelectionBar() {
         if (selectionDragInProgress || selPageIdx < 0 || selLineRects.isEmpty()) return
-        binding.selectionActionBar.visibility = View.VISIBLE
+        val bar = binding.selectionActionBar
+        val wasRequested = selectionBarRequested
+        selectionBarRequested = true
+        if (!wasRequested || bar.visibility != View.VISIBLE) {
+            bar.animate().cancel()
+            bar.visibility = View.VISIBLE
+            bar.alpha = 0f
+            bar.scaleX = 0.92f
+            bar.scaleY = 0.92f
+            bar.springAnimate(280L).alpha(1f).scaleX(1f).scaleY(1f).start()
+        }
         positionSelectionBar()
     }
 
     private fun hideSelectionBar() {
-        binding.selectionActionBar.visibility = View.GONE
+        val bar = binding.selectionActionBar
+        if (!selectionBarRequested && bar.visibility != View.VISIBLE) return
+        selectionBarRequested = false
+        bar.animate().cancel()
+        bar.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+            .setDuration(160L).setInterpolator(UiMotion.smoothInterpolator)
+            .withEndAction {
+                if (!selectionBarRequested) {
+                    bar.visibility = View.GONE
+                    bar.alpha = 1f
+                    bar.scaleX = 1f
+                    bar.scaleY = 1f
+                }
+            }
+            .start()
     }
 
     /**
@@ -1184,7 +1308,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
      * scroll/zoom, replace the pending placement instead of piling up).
      */
     private fun positionSelectionBar() {
-        if (selectionDragInProgress || selPageIdx < 0 || selAnchorNorm == null) return
+        if (!selectionBarRequested || selectionDragInProgress || selPageIdx < 0 || selAnchorNorm == null) return
         val bar = binding.selectionActionBar
         bar.removeCallbacks(selBarPositionRunnable)
         bar.post(selBarPositionRunnable)
@@ -1192,7 +1316,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     /** Places the popup just above the first selected line, or below it if there is no room. */
     private fun layoutSelectionBar() {
-        if (selectionDragInProgress || selPageIdx < 0) return
+        if (!selectionBarRequested || selectionDragInProgress || selPageIdx < 0) return
         val anchor = selAnchorNorm ?: return
         val bar = binding.selectionActionBar
         val screen = pageAdapter?.selectionAnchorScreen(selPageIdx, anchor.first, anchor.second)

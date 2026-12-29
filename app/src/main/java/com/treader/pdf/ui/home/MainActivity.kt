@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.PdfDocumentEntity
@@ -18,6 +20,9 @@ import com.treader.pdf.databinding.ActivityMainBinding
 import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.ui.reader.ReaderActivity
 import com.treader.pdf.ui.settings.SettingsActivity
+import com.treader.pdf.ui.UiMotion
+import com.treader.pdf.ui.UiMotion.requestHighFrameRate
+import com.treader.pdf.ui.UiMotion.springAnimate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +49,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        binding.root.requestHighFrameRate()
+        binding.rvRecents.requestHighFrameRate()
+        binding.rvRecents.itemAnimator = DefaultItemAnimator().apply {
+            supportsChangeAnimations = false
+            addDuration = 280L
+            removeDuration = 220L
+            moveDuration = 320L
+        }
 
         val repo = (application as TReaderApp).repository
 
@@ -68,6 +81,11 @@ class MainActivity : AppCompatActivity() {
 
         binding.rvRecents.layoutManager = LinearLayoutManager(this)
         binding.rvRecents.adapter = adapter
+        binding.rvRecents.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                recyclerView.requestHighFrameRate()
+            }
+        })
 
         binding.tabRecent.setOnClickListener { selectTab(false) }
         binding.tabStarred.setOnClickListener { selectTab(true) }
@@ -76,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         binding.navFiles.setOnClickListener { pickPdf() }
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
+            overridePendingTransition(R.anim.reader_open_enter, R.anim.reader_open_exit)
         }
 
         binding.btnSearchRecents.setOnClickListener {
@@ -105,9 +124,31 @@ class MainActivity : AppCompatActivity() {
         showingStarredTab = starred
         binding.tvTabRecent.setTextColor(getColor(if (!starred) R.color.text_primary else R.color.text_secondary))
         binding.tvTabStarred.setTextColor(getColor(if (starred) R.color.text_primary else R.color.text_secondary))
-        binding.indRecent.visibility = if (!starred) View.VISIBLE else View.INVISIBLE
-        binding.indStarred.visibility = if (starred) View.VISIBLE else View.INVISIBLE
+        animateTabIndicator(binding.indRecent, !starred)
+        animateTabIndicator(binding.indStarred, starred)
         filterList(binding.etSearchRecents.text?.toString().orEmpty())
+    }
+
+    private fun animateTabIndicator(indicator: View, selected: Boolean) {
+        indicator.animate().cancel()
+        indicator.isSelected = selected
+        if (selected) {
+            indicator.visibility = View.VISIBLE
+            indicator.alpha = 0f
+            indicator.scaleX = 0.65f
+            indicator.springAnimate(320L).alpha(1f).scaleX(1f).start()
+        } else if (indicator.visibility == View.VISIBLE) {
+            indicator.animate().alpha(0f).scaleX(0.65f)
+                .setDuration(160L).setInterpolator(UiMotion.smoothInterpolator)
+                .withEndAction {
+                    if (!indicator.isSelected) {
+                        indicator.visibility = View.INVISIBLE
+                        indicator.alpha = 1f
+                        indicator.scaleX = 1f
+                    }
+                }
+                .start()
+        }
     }
 
     private fun pickPdf() {
@@ -160,5 +201,6 @@ class MainActivity : AppCompatActivity() {
             data = uri
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         })
+        overridePendingTransition(R.anim.reader_open_enter, R.anim.reader_open_exit)
     }
 }

@@ -156,6 +156,51 @@ class PdfRenderEngine(
         aspectCache.clear()
     }
 
+    /** Drops only full-page renders, leaving thumbnails and page geometry intact. */
+    suspend fun invalidatePageCache() = withContext(Dispatchers.IO) {
+        // Wait for any older render to finish before removing its cache entry. Otherwise that
+        // render can reinsert an overlay-less bitmap immediately after this invalidation.
+        mutex.withLock {
+            val pageKeys = keysByPage.mapNotNull { (_, keys) ->
+                synchronized(keys) {
+                    keys.mapNotNull { key ->
+                        CacheKey.decode(key)?.takeIf { it.prefix == "page" }?.let { key }
+                    }
+                }
+            }.flatten()
+            pageKeys.forEach { cache.remove(it) }
+        }
+    }
+
+    /** Writes the home thumbnail through this engine's serialized renderer. */
+    suspend fun writeThumbnailIfNeeded(context: Context, fileHash: String): File? =
+        withContext(Dispatchers.IO) {
+            val outFile = getThumbnailFile(context, fileHash)
+            if (outFile.exists() && outFile.length() > 0L) return@withContext outFile
+            val tmp = File(outFile.path + ".tmp")
+            try {
+                // The engine owns and caches this bitmap; do not recycle it after compression.
+                val bitmap = renderThumbnail(0)
+                val compressed = FileOutputStream(tmp).use { output ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)
+                }
+                if (!compressed) return@withContext null
+                if (!tmp.renameTo(outFile)) {
+                    tmp.copyTo(outFile, overwrite = true)
+                    tmp.delete()
+                }
+                outFile.takeIf { it.exists() && it.length() > 0L }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
+        }
+
     fun getEstimatedAspect(pageIndex: Int): Float =
         (aspectCache[pageIndex] ?: defaultAspect).let {
             if (it.isFinite() && it > 0f) it.coerceIn(0.01f, 100f) else 1.294f

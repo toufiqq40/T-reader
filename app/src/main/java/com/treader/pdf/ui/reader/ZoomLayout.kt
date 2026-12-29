@@ -8,8 +8,9 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ScaleGestureDetector
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import com.treader.pdf.ui.UiMotion
+import com.treader.pdf.ui.UiMotion.requestHighFrameRate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -60,6 +61,18 @@ class ZoomLayout @JvmOverloads constructor(
     var onZoomSettled: ((Float) -> Unit)? = null
     /** Called when zoomed vertical pan overflows bounds so RecyclerView can scroll seamlessly. */
     var onVerticalOverflow: ((Int) -> Unit)? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestHighFrameRate()
+    }
+
+    override fun onDetachedFromWindow() {
+        zoomAnimator?.cancel()
+        zoomAnimator = null
+        removeCallbacks(settledRunnable)
+        super.onDetachedFromWindow()
+    }
 
     private val scaleDetector = ScaleGestureDetector(
         context,
@@ -339,12 +352,15 @@ class ZoomLayout @JvmOverloads constructor(
         val clampedDx = clampDx(targetDx, targetScale)
         val clampedDy = clampDy(targetDy, targetScale)
 
+        val slowReset = targetScale == 1f && startScale > 1.25f
         zoomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 220L
-            interpolator = DecelerateInterpolator()
+            duration = if (slowReset) UiMotion.SLOW_ZOOM_DURATION_MS else UiMotion.ZOOM_DURATION_MS
+            interpolator = if (slowReset) UiMotion.smoothInterpolator else UiMotion.springInterpolator
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float
-                scaleFactor = startScale + (targetScale - startScale) * f
+                // Spring overshoot is allowed for zoom-in, but never outside the reader's 1–4x
+                // range. The smooth reset uses the same clamped transform path.
+                scaleFactor = (startScale + (targetScale - startScale) * f).coerceIn(1f, 4f)
                 dx = startDx + (clampedDx - startDx) * f
                 dy = startDy + (clampedDy - startDy) * f
                 applyTransform()
@@ -369,6 +385,7 @@ class ZoomLayout @JvmOverloads constructor(
     }
 
     private fun applyTransform() {
+        requestHighFrameRate()
         // No per-frame invalidate loop here: assigning scale/translation already invalidates
         // the child, and the old loop additionally invalidated every visible page per frame.
         val child = getChildAt(0) ?: return

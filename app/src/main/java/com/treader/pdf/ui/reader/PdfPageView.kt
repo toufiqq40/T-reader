@@ -93,6 +93,9 @@ class PdfPageView @JvmOverloads constructor(
     private var startWordViewRect: RectF? = null
     private var endWordViewRect: RectF? = null
     private val pageDestRect = RectF()
+    private val handlePath = Path()
+    private val loupeTailPath = Path()
+    private val loupeClipPath = Path()
     private val parsedColorCache = mutableMapOf<String, Int>()
     private var bgColor: Int = Color.WHITE
     private val searchCurrentColor = Color.argb(170, 250, 15, 0)
@@ -243,6 +246,9 @@ class PdfPageView @JvmOverloads constructor(
             }
         }
     )
+
+    /** The bitmap currently shown, used to keep the page visible during a sharper re-render. */
+    fun currentBitmap(): Bitmap? = bitmap
 
     /** Swaps in a freshly rendered bitmap without touching selection or annotation state. */
     fun setBitmap(bmp: Bitmap) {
@@ -652,7 +658,8 @@ class PdfPageView @JvmOverloads constructor(
         val p1y = chordY + perpY * handle.radius * 0.74f
         val p2x = chordX - perpX * handle.radius * 0.74f
         val p2y = chordY - perpY * handle.radius * 0.74f
-        val tip = Path().apply {
+        val tip = handlePath.apply {
+            rewind()
             moveTo(handle.tipX, handle.tipY)
             lineTo(p1x, p1y)
             lineTo(p2x, p2y)
@@ -843,7 +850,8 @@ class PdfPageView @JvmOverloads constructor(
         if (!caretInside) {
             val tipX = anchorX.coerceIn(left + radius, left + loupeW - radius)
             val half = dp(8f) / zoom
-            val tail = Path().apply {
+            val tail = loupeTailPath.apply {
+                rewind()
                 moveTo(tipX, anchorY)
                 lineTo(cx - half, tailBaseY)
                 lineTo(cx + half, tailBaseY)
@@ -854,7 +862,10 @@ class PdfPageView @JvmOverloads constructor(
         }
 
         canvas.save()
-        val clip = Path().apply { addRoundRect(loupeRect, radius, radius, Path.Direction.CW) }
+        val clip = loupeClipPath.apply {
+            rewind()
+            addRoundRect(loupeRect, radius, radius, Path.Direction.CW)
+        }
         canvas.clipPath(clip)
         canvas.drawRect(loupeRect, loupeBgPaint)
         // Magnified page content around the caret target (anchor sits at 58% of loupe height)
