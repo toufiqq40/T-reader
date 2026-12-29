@@ -42,7 +42,7 @@ class ReaderMenuBottomSheet : BottomSheetDialogFragment() {
         binding.tvAddBookmarkLabel.text = if (host.sheetPageBookmarked) "Remove bookmark" else "Add bookmark"
 
         binding.rowViewSettings.setOnClickListener { val h = host; dismiss(); h.showViewSettings() }
-        binding.rowPages.setOnClickListener { val h = host; dismiss(); h.showThumbnails() }
+        binding.rowPages.setOnClickListener { val h = host; dismiss(); h.showPagePicker() }
         binding.rowBookmarksToc.setOnClickListener { val h = host; dismiss(); h.showIndex(0) }
         binding.rowCommentList.setOnClickListener { val h = host; dismiss(); h.showIndex(2) }
         binding.rowAddBookmark.setOnClickListener { val h = host; dismiss(); h.toggleBookmark() }

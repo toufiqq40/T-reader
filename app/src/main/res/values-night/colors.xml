@@ -14,5 +14,5 @@
     <color name="text_primary">#F5F5F5</color>
     <color name="text_secondary">#9E9E9E</color>
     <color name="text_tertiary">#757575</color>
-    <color name="page_badge_bg">#E6000000</color>
+    <color name="page_badge_bg">#000000</color>
 </resources>
