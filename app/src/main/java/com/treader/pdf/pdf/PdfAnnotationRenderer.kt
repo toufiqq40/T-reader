@@ -3,12 +3,14 @@ package com.treader.pdf.pdf
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.rendering.ImageType
 import com.tom_roush.pdfbox.rendering.PDFRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -54,15 +56,19 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
                     val doc = ensureDocument() ?: return@withLock null
                     if (!pageNeedsOverlay(doc, pageIndex)) return@withLock null
                     val page = doc.getPage(pageIndex)
-                    val savedContents = page.contents
+                    val cosPage = page.cosObject
+                    val savedContents = cosPage.getDictionaryObject(COSName.CONTENTS)
                     val scale = widthPx.toFloat() / page.cropBox.width.coerceAtLeast(1f)
                     val bitmap = try {
-                        // Annotations only: suppress the page content stream so the
-                        // overlay carries nothing but appearance streams.
-                        page.contents = null
+                        // Annotations only: drop the page content stream so the overlay
+                        // carries nothing but appearance streams. (The Android fork's
+                        // PDPage has no setContents, hence the COS-level edit.)
+                        cosPage.removeItem(COSName.CONTENTS)
                         PDFRenderer(doc).renderImage(pageIndex, scale, ImageType.ARGB)
                     } finally {
-                        page.contents = savedContents
+                        if (savedContents != null) {
+                            cosPage.setItem(COSName.CONTENTS, savedContents)
+                        }
                     } ?: return@withLock null
                     if (bitmap.width <= 0 || bitmap.height <= 0 || isFullyOpaque(bitmap)) {
                         // A fully opaque overlay means the renderer filled a background;
