@@ -206,12 +206,15 @@ class PdfRenderEngine(
                                     val h = (page.height.toFloat() / page.width.coerceAtLeast(1) * w)
                                         .toInt().coerceIn(1, 800)
                                     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                    Canvas(bmp).drawColor(Color.WHITE)
-                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    FileOutputStream(outFile).use { fos ->
-                                        bmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+                                    try {
+                                        Canvas(bmp).drawColor(Color.WHITE)
+                                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                        FileOutputStream(outFile).use { fos ->
+                                            bmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+                                        }
+                                    } finally {
+                                        bmp.recycle()
                                     }
-                                    bmp.recycle()
                                 }
                             }
                         }

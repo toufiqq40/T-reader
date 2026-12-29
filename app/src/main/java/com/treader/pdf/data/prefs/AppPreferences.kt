@@ -27,12 +27,6 @@ class AppPreferences(context: Context) {
             prefs.edit().putInt(KEY_HIGHLIGHT_OPACITY, value.coerceIn(25, 95)).apply()
         }
 
-    var autoRotateEnabled: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_ROTATE, true)
-        set(value) {
-            prefs.edit().putBoolean(KEY_AUTO_ROTATE, value).apply()
-        }
-
     fun applyTheme() {
         AppCompatDelegate.setDefaultNightMode(themeMode)
     }
@@ -41,6 +35,5 @@ class AppPreferences(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_READING_MODE = "reading_mode"
         private const val KEY_HIGHLIGHT_OPACITY = "highlight_opacity"
-        private const val KEY_AUTO_ROTATE = "auto_rotate"
     }
 }

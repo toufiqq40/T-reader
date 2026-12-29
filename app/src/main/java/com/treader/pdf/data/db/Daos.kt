@@ -39,9 +39,6 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE fileHash = :hash ORDER BY pageIndex ASC")
     fun observeForDoc(hash: String): Flow<List<BookmarkEntity>>
 
-    @Query("SELECT * FROM bookmarks WHERE fileHash = :hash ORDER BY pageIndex ASC")
-    suspend fun getForDoc(hash: String): List<BookmarkEntity>
-
     @Query("SELECT * FROM bookmarks")
     suspend fun getAll(): List<BookmarkEntity>
 
@@ -54,9 +51,6 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(bookmarks: List<BookmarkEntity>)
 
-    @Update
-    suspend fun update(bookmark: BookmarkEntity)
-
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
@@ -65,9 +59,6 @@ interface BookmarkDao {
 interface AnnotationDao {
     @Query("SELECT * FROM annotations WHERE fileHash = :hash ORDER BY pageIndex ASC, top ASC")
     fun observeForDoc(hash: String): Flow<List<AnnotationEntity>>
-
-    @Query("SELECT * FROM annotations WHERE fileHash = :hash ORDER BY pageIndex ASC, top ASC")
-    suspend fun getForDoc(hash: String): List<AnnotationEntity>
 
     @Query("SELECT * FROM annotations")
     suspend fun getAll(): List<AnnotationEntity>

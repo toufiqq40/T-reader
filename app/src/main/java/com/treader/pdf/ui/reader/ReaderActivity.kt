@@ -47,6 +47,7 @@ import com.treader.pdf.ui.animation.requestHighRefreshRate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -200,7 +201,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onPause()
         if (fileHash.isNotEmpty()) {
             val savedPage = currentPage
-            lifecycleScope.launch { repo.saveProgress(fileHash, savedPage) }
+            lifecycleScope.launch(NonCancellable) { repo.saveProgress(fileHash, savedPage) }
         }
     }
 
@@ -1715,6 +1716,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         findJob?.cancel()
         textEngine?.close()
         renderEngine?.close()
+        annotationRenderer?.close()
         super.onDestroy()
     }
 }

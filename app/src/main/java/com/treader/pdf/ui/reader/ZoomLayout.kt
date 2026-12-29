@@ -311,22 +311,6 @@ class ZoomLayout @JvmOverloads constructor(
         animateZoomTo(1f, 0f, 0f)
     }
 
-    /**
-     * Smoothly zooms in (never out) so the point at ([focusX], [focusY]) in this layout's
-     * coordinates ends up at ([desiredXFraction] * width, [desiredYFraction] * height).
-     * Used when a text-selection handle is grabbed: the page magnifies around the fingertip
-     * so the word under the handle is readable. Returns true if an animation was started.
-     */
-    fun zoomToFocus(focusX: Float, focusY: Float, targetScale: Float, desiredXFraction: Float = 0.5f, desiredYFraction: Float = 0.42f): Boolean {
-        if (interactionLocked || width <= 0 || height <= 0) return false
-        val target = targetScale.coerceIn(1f, 4f)
-        if (scaleFactor >= target - 0.02f) return false
-        val ratio = target / scaleFactor.coerceAtLeast(0.01f)
-        val newDx = targetTranslation(focusX, width / 2f, dx, ratio, width * desiredXFraction)
-        val newDy = targetTranslation(focusY, height / 2f, dy, ratio, height * desiredYFraction)
-        animateZoomTo(target, newDx, newDy)
-        return true
-    }
 
     companion object {
         /**

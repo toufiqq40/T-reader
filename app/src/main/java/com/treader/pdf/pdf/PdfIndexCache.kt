@@ -23,6 +23,11 @@ object PdfIndexCache {
         return File(dir, "$fileHash.v5.json")
     }
 
+    /** Deletes every cached search index (Settings -> Clear cache). */
+    fun clearAll(context: Context) {
+        File(context.filesDir, "index_cache").deleteRecursively()
+    }
+
     fun exists(context: Context, fileHash: String): Boolean {
         val f = indexFile(context, fileHash)
         return f.exists() && f.length() > 10L

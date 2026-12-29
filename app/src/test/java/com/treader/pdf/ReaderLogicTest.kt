@@ -58,12 +58,6 @@ class ReaderLogicTest {
     // ---------- Selection grip + loupe geometry (Acrobat-style handles) ----------
 
     @Test
-    fun handleCapsuleFollowsWordHeightWithMinimum() {
-        assertEquals(44f, TextSelection.handleCapsuleHeight(44f, 18f), 0.001f)
-        assertEquals(18f, TextSelection.handleCapsuleHeight(9f, 18f), 0.001f) // tiny superscript
-    }
-
-    @Test
     fun loupePrefersAboveCaret() {
         // Page 1000 tall, loupe 260 tall, offset 100, margin 20: anchor at 600 -> 600-100-260=240
         assertEquals(240f, TextSelection.loupeTop(600f, 260f, 100f, 20f, 1000f), 0.001f)

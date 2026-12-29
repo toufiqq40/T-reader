@@ -40,17 +40,12 @@ data class SpringSpec(val stiffness: Float, val dampingRatio: Float) {
         /** Panels, bars, sheets: the default premium spring. ζ=0.8, k=380. */
         val DEFAULT_SPATIAL = SpringSpec(380f, 0.8f)
 
-        /** Full-screen moves: slow and stately. ζ=0.8, k=200. */
-        val SLOW_SPATIAL = SpringSpec(200f, 0.8f)
-
         /** Small effects (alpha/color): critically damped, fastest. ζ=1, k=3800. */
         val FAST_EFFECTS = SpringSpec(3800f, 1f)
 
         /** Default effects. ζ=1, k=1600. */
         val DEFAULT_EFFECTS = SpringSpec(1600f, 1f)
 
-        /** Slow effects. ζ=1, k=800. */
-        val SLOW_EFFECTS = SpringSpec(800f, 1f)
     }
 }
 
@@ -128,8 +123,6 @@ class SpringAnimator(
             }
         }
     }
-
-    val isRunning: Boolean get() = running
 
     fun start() {
         if (running) return

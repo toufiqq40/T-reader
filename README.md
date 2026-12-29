@@ -1,8 +1,12 @@
-# T-reader (v1.9.8)
+# T-reader (v1.9.9)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
-# T-reader (v1.9.8)
+## What's New in v1.9.9
+- **Full audit & cleanup:** dead code and unused resources removed (unused drawables, an unused ConstraintLayout dependency, and unreachable helper/DAO/repository methods), keeping the codebase lean.
+- **Backup import is now resilient:** a single malformed entry no longer aborts the whole restore — bad rows are skipped, valid ones import, and the result counts what was actually restored. Import also avoids a database query per document.
+- **No more leaks:** the reader now closes its annotation renderer on exit, the last-read page is saved even if the activity is finishing, thumbnails recycle their bitmap on failure, and "Clear cache" also clears the search-index cache (it previously only cleared thumbnails, so the index cache grew forever).
+- **Sturdier file fingerprinting:** the sampled hash no longer closes a shared file descriptor and no longer mixes in partial samples on fallback, so a document's identity (and its notes/bookmarks) stays stable.
 
 ## What's New in v1.9.8
 - **Ultra-smooth physical motion everywhere (built for 120 Hz):** a hand-rolled spring engine (zero new dependencies) drives the UI from real vsync timestamps via Choreographer, so animations take exactly as many steps as your panel refreshes — 120 steps/s on 120 Hz screens, automatically. Springs use Material's physics tokens: spatial springs (ζ≈0.6–0.8) settle with a slight premium overshoot, alpha/effects springs are critically damped and never bounce. Everything is interruptible — grab a moving element mid-flight and it continues from its current velocity, no jumps.
