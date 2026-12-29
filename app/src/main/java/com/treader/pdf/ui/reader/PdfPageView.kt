@@ -518,47 +518,83 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     /**
-     * Acrobat selection grip: a teardrop pin centred on the caret — a round head
-     * tapering to a point that touches the caret between words (as in the Acrobat
-     * mobile screenshots). Total height follows the edge word at 1x but is capped
-     * screen-constant, so at high zoom it stays finger-sized. The returned rect is
-     * the pin's bounding box (head left/right, head top, tip bottom).
+     * Android-native selection handle: a teardrop whose POINT touches the caret at the
+     * bottom of the line and whose round bulb hangs below/outward (start handle bulb
+     * down-left, end handle bulb down-right) — the shape Android's own text selection
+     * uses. Total size follows the edge word at 1x but is screen-constant capped, so at
+     * high zoom it stays finger-sized. The returned rect encloses tip + bulb.
      */
-    private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF {
+    private class AndroidHandle(
+        val rect: RectF,
+        val tipX: Float,
+        val tipY: Float,
+        val centerX: Float,
+        val centerY: Float,
+        val radius: Float
+    )
+
+    private fun androidHandle(wordView: RectF, isStart: Boolean): AndroidHandle {
         val zoom = zoomScale().coerceAtLeast(1f)
         val caretX = if (isStart) wordView.left else wordView.right
-        val h = (wordView.height() * 1.22f).coerceIn(dp(26f) / zoom, dp(38f) / zoom)
-        val w = (h * 0.78f).coerceIn(dp(21f) / zoom, dp(31f) / zoom)
-        // The whole pin is centred on the line — head over the glyphs, point at the
-        // line's bottom — like Acrobat, not floating up in the line gap above.
-        val tipY = wordView.centerY() + h / 2f
-        var cx = caretX
+        // Point at the line's bottom edge (the caret), bulb hanging below it like Android.
+        val tipY0 = wordView.bottom - dp(1f) / zoom
+        val h = (wordView.height() * 1.05f).coerceIn(dp(25f) / zoom, dp(36f) / zoom)
+        val w = (h * 0.82f).coerceIn(dp(21f) / zoom, dp(30f) / zoom)
+        val radius = w / 2f
+        val outward = if (isStart) -1f else 1f
+        var tipX = caretX
+        var tipY = tipY0
+        var centerX = caretX + outward * w * 0.30f
+        var centerY = tipY0 + h * 0.52f
+        var left = minOf(tipX, centerX - radius)
+        var right = maxOf(tipX, centerX + radius)
+        var top = tipY
+        var bottom = centerY + radius
         if (width > 0) {
-            val margin = dp(2f) / zoom
-            cx = cx.coerceIn(margin + w / 2f, (width - margin - w / 2f).coerceAtLeast(margin + w / 2f))
+            val minLeft = dp(1f) / zoom
+            val maxRight = width - minLeft
+            var dx = 0f
+            if (left < minLeft) dx = minLeft - left
+            else if (right > maxRight) dx = maxRight - right
+            if (dx != 0f) {
+                tipX += dx; centerX += dx; left += dx; right += dx
+            }
         }
-        return RectF(cx - w / 2f, tipY - h, cx + w / 2f, tipY)
+        if (height > 0 && bottom > height) {
+            val dy = height - bottom
+            tipY += dy; centerY += dy; top += dy; bottom = height.toFloat()
+        }
+        return AndroidHandle(RectF(left, top, right, bottom), tipX, tipY, centerX, centerY, radius)
     }
 
+    private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF =
+        androidHandle(wordView, isStart).rect
+
     private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
-        val rect = handleBlockRect(wordView, isStart)
-        val caretX = if (isStart) wordView.left else wordView.right
-        val w = rect.width()
-        val cx = rect.centerX()
-        val circleCy = rect.top + w / 2f
-        // Round head…
-        canvas.drawCircle(cx, circleCy, w / 2f, handlePaint)
-        // …tapering to the point at the caret. The triangle's base corners sit inside
-        // the circle, so head+point merge into one smooth teardrop silhouette.
-        val baseHalf = w * 0.30f
-        val baseY = circleCy + w * 0.30f
+        val handle = androidHandle(wordView, isStart)
+        val dx = handle.centerX - handle.tipX
+        val dy = handle.centerY - handle.tipY
+        val len = hypot(dx, dy).coerceAtLeast(0.001f)
+        val dirX = dx / len
+        val dirY = dy / len
+        val perpX = -dirY
+        val perpY = dirX
+        // Chord inside the bulb; tip + chord + circle merge into one smooth teardrop
+        // pointing up at the caret (Android style), bulb below/outward.
+        val chordX = handle.centerX + dirX * handle.radius * 0.22f
+        val chordY = handle.centerY + dirY * handle.radius * 0.22f
+        val p1x = chordX + perpX * handle.radius * 0.74f
+        val p1y = chordY + perpY * handle.radius * 0.74f
+        val p2x = chordX - perpX * handle.radius * 0.74f
+        val p2y = chordY - perpY * handle.radius * 0.74f
         val tip = Path().apply {
-            moveTo(cx - baseHalf, baseY)
-            lineTo(cx + baseHalf, baseY)
-            lineTo(caretX, rect.bottom)
+            moveTo(handle.tipX, handle.tipY)
+            lineTo(p1x, p1y)
+            lineTo(p2x, p2y)
             close()
         }
         canvas.drawPath(tip, handlePaint)
+        canvas.drawCircle(handle.centerX, handle.centerY, handle.radius, handlePaint)
     }
 
     /** Distance from the finger to a handle's block or caret. [wordView] is in view coords. */
@@ -567,7 +603,7 @@ class PdfPageView @JvmOverloads constructor(
         val dx = maxOf(rect.left - x, x - rect.right, 0f)
         val dy = maxOf(rect.top - y, y - rect.bottom, 0f)
         val edgeX = if (isStart) wordView.left else wordView.right
-        return minOf(hypot(dx, dy), hypot(x - edgeX, y - wordView.centerY()))
+        return minOf(hypot(dx, dy), hypot(x - edgeX, y - wordView.bottom))
     }
 
     private fun startHandleDrag(event: MotionEvent): Boolean {

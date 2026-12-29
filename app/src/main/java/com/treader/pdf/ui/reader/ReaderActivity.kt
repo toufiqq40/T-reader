@@ -206,11 +206,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 val effectiveUri = if (officeKind == null) {
                     uri
                 } else {
-                    binding.tvLoadingText.text = "Converting document…"
                     val converted = OfficeConverter.ensureConvertedPdf(
                         this@ReaderActivity, uri, hash, officeKind
-                    ) ?: error("Could not convert this document")
-                    binding.tvLoadingText.text = "Opening…"
+                    ) ?: error("Could not open this document")
                     Uri.fromFile(converted)
                 }
                 opened = PdfRenderEngine.open(this@ReaderActivity, effectiveUri)
