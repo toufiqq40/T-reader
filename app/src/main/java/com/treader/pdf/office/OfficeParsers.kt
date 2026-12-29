@@ -524,7 +524,11 @@ object OfficeParsers {
                     for (tr in tbl.kids("tr")) {
                         val cells = ArrayList<String>()
                         for (tc in tr.kids("tc")) {
-                            val tx = tc.kid("txBody") ?: run { cells.add(""); return@forEach }
+                            val tx = tc.kid("txBody")
+                            if (tx == null) {
+                                cells.add("")
+                                continue
+                            }
                             cells.add(parsePptxParagraphs(tx, slideNumber).joinToString("\n") { it.plainText })
                         }
                         if (cells.isNotEmpty()) rows.add(cells)
