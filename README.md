@@ -1,4 +1,4 @@
-# T-reader (v1.6)
+# T-reader (v1.7)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -8,6 +8,12 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 - **Page number pill:** The right-edge page pill fades to a faint peek tab after 2 seconds idle. Tap it (peek or full) to open a **Go to page** box — type a number, press **Go** (or the keyboard Go key). Dragging the pill still scrubs through pages, now without the pill jumping to your finger.
 - **Sharper formulas, symbols & diagrams:** Pages render at the width the settled zoom actually needs (up to 4096px, heap-sized pixel cap) instead of three coarse buckets that upscaled a 2.5x bitmap at 4x zoom; bitmap dithering was removed so thin strokes don't speckle.
 - **Performance pass:** Highlight/selection drawing paths and colours are cached instead of rebuilt every frame (and the per-frame full-screen `saveLayer` is gone); opacity/mode/colour tweaks repaint visible pages in place instead of rebinding everything; highlight groups and annotation/search changes only rebind the pages that changed; recent-doc thumbnails decode off the main thread; backups import in batches.
+
+## What's New in v1.7
+- **Acrobat-style selection handles:** the two markers are now capsule grips (like Adobe's blue handles) whose height follows the selected word, with a small nub pointing into the selection — no more long bars.
+- **Magnifier loupe while dragging a marker:** a zoomed bubble (2.3x) follows your finger above/below the caret showing exactly which word you're on, instead of zooming the whole page. The selected page renders at loupe resolution while a selection is active so the loupe stays sharp.
+- **Floating selection menu:** Copy / Highlight / Note now appears as a dark Acrobat-style popup anchored just above the selected text (below it when there's no room above), following the selection during scroll/zoom, and hiding while you drag a handle.
+- **Tighter selection & highlight bands:** bands hug each line's glyphs with the normal inter-line gap showing, like Acrobat screenshots.
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.

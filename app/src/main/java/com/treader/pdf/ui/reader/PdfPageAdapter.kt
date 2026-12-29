@@ -32,7 +32,7 @@ class PdfPageAdapter(
     private val onSingleTapCanvas: () -> Unit,
     private val onLinkTap: (pageIndex: Int, nx: Float, ny: Float) -> Boolean,
     private val zoomScale: () -> Float,
-    private val onHandleDragStarted: (rawX: Float, rawY: Float) -> Boolean = { _, _ -> false }
+    private val onSelectionDragStateChanged: (dragging: Boolean) -> Unit = {}
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
 
     init {
@@ -138,9 +138,23 @@ class PdfPageAdapter(
         notifyDataSetChanged()
     }
 
-    private fun targetWidthFor(measuredPageWidth: Int): Int {
+    private fun targetWidthFor(measuredPageWidth: Int, scale: Float = zoomFactor): Int {
         val base = measuredPageWidth.takeIf { it > 0 } ?: baseWidth
-        return RenderSizing.widthFor(base, zoomFactor, PdfRenderEngine.MAX_RENDER_WIDTH)
+        return RenderSizing.widthFor(base, scale, PdfRenderEngine.MAX_RENDER_WIDTH)
+    }
+
+    /**
+     * Screen (raw) coordinates of a normalized point on [pageIndex]'s page, or null if that
+     * page is not currently attached. Used to anchor the floating selection popup.
+     */
+    fun selectionAnchorScreen(pageIndex: Int, nx: Float, ny: Float): Pair<Float, Float>? {
+        val holder = attachedHolders.firstOrNull { it.bindingAdapterPosition == pageIndex } ?: return null
+        val pv = holder.pageView
+        if (pv.width <= 0 || pv.height <= 0) return null
+        val loc = IntArray(2)
+        pv.getLocationOnScreen(loc)
+        val s = zoomScale.invoke().coerceAtLeast(1f)
+        return (loc[0] + nx * pv.width * s) to (loc[1] + ny * pv.height * s)
     }
 
     private var activeSelPage: Int = -1
@@ -235,7 +249,7 @@ class PdfPageAdapter(
                 val pos = bindingAdapterPosition
                 pos != RecyclerView.NO_POSITION && onLinkTap(pos, nx, ny)
             }
-            pv.onHandleDragStarted = onHandleDragStarted
+            pv.onSelectionDragStateChanged = onSelectionDragStateChanged
             pv.zoomScale = zoomScale
         }
 
@@ -258,8 +272,9 @@ class PdfPageAdapter(
             val notePoint = pendingNote?.takeIf { it.first == pageIndex }?.let { it.second to it.third }
             val estAspect = engine.getEstimatedAspect(pageIndex)
             // Size to the page's own measured width (correct after rotation/fold/resize),
-            // scaled by the settled zoom factor.
-            val targetW = targetWidthFor(pv.width)
+            // scaled by the settled zoom factor. The page holding the active selection renders
+            // at loupe magnification so the drag loupe (2.3x) draws from a sharp bitmap.
+            val targetW = targetWidthFor(pv.width, if (isSelPage) maxOf(zoomFactor, 2.3f) else zoomFactor)
 
             val exact = engine.getCachedBitmap(pageIndex, targetW)
             val fallback = exact ?: engine.getBestCachedBitmap(pageIndex, targetW)

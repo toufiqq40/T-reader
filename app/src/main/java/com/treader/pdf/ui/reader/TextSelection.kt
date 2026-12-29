@@ -17,7 +17,11 @@ object TextSelection {
         return overlap > 0.5f * min(line.height(), word.height()) && word.left > line.right - 0.02f
     }
 
-    /** One box per text line, stretched so neighbouring lines of a paragraph touch. */
+    /**
+     * One box per text line, exactly as tall as that line's words. Boxes are deliberately NOT
+     * stretched to touch adjacent lines: Acrobat-style selection/highlight bands hug the glyphs
+     * with the normal inter-line gap showing through (see reference screenshots).
+     */
     fun lineRects(words: List<WordToken>, start: Int, end: Int): List<RectF> {
         val lines = mutableListOf<RectF>()
         if (start < 0 || words.isEmpty()) return lines
@@ -26,7 +30,22 @@ object TextSelection {
             val last = lines.lastOrNull()
             if (last != null && sameLine(last, r)) last.union(r) else lines.add(RectF(r))
         }
-        return join(lines)
+        return lines
+    }
+
+    /** Height of a selection grip capsule: the edge word's height, with a minimum grab size. */
+    fun handleCapsuleHeight(wordHeight: Float, minHeight: Float): Float =
+        max(wordHeight, minHeight)
+
+    /**
+     * Top edge of the magnifier loupe shown while dragging a selection handle. Preferred above
+     * the caret; if that would leave the page, the loupe drops below the caret instead. Always
+     * clamped inside the page. Pure math so it can be unit-tested without Android views.
+     */
+    fun loupeTop(anchorY: Float, loupeHeight: Float, offset: Float, margin: Float, pageHeight: Float): Float {
+        var top = anchorY - offset - loupeHeight
+        if (top < margin) top = anchorY + offset
+        return top.coerceIn(margin, (pageHeight - loupeHeight - margin).coerceAtLeast(margin))
     }
 
     /** Closes the small gaps between consecutive line boxes. */
