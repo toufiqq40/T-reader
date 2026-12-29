@@ -106,7 +106,8 @@ object TextSelection {
                 abs(a.top - head.bottom) < max(head.bottom - head.top, a.bottom - a.top) * 1.5f &&
                 min(head.right, a.right) - max(head.left, a.left) > 0f
             val joins = head != null && !a.isStickyNote && !head.isStickyNote &&
-                head.pageIndex == a.pageIndex &&
+                (head.pageIndex == a.pageIndex ||
+                    (head.createdAt == a.createdAt && a.pageIndex - head.pageIndex in 1..2)) &&
                 (head.createdAt == a.createdAt ||
                     (nextLineDown && a.snippet.isNotBlank() && a.snippet == head.snippet &&
                         abs(a.createdAt - head.createdAt) < 2000L))

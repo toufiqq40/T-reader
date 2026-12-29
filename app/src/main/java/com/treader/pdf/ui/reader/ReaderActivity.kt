@@ -99,6 +99,40 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     // Top-centre of the first selected line (normalized), used to anchor the floating popup
     private var selAnchorNorm: Pair<Float, Float>? = null
     private var selectionDragInProgress = false
+    private var selEndPage = -1
+    private var selEndAnchorNorm: Pair<Float, Float>? = null
+    // Cross-page handle drag, owned by the activity once a handle grab goes global or a
+    // local drag crosses a page edge (the RecyclerView then intercepts the touch stream).
+    private var hostDragActive = false
+    private var hostTakeoverPending = false
+    private var hostDragIsStart = true
+    private var hostGrabNormX = 0f
+    private var hostGrabNormY = 0f
+    private var hostLastRawX = 0f
+    private var hostLastRawY = 0f
+    private var hostDragListenerAttached = false
+    private var hostLastLoupePage = -1
+    private var hostLastFocusPage = -1
+
+    /** Safety net: the finger lifted before the takeover steal, so the page view's CANCEL
+     *  (not the host) ended the drag. Finalize from the synced global model instead. */
+    private val hostStaleEndCheck = Runnable {
+        if (hostDragActive && hostTakeoverPending) endHostDrag()
+    }
+
+    /** While the finger is held in the top/bottom screen zone, keep scrolling so the
+     *  selection can walk across pages (Android-style edge auto-scroll). */
+    private val hostEdgeScrollRunnable = object : Runnable {
+        override fun run() {
+            if (!hostDragActive) return
+            val dy = hostEdgeScrollDy()
+            if (dy != 0) {
+                binding.rvPages.scrollBy(0, dy)
+                hostMoveUpdate(hostLastRawX, hostLastRawY)
+            }
+            binding.rvPages.postDelayed(this, 16L)
+        }
+    }
     private val selBarPositionRunnable = Runnable { layoutSelectionBar() }
 
     private var tocTree: List<TocNode> = emptyList()
@@ -243,12 +277,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onHighlightCreated = { pageIdx, rect -> createHighlight(pageIdx, rect) },
                     onLongPressSelect = { pageIdx, nx, ny -> startWordSelection(pageIdx, nx, ny) },
                     onSelectionUpdated = { pageIdx, text, lines, pt ->
-                        selPageIdx = pageIdx
-                        selText = text
-                        selLineRects = lines
-                        selNoteAnchor = pt
-                        selAnchorNorm = lines.firstOrNull()?.let { ((it.left + it.right) / 2f) to it.top }
-                        showSelectionBar()
+                        // While the host drags across pages, single-page emits from the page
+                        // view that lost the gesture must not clobber the global selection.
+                        if (!hostDragActive) {
+                            selPageIdx = pageIdx
+                            selText = text
+                            selLineRects = lines
+                            selNoteAnchor = pt
+                            selAnchorNorm = lines.firstOrNull()?.let { ((it.left + it.right) / 2f) to it.top }
+                            selEndPage = pageIdx
+                            selEndAnchorNorm = lines.lastOrNull()?.let { ((it.left + it.right) / 2f) to it.bottom }
+                            showSelectionBar()
+                        }
                     },
                     onSelectionCleared = { clearActiveSelection() },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
@@ -271,8 +311,16 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onLinkTap = { pageIdx, nx, ny -> followLink(pageIdx, nx, ny) },
                     zoomScale = { binding.zoomLayout.scaleFactor },
                     onSelectionDragStateChanged = { dragging ->
-                        selectionDragInProgress = dragging
-                        if (dragging) hideSelectionBar() else showSelectionBar()
+                        if (!hostDragActive) {
+                            selectionDragInProgress = dragging
+                            if (dragging) hideSelectionBar() else showSelectionBar()
+                        }
+                    },
+                    onSelectionCrossedEdge = { forward, pageIdx, isStart, fixedIdx, index, gnx, gny, rawX, rawY ->
+                        handleSelectionCrossedEdge(forward, pageIdx, isStart, fixedIdx, index, gnx, gny, rawX, rawY)
+                    },
+                    onGlobalHandleGrab = { pageIdx, isStart, gnx, gny, rawX, rawY ->
+                        startHostDragFromGrab(pageIdx, isStart, gnx, gny, rawX, rawY)
                     }
                 ).also { it.readingMode = readingMode }
 
@@ -281,6 +329,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 binding.rvPages.itemAnimator = null
                 binding.rvPages.setItemViewCacheSize(4)
                 binding.rvPages.adapter = adapter
+                adapter.wordsProvider = { p -> textEngine?.wordsIfReady(p).orEmpty() }
+                attachHostDragListeners()
 
                 currentPage = doc.lastPage.coerceIn(0, (engine.pageCount - 1).coerceAtLeast(0))
                 binding.rvPages.scrollToPosition(currentPage)
@@ -531,21 +581,35 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             clearActiveSelection()
         }
         binding.btnSelHighlight.setOnClickListener {
-            val page = selPageIdx
-            val lines = selLineRects
+            val createdAt = System.currentTimeMillis() // shared by every line/page of one highlight
             val snippet = selText.take(180)
-            if (page >= 0 && lines.isNotEmpty()) {
-                val createdAt = System.currentTimeMillis() // shared by all lines of one highlight
-                val rows = lines.map { lr ->
+            val rows = pageAdapter?.selectionSlices()?.flatMap { slice ->
+                slice.lines.map { lr ->
                     AnnotationEntity(
                         fileHash = fileHash,
-                        pageIndex = page,
+                        pageIndex = slice.page,
                         left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
                         colorHex = activeColorHex,
                         snippet = snippet,
                         createdAt = createdAt
                     )
                 }
+            }.orEmpty().ifEmpty {
+                // Fallback for a selection that only exists as single-page fields.
+                if (selPageIdx >= 0) {
+                    selLineRects.map { lr ->
+                        AnnotationEntity(
+                            fileHash = fileHash,
+                            pageIndex = selPageIdx,
+                            left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
+                            colorHex = activeColorHex,
+                            snippet = snippet,
+                            createdAt = createdAt
+                        )
+                    }
+                } else emptyList()
+            }
+            if (rows.isNotEmpty()) {
                 lifecycleScope.launch {
                     repo.insertAnnotations(rows)
                     Toast.makeText(this@ReaderActivity, "Highlighted", Toast.LENGTH_SHORT).show()
@@ -554,7 +618,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             clearActiveSelection()
         }
         binding.btnSelNote.setOnClickListener {
-            val p = selPageIdx
+            val p = if (selEndPage >= 0) selEndPage else selPageIdx
             val anchor = selNoteAnchor
             val snip = selText.take(120)
             clearActiveSelection()
@@ -652,8 +716,16 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             selLineRects = listOf(RectF(words[bestIdx].rect))
             selNoteAnchor = words[bestIdx].rect.right.coerceIn(0.1f, 0.9f) to words[bestIdx].rect.top.coerceIn(0.1f, 0.9f)
             selAnchorNorm = words[bestIdx].rect.centerX() to words[bestIdx].rect.top
+            selEndPage = pageIndex
+            selEndAnchorNorm = words[bestIdx].rect.centerX() to words[bestIdx].rect.bottom
             pageAdapter?.setWordSelection(pageIndex, words, bestIdx, bestIdx)
             showSelectionBar()
+            // Warm the neighbouring pages' word caches so a handle drag can cross pages
+            // instantly (the full index usually has them already; this covers lazy indexing).
+            lifecycleScope.launch {
+                runCatching { te.getWordsForPage(pageIndex - 1) }
+                runCatching { te.getWordsForPage(pageIndex + 1) }
+            }
         }
     }
 
@@ -662,8 +734,246 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         selText = ""
         selLineRects = emptyList()
         selAnchorNorm = null
+        selEndPage = -1
+        selEndAnchorNorm = null
+        if (hostDragActive) {
+            hostDragActive = false
+            hostTakeoverPending = false
+            binding.rvPages.removeCallbacks(hostEdgeScrollRunnable)
+            binding.rvPages.removeCallbacks(hostStaleEndCheck)
+            pageAdapter?.hostDragActive = false
+            pageAdapter?.clearExternalLoupes()
+            hostLastLoupePage = -1
+            selectionDragInProgress = false
+        }
         pageAdapter?.clearSelection()
         binding.selectionActionBar.visibility = View.GONE
+    }
+
+    // ---- Cross-page selection handle drag (host-owned) -----------------------------------
+    // A handle drag starts in the page view (single-page selection). When the finger target
+    // crosses the page's top/bottom edge, this activity steals the touch stream (RecyclerView
+    // intercept), auto-scrolls at the screen edges and drives a global multi-page selection
+    // in the adapter, so both grips can be dragged from one page to another freely.
+
+    private fun attachHostDragListeners() {
+        if (hostDragListenerAttached) return
+        hostDragListenerAttached = true
+        binding.rvPages.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                if (hostTakeoverPending && e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 1) {
+                    hostTakeoverPending = false
+                    rv.removeCallbacks(hostStaleEndCheck)
+                    return true
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                // Moves after the steal arrive via the touch listener below.
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
+        binding.rvPages.setOnTouchListener { _, e ->
+            if (!hostDragActive) {
+                false
+            } else {
+                hostDragTouch(e)
+                true
+            }
+        }
+    }
+
+    private fun handleSelectionCrossedEdge(
+        forward: Boolean, page: Int, isStart: Boolean, fixedIdx: Int, index: Int,
+        grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float
+    ) {
+        if (hostDragActive) return
+        val adapter = pageAdapter ?: return
+        val targetPage = if (forward) page + 1 else page - 1
+        val count = renderEngine?.pageCount ?: return
+        if (targetPage !in 0 until count) return
+        // The local drag state is authoritative up to the crossing: sync the global model.
+        adapter.setGlobalSelection(
+            PdfPageAdapter.SelPoint(page, fixedIdx),
+            PdfPageAdapter.SelPoint(page, index),
+            isStart
+        )
+        beginHostDrag(isStart, grabNormX, grabNormY, rawX, rawY, takeover = true)
+        // Load the neighbouring page's words now (cache hit after indexing; ~ms otherwise).
+        val te = textEngine
+        if (te != null) {
+            lifecycleScope.launch {
+                te.getWordsForPage(targetPage)
+                adapter.refreshSelectionPage(targetPage)
+                if (hostDragActive) hostMoveUpdate(hostLastRawX, hostLastRawY)
+            }
+        }
+    }
+
+    private fun startHostDragFromGrab(page: Int, isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) {
+        if (hostDragActive) return
+        val adapter = pageAdapter ?: return
+        val (startPt, endPt) = adapter.orderedEndpoints() ?: return
+        // The grabbed handle is the moving end; the opposite endpoint stays fixed.
+        adapter.setGlobalFixed(if (isStart) endPt else startPt)
+        beginHostDrag(isStart, grabNormX, grabNormY, rawX, rawY, takeover = false)
+    }
+
+    private fun beginHostDrag(isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float, takeover: Boolean) {
+        hostDragActive = true
+        hostTakeoverPending = takeover
+        hostDragIsStart = isStart
+        hostGrabNormX = grabNormX
+        hostGrabNormY = grabNormY
+        hostLastRawX = rawX
+        hostLastRawY = rawY
+        hostLastFocusPage = -1
+        hostLastLoupePage = -1
+        pageAdapter?.hostDragActive = true
+        selectionDragInProgress = true
+        hideSelectionBar()
+        if (takeover) {
+            // Let the next MOVE be intercepted by the RecyclerView (it steals the stream from
+            // the page view) while keeping ZoomLayout from starting a pan. The false call on
+            // the RecyclerView also propagates up, so re-assert the ZoomLayout lock after it.
+            binding.rvPages.requestDisallowInterceptTouchEvent(false)
+            binding.zoomLayout.requestDisallowInterceptTouchEvent(true)
+            binding.rvPages.removeCallbacks(hostStaleEndCheck)
+            binding.rvPages.postDelayed(hostStaleEndCheck, 120L)
+        } else {
+            binding.rvPages.requestDisallowInterceptTouchEvent(true)
+        }
+        binding.rvPages.removeCallbacks(hostEdgeScrollRunnable)
+        binding.rvPages.post(hostEdgeScrollRunnable)
+        hostMoveUpdate(rawX, rawY)
+    }
+
+    private fun hostDragTouch(e: MotionEvent) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                hostLastRawX = e.rawX
+                hostLastRawY = e.rawY
+                if (e.pointerCount > 1) {
+                    // Pinch takes over: end the drag, keep the selection built so far.
+                    endHostDrag()
+                    return
+                }
+                // The page view's CANCEL (sent when we stole the stream) clears ZoomLayout's
+                // child-owns-gesture lock; re-assert it so a zoomed pan cannot start.
+                binding.zoomLayout.requestDisallowInterceptTouchEvent(true)
+                hostMoveUpdate(e.rawX, e.rawY)
+            }
+            MotionEvent.ACTION_UP -> endHostDrag()
+            MotionEvent.ACTION_CANCEL -> endHostDrag()
+        }
+    }
+
+    private fun hostMoveUpdate(rawX: Float, rawY: Float) {
+        val adapter = pageAdapter ?: return
+        val hit = adapter.pageViewAtRaw(rawX, rawY) ?: return
+        val (page, pv, n) = hit
+        val nx = n[0] - hostGrabNormX
+        val ny = n[1] - hostGrabNormY
+        val words = adapter.wordsProvider(page)
+        if (words.isNotEmpty()) {
+            val aspect = pv.height.toFloat() / pv.width.coerceAtLeast(1)
+            val idx = TextSelection.nearestWord(words, nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f), aspect)
+            if (idx >= 0) {
+                if (adapter.setGlobalFocusIfChanged(PdfPageAdapter.SelPoint(page, idx))) {
+                    binding.rvPages.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                }
+                if (page != hostLastFocusPage) preloadSelectionNeighbors(page)
+            }
+        } else {
+            preloadSelectionNeighbors(page)
+        }
+        if (hostLastLoupePage >= 0 && hostLastLoupePage != page) {
+            adapter.pageViewFor(hostLastLoupePage)?.setExternalLoupe(0f, 0f, false)
+        }
+        pv.setExternalLoupe(nx.coerceIn(0f, 1f), ny.coerceIn(0f, 1f), true)
+        hostLastLoupePage = page
+        hostLastFocusPage = page
+    }
+
+    private fun preloadSelectionNeighbors(page: Int) {
+        val te = textEngine ?: return
+        val adapter = pageAdapter ?: return
+        lifecycleScope.launch {
+            runCatching { te.getWordsForPage(page) }
+            adapter.refreshSelectionPage(page)
+            if (hostDragActive) hostMoveUpdate(hostLastRawX, hostLastRawY)
+        }
+    }
+
+    private fun hostEdgeScrollDy(): Int {
+        val rv = binding.rvPages
+        if (rv.height <= 0 || rv.width <= 0) return 0
+        val loc = IntArray(2)
+        rv.getLocationOnScreen(loc)
+        val top = loc[1].toFloat()
+        val bottom = top + rv.height
+        val density = resources.displayMetrics.density
+        val zone = 56f * density
+        val scale = binding.zoomLayout.scaleFactor.coerceAtLeast(1f)
+        fun speed(penetration: Float): Int {
+            val maxPx = 26f * density
+            val v = (penetration.coerceIn(0f, zone) / zone * maxPx / scale).toInt()
+            return maxOf(v, 3)
+        }
+        return when {
+            hostLastRawY > bottom - zone -> speed(hostLastRawY - (bottom - zone))
+            hostLastRawY < top + zone -> -speed(top + zone - hostLastRawY)
+            else -> 0
+        }
+    }
+
+    private fun endHostDrag() {
+        if (!hostDragActive) return
+        hostDragActive = false
+        hostTakeoverPending = false
+        binding.rvPages.removeCallbacks(hostEdgeScrollRunnable)
+        binding.rvPages.removeCallbacks(hostStaleEndCheck)
+        pageAdapter?.hostDragActive = false
+        pageAdapter?.clearExternalLoupes()
+        hostLastLoupePage = -1
+        selectionDragInProgress = false
+        finalizeSelectionFromModel()
+    }
+
+    /** Rebuilds the popup/copy/highlight fields from the adapter's global selection. */
+    private fun finalizeSelectionFromModel(retryMissingWords: Boolean = true) {
+        val adapter = pageAdapter ?: return
+        if (retryMissingWords) {
+            val missing = adapter.selectionMissingWordsPage()
+            val te = textEngine
+            if (missing != null && te != null) {
+                lifecycleScope.launch {
+                    te.getWordsForPage(missing)
+                    adapter.refreshSelectionPage(missing)
+                    if (!hostDragActive) finalizeSelectionFromModel(retryMissingWords = false)
+                }
+                return
+            }
+        }
+        val slices = adapter.selectionSlices()
+        if (slices.isEmpty()) {
+            clearActiveSelection()
+            return
+        }
+        val first = slices.first()
+        val last = slices.last()
+        selPageIdx = first.page
+        selEndPage = last.page
+        selText = slices.joinToString("\n") { it.text }
+        selLineRects = first.lines
+        selAnchorNorm = first.lines.firstOrNull()?.let { ((it.left + it.right) / 2f) to it.top }
+        val endWord = last.words.getOrNull(last.endIdx)
+        selEndAnchorNorm = endWord?.rect?.let { ((it.left + it.right) / 2f) to it.bottom }
+        selNoteAnchor = endWord?.rect?.let { it.right.coerceIn(0.1f, 0.9f) to it.top.coerceIn(0.1f, 0.9f) }
+            ?: (0.85f to 0.2f)
+        showSelectionBar()
     }
 
     /** The page covering most of the screen, not just the first one with a visible sliver. */
@@ -753,6 +1063,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val anchor = selAnchorNorm ?: return
         val bar = binding.selectionActionBar
         val screen = pageAdapter?.selectionAnchorScreen(selPageIdx, anchor.first, anchor.second)
+            ?: selEndAnchorNorm?.let { endAnchor ->
+                if (selEndPage >= 0) pageAdapter?.selectionAnchorScreen(selEndPage, endAnchor.first, endAnchor.second) else null
+            }
         if (screen == null) {
             // Selection page scrolled off / recycled: hide until it is attached again
             // (the scroll listener repositions when it returns).
