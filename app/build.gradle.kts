@@ -51,13 +51,6 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
-        unitTests.all {
-            testLogging {
-                // Surface full assertion messages in CI console output (default
-                // format only shows exception type + location, hiding expected/actual).
-                exceptionFormat = TestExceptionFormat.FULL
-            }
-        }
     }
 
     packaging {
@@ -91,4 +84,10 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// Surface full assertion messages in CI console output (the default format only
+// shows exception type + location, hiding expected/actual values).
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
 }
