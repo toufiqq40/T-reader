@@ -24,6 +24,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
@@ -88,6 +89,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var goDialog: AlertDialog? = null
     private var thumbStripAdapter: ThumbStripAdapter? = null
     private val thumbWidthPx = 220
+    private var docsAdapter: DocsThumbAdapter? = null
+    private val docsThumbWidthPx = 360
     private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
@@ -124,6 +127,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onBackPressed() {
+        if (binding.docsView.visibility == View.VISIBLE) {
+            hideDocsView()
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onPause() {
@@ -383,6 +394,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun setupControls() {
         binding.btnBack.setOnClickListener { finish() }
+        binding.btnDocsClose.setOnClickListener { hideDocsView() }
 
         binding.zoomLayout.isRecyclerScrolling = {
             binding.rvPages.scrollState != RecyclerView.SCROLL_STATE_IDLE
@@ -697,6 +709,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             return
         }
         pillPeeking = false
+        pill.visibility = View.VISIBLE
+        pill.elevation = 6f * resources.displayMetrics.density
         pill.animate().alpha(1f).translationX(0f).setDuration(180L).start()
         schedulePagePillHide()
     }
@@ -708,12 +722,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pill.postDelayed(hidePagePillRunnable, 2000L)
     }
 
-    /** Slides the pill mostly off the right edge, leaving a faint tappable peek tab. */
+    /** Fades the pill out completely — no alpha ghost, no elevation shadow left behind. */
     private fun hidePagePill() {
         val pill = binding.tvPagePill
         pillPeeking = true
+        pill.elevation = 0f
         val peekShift = (pill.width * 0.55f).coerceAtLeast(0f)
-        pill.animate().alpha(0.22f).translationX(peekShift).setDuration(220L).start()
+        pill.animate().alpha(0f).translationX(peekShift).setDuration(220L)
+            .withEndAction { if (pillPeeking) pill.visibility = View.INVISIBLE }
+            .start()
     }
 
     // ---- Floating selection popup (anchored above the selected text, Acrobat-style) ----
@@ -921,7 +938,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     override fun showViewSettings() = showReadingModeDialog()
-    override fun showPagePicker() = showJumpToPageDialog()
+    override fun showThumbnails() = showDocsView()
     override fun showIndex(tab: Int) = openIndexSheet(tab)
     override fun showMenu() = openMenuSheet()
     override fun toggleBookmark() = toggleCurrentBookmark()
@@ -1048,6 +1065,32 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         binding.rvThumbStrip.visibility = View.GONE
     }
 
+    /** Opens the docs (page thumbnails) grid over the canvas, centred on the page. */
+    private fun showDocsView() {
+        val total = renderEngine?.pageCount ?: return
+        if (total <= 0) return
+        goDialog?.dismiss()
+        hideThumbStrip()
+        binding.tvDocsTitle.text = docDisplayName
+        binding.tvDocsMeta.text = "$total pages"
+        val rv = binding.rvDocs
+        binding.docsView.visibility = View.VISIBLE
+        rv.post {
+            val span = (rv.width.coerceAtLeast(1) / (140 * resources.displayMetrics.density).toInt())
+                .coerceIn(2, 6)
+            rv.layoutManager = GridLayoutManager(this@ReaderActivity, span)
+            if (docsAdapter == null || docsAdapter?.pageCount != total) {
+                docsAdapter = DocsThumbAdapter(total)
+                rv.adapter = docsAdapter
+            }
+            rv.scrollToPosition(currentPage)
+        }
+    }
+
+    private fun hideDocsView() {
+        binding.docsView.visibility = View.GONE
+    }
+
     /** Lazily rendered page thumbnails for the jump strip; tap a page to jump to it. */
     private inner class ThumbStripAdapter(val pageCount: Int) :
         RecyclerView.Adapter<ThumbStripAdapter.Holder>() {
@@ -1106,6 +1149,66 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             holder.job = null
         }
 
+    }
+
+    /** Lazily rendered page thumbnails for the docs grid; tap a page to open it there. */
+    private inner class DocsThumbAdapter(val pageCount: Int) :
+        RecyclerView.Adapter<DocsThumbAdapter.Holder>() {
+
+        inner class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
+            var job: Job? = null
+            var page: Int = -1
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val density = parent.resources.displayMetrics.density
+            val m = (5 * density).toInt()
+            val iv = ImageView(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, (118 * density).toInt()
+                ).apply { setMargins(m, m, m, m) }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(Color.WHITE)
+                contentDescription = "Page thumbnail"
+            }
+            val holder = Holder(iv)
+            iv.setOnClickListener {
+                val page = holder.page
+                if (page >= 0) {
+                    hideDocsView()
+                    jumpToPage(page)
+                    showPagePill()
+                }
+            }
+            return holder
+        }
+
+        override fun getItemCount(): Int = pageCount
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            holder.page = position
+            holder.job?.cancel()
+            holder.iv.setImageBitmap(null)
+            val engine = renderEngine ?: return
+            val cached = engine.getCachedBitmap(position, docsThumbWidthPx)
+            if (cached != null) {
+                holder.iv.setImageBitmap(cached)
+                return
+            }
+            holder.job = lifecycleScope.launch {
+                try {
+                    val bmp = engine.renderPage(position, docsThumbWidthPx)
+                    if (holder.page == position) holder.iv.setImageBitmap(bmp)
+                } catch (_: Exception) {
+                    // Leave the blank placeholder; tapping still jumps to the page
+                }
+            }
+        }
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.job?.cancel()
+            holder.job = null
+        }
     }
 
     private fun toggleCurrentBookmark() {

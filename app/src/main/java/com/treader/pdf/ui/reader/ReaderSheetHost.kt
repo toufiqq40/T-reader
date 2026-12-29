@@ -17,7 +17,7 @@ interface ReaderSheetHost {
 
     fun toggleStar()
     fun showViewSettings()
-    fun showPagePicker()
+    fun showThumbnails()
     fun showIndex(tab: Int)
     fun showMenu()
     fun toggleBookmark()
