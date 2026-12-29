@@ -15,7 +15,9 @@ data class StyleRun(
     val underline: Boolean = false,
     val strike: Boolean = false,
     /** "serif" / "mono" / null for sans (mapped to the nearest PDF standard font). */
-    val fontFamily: String? = null
+    val fontFamily: String? = null,
+    /** Extra character tracking in points (DrawingML spc / Word spacing). */
+    val charSpacingPt: Float = 0f
 )
 
 data class DocParagraph(
@@ -35,7 +37,11 @@ data class DocParagraph(
     /** Explicit left indent from paragraph properties (pt); 0 = writer default. */
     val leftIndentPt: Float = 0f,
     /** Footnote/endnote texts attached to this paragraph, in order. */
-    val footnotes: List<String> = emptyList()
+    val footnotes: List<String> = emptyList(),
+    /** Numbering format ("decimal", "lowerLetter", "upperRoman", …); null for non-lists. */
+    val numFormat: String? = null,
+    /** Suffix after the number ("." or ")"). */
+    val numSuffix: String = "."
 ) {
     val plainText: String get() = runs.joinToString("") { it.text }
 }
@@ -85,7 +91,10 @@ data class DocTableCell(
     val fillHex: String? = null,
     val gridSpan: Int = 1,
     /** True for vertical-merge continuation cells (drawn as blank covered cells). */
-    val covered: Boolean = false
+    val covered: Boolean = false,
+    /** Uniform cell border colour/width from tcBorders/tblBorders; null/0 = writer default. */
+    val borderHex: String? = null,
+    val borderWidthPt: Float = 0f
 ) {
     val plainText: String get() = paragraphs.joinToString("\n") { it.plainText }
 }
@@ -97,7 +106,14 @@ sealed interface DocBlock {
         val mediaPath: String,
         /** Display size from the document (pt); null = intrinsic/image size. */
         val widthPt: Float? = null,
-        val heightPt: Float? = null
+        val heightPt: Float? = null,
+        /** Source crop fractions (srcRect): amount cropped from each edge, 0..1. */
+        val cropL: Float = 0f,
+        val cropT: Float = 0f,
+        val cropR: Float = 0f,
+        val cropB: Float = 0f,
+        /** Anchored floating image: 0 = in-flow block, 1 = float left, 2 = float right. */
+        val floatSide: Int = 0
     ) : DocBlock
 
     /** A drawingML/VML shape or text box rendered in flow. */
@@ -109,7 +125,10 @@ sealed interface DocBlock {
         val fill: PptxFill? = null,
         val lineHex: String? = null,
         val lineWidthPt: Float = 0f,
-        val paragraphs: List<DocParagraph> = emptyList()
+        val paragraphs: List<DocParagraph> = emptyList(),
+        val lineDash: List<Float> = emptyList(),
+        /** Anchored floating shape: 0 = in-flow block, 1 = float left, 2 = float right. */
+        val floatSide: Int = 0
     ) : DocBlock
 
     data class ChartBlock(
@@ -164,7 +183,10 @@ sealed interface PptxItem {
         val pathSegs: List<PathSeg> = emptyList(),
         val rotationDeg: Float = 0f,
         val flipH: Boolean = false,
-        val flipV: Boolean = false
+        val flipV: Boolean = false,
+        val lineDash: List<Float> = emptyList(),
+        /** wrap="none" or spAutoSize: PowerPoint lets this text overflow the box unshrunk. */
+        val overflowText: Boolean = false
     ) : PptxItem
 
     data class Image(
@@ -172,7 +194,12 @@ sealed interface PptxItem {
         val mediaPath: String,
         val rotationDeg: Float = 0f,
         val flipH: Boolean = false,
-        val flipV: Boolean = false
+        val flipV: Boolean = false,
+        /** Source crop fractions (a:srcRect): amount cropped from each edge, 0..1. */
+        val cropL: Float = 0f,
+        val cropT: Float = 0f,
+        val cropR: Float = 0f,
+        val cropB: Float = 0f
     ) : PptxItem
 
     data class Table(
@@ -204,7 +231,9 @@ data class PptxTableCell(
     val fillHex: String? = null,
     val gridSpan: Int = 1,
     val rowSpan: Int = 1,
-    val covered: Boolean = false
+    val covered: Boolean = false,
+    /** Vertical text anchor from tcPr: 0 top, 1 middle, 2 bottom. */
+    val vAnchor: Int = 0
 )
 
 data class PptxSlide(val background: PptxFill? = null, val items: List<PptxItem>) {

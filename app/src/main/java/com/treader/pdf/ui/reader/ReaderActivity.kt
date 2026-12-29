@@ -33,6 +33,7 @@ import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
 import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.pdf.FileHasher
+import com.treader.pdf.pdf.PdfAnnotationRenderer
 import com.treader.pdf.pdf.PdfIndexCache
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.PdfTextEngine
@@ -66,6 +67,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private var renderEngine: PdfRenderEngine? = null
     private var textEngine: PdfTextEngine? = null
+    private var annotationRenderer: PdfAnnotationRenderer? = null
     private var pageAdapter: PdfPageAdapter? = null
 
     private var currentPage = 0
@@ -217,6 +219,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         renderEngine = null
         textEngine?.close()
         textEngine = null
+        annotationRenderer?.close()
+        annotationRenderer = null
         fileHash = ""
         currentPage = 0
         tocTree = emptyList()
@@ -248,6 +252,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 opened = PdfRenderEngine.open(this@ReaderActivity, effectiveUri)
                 val engine = opened ?: error("Cannot open document")
                 renderEngine = engine
+                val annRenderer = PdfAnnotationRenderer(this@ReaderActivity, effectiveUri)
+                annotationRenderer = annRenderer
+                engine.annotationOverlayProvider = { page, w, h ->
+                    annRenderer.renderOverlay(page, w, h)
+                }
+                launch {
+                    try {
+                        annRenderer.warmUp()
+                    } catch (_: Exception) {
+                    }
+                }
                 fileHash = hash
 
                 val displayName = resolveDisplayName(uri)

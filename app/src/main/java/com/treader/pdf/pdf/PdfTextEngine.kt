@@ -351,7 +351,7 @@ class PdfTextEngine(
         @Volatile
         private var pdfBoxInitialized = false
 
-        private fun ensurePdfBox(context: Context) {
+        fun ensurePdfBox(context: Context) {
             if (!pdfBoxInitialized) {
                 synchronized(this) {
                     if (!pdfBoxInitialized) {
