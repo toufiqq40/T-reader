@@ -38,18 +38,22 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
         private set
 
     /** Runs the byte scan (and document load, on a hit) off the render path. */
-    suspend fun warmUp(): Unit = withContext(Dispatchers.IO) {
-        if (closed) return@withContext
-        if (!scanForAnnotations()) return@withContext
+    suspend fun warmUp(): Boolean = withContext(Dispatchers.IO) {
+        if (closed) return@withContext false
+        if (!scanForAnnotations()) return@withContext false
         mutex.withLock {
             if (!closed) ensureDocument()
         }
+        !closed
     }
 
     suspend fun renderOverlay(pageIndex: Int, widthPx: Int, heightPx: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             if (closed || widthPx <= 0 || heightPx <= 0) return@withContext null
-            if (!scanForAnnotations()) return@withContext null
+            // warmUp() performs the potentially expensive raw scan off the page-render path.
+            // Until it finishes, render the platform page immediately; ReaderActivity refreshes
+            // visible pages once the scan is ready so appearances are not lost permanently.
+            if (!scanDone || !scanHit) return@withContext null
             mutex.withLock {
                 if (closed) return@withLock null
                 try {
@@ -111,10 +115,10 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
     }
 
     /** One-shot scan for "/Annots" in the raw file — most PDFs never engage PDFBox at all. */
+    @Synchronized
     private fun scanForAnnotations(): Boolean {
         if (scanDone) return scanHit
-        scanDone = true
-        scanHit = try {
+        val result = try {
             appContext.contentResolver.openInputStream(uri)?.use { input ->
                 val buf = ByteArray(64 * 1024)
                 var tail = ""
@@ -134,7 +138,9 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
         } catch (_: Exception) {
             false
         }
-        return scanHit
+        scanHit = result
+        scanDone = true
+        return result
     }
 
     private fun isFullyOpaque(bitmap: Bitmap): Boolean {

@@ -7,6 +7,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 data class CachedPdfIndex(
     val pageCount: Int,
@@ -19,8 +22,9 @@ object PdfIndexCache {
 
     private fun indexFile(context: Context, fileHash: String): File {
         val dir = File(context.filesDir, "index_cache").apply { mkdirs() }
-        // v4: word boxes now use true font ascent/descent, so old cached boxes must not be reused
-        return File(dir, "$fileHash.v5.json")
+        // Version the schema together with the text geometry. Old caches must be rebuilt rather
+        // than silently producing incorrectly positioned selections after an app update.
+        return File(dir, "$fileHash.v6.json")
     }
 
     fun exists(context: Context, fileHash: String): Boolean {
@@ -33,7 +37,9 @@ object PdfIndexCache {
         if (!f.exists() || f.length() <= 10L) return@withContext null
         try {
             val root = JSONObject(f.readText(Charsets.UTF_8))
-            val pageCount = root.optInt("pageCount", 0)
+            if (!root.has("pageCount")) return@withContext null
+            val pageCount = root.getInt("pageCount")
+            if (pageCount < 0 || pageCount > 100_000) return@withContext null
             val tocArr = root.optJSONArray("toc") ?: JSONArray()
             val toc = parseTocArray(tocArr)
 
@@ -80,6 +86,7 @@ object PdfIndexCache {
     ) = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject()
+            root.put("version", 6)
             root.put("pageCount", pageCount)
             root.put("toc", serializeTocArray(tocTree))
             val wordsObj = JSONObject()
@@ -115,7 +122,14 @@ object PdfIndexCache {
             val target = indexFile(context, fileHash)
             val tmp = File(target.path + ".tmp")
             tmp.writeText(root.toString(), Charsets.UTF_8)
-            tmp.renameTo(target)
+            try {
+                Files.move(
+                    tmp.toPath(), target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } catch (_: Exception) {
             // Silently ignore disk write issues; app still works normally
         } catch (_: OutOfMemoryError) {

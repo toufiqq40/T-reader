@@ -11,9 +11,10 @@ import android.util.LruCache
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,201 +25,350 @@ import java.util.concurrent.ConcurrentHashMap
 /** Pure render-width math (kept Android-free so it can be unit-tested on the JVM). */
 object RenderSizing {
     /**
-     * Bitmap width needed to stay 1:1 sharp at [scale]: the page is shown [scale] times wider
-     * than its layout width, so it must be rendered at layoutWidth * scale (quantised to 256px
-     * steps so a pinch that settles near a boundary does not re-render twice). The old 3 coarse
-     * buckets (1x / 1.85x / 2.5x, capped at 2880px) left a 4x zoom upscaling a 2.5x bitmap,
-     * which is exactly what made formulas and diagrams look soft.
+     * Returns a bitmap width which is sharp at [scale], quantised to 256px steps. The
+     * calculation is deliberately defensive: malformed sizes/scale values and small thumbnail
+     * caps must never result in a negative bitmap or an illegal coerceIn range.
      */
     fun widthFor(baseWidth: Int, scale: Float, maxWidth: Int): Int {
-        val base = baseWidth.coerceAtLeast(360)
-        if (scale <= 1.05f) return base.coerceAtMost(maxWidth)
-        val raw = base * scale.coerceAtLeast(1f)
-        val quantised = ((raw + 255f) / 256f).toInt() * 256
-        return quantised.coerceIn(base, maxWidth)
+        val cap = maxWidth.coerceAtLeast(1)
+        // Page layouts have a 360px floor; thumbnail callers use their own render path and can
+        // still request smaller widths through PdfRenderEngine.renderThumbnail.
+        val base = baseWidth.coerceAtLeast(360).coerceAtMost(cap)
+        val safeScale = if (scale.isFinite() && scale > 1.05f) scale else 1f
+        if (safeScale <= 1.05f) return base
+
+        val raw = base.toDouble() * safeScale.toDouble()
+        if (!raw.isFinite() || raw >= cap) return cap
+        val quantised = (((raw + 255.0) / 256.0).toLong() * 256L).coerceAtMost(cap.toLong())
+        return quantised.coerceIn(base.toLong(), cap.toLong()).toInt()
     }
 }
 
+/**
+ * Owns one Android [PdfRenderer]. Android permits only one open page at a time, so all page
+ * and thumbnail renders share a mutex. Bitmaps are cached independently from the native
+ * renderer and are never recycled while a view may still be drawing them.
+ */
 class PdfRenderEngine(
     private val pfd: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
     private val defaultAspect: Float
 ) {
-    // Stored once so it stays readable after the renderer is closed
     val pageCount: Int = renderer.pageCount
 
-    /**
-     * Optional overlay (embedded annotation/form appearances) composited over the platform
-     * render. Called inside the render lock on [Dispatchers.IO]; the returned bitmap is
-     * recycled by the engine. Return null for pages with nothing to overlay.
-     */
+    /** Optional annotation/form appearance overlay, composited inside the render lock. */
     var annotationOverlayProvider: (suspend (Int, Int, Int) -> Bitmap?)? = null
 
     private val mutex = Mutex()
     private val aspectCache = ConcurrentHashMap<Int, Float>()
     @Volatile private var closed = false
-    private val maxCacheKb = (Runtime.getRuntime().maxMemory() / 1024 / 3).toInt().coerceAtLeast(24576)
-    // Widths currently cached per page, maintained via entryRemoved. The old
-    // getBestCachedBitmap() called LruCache.snapshot(), which copies the whole map on
-    // every bind/scroll frame just to find one page's fallback bitmap.
-    private val widthsByPage = ConcurrentHashMap<Int, MutableSet<Int>>()
-    private val cache = object : LruCache<String, Bitmap>(maxCacheKb) {
-        override fun sizeOf(key: String, bitmap: Bitmap): Int = bitmap.byteCount / 1024
-        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
-            val sep = key.lastIndexOf('_')
-            if (sep > 0) {
-                val page = key.substring(0, sep).toIntOrNull()
-                val w = key.substring(sep + 1).toIntOrNull()
-                if (page != null && w != null) widthsByPage[page]?.remove(w)
+    @Volatile private var closeJob: Job? = null
+
+    private val heapKb = (Runtime.getRuntime().maxMemory() / 1024L).coerceAtLeast(1024L)
+    private val maxCacheKb = ((heapKb / 4L).coerceIn(8 * 1024L, 64 * 1024L)
+        .coerceAtMost((heapKb / 3L).coerceAtLeast(1024L))).toInt()
+
+    // Largest single-page allocation. Keep it below the heap even on low-memory devices.
+    private val maxPixels: Long = run {
+        val heapBytes = Runtime.getRuntime().maxMemory()
+        val desired = (heapBytes / 16L).coerceIn(4_000_000L, 16_000_000L)
+        minOf(desired, (heapBytes / 8L).coerceAtLeast(1_000_000L))
+    }
+
+    private data class CacheKey(val prefix: String, val page: Int, val width: Int) {
+        fun encode(): String = "${prefix}_${page}_$width"
+        companion object {
+            fun decode(key: String): CacheKey? {
+                val parts = key.split('_')
+                if (parts.size != 3) return null
+                val page = parts[1].toIntOrNull() ?: return null
+                val width = parts[2].toIntOrNull() ?: return null
+                return CacheKey(parts[0], page, width)
             }
         }
     }
 
-    /** Largest single-page bitmap we dare allocate: ~1/8 of heap, at least the old 12MP. */
-    private val maxPixels: Long =
-        ((Runtime.getRuntime().maxMemory() / 4L) / 8L).coerceIn(12_000_000L, 24_000_000L)
+    /* Keys are tracked per page so fallback lookup does not copy the whole LRU on every bind. */
+    private val keysByPage = ConcurrentHashMap<Int, MutableSet<String>>()
+    private val cache = object : LruCache<String, Bitmap>(maxCacheKb) {
+        override fun sizeOf(key: String, bitmap: Bitmap): Int =
+            (bitmap.byteCount / 1024L).coerceAtLeast(1L).toInt()
 
-    fun getCachedBitmap(pageIndex: Int, targetWidth: Int): Bitmap? {
-        val safeWidth = targetWidth.coerceIn(360, MAX_RENDER_WIDTH)
-        return cache.get("${pageIndex}_$safeWidth")?.takeIf { !it.isRecycled }
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: Bitmap, newValue: Bitmap?) {
+            // LruCache also reports replacements. The render path tracks the key again immediately
+            // after put(), so untracking here is safe and avoids re-entering get() from inside the
+            // LRU's own synchronized bookkeeping.
+            CacheKey.decode(key)?.let { decoded -> untrack(decoded.page, key) }
+        }
     }
 
-    /** Returns the highest-resolution cached bitmap for this page to prevent blank flashes while zooming. */
-    fun getBestCachedBitmap(pageIndex: Int, preferredWidth: Int): Bitmap? {
-        getCachedBitmap(pageIndex, preferredWidth)?.let { return it }
-        val widths = widthsByPage[pageIndex] ?: return null
-        // Copy only this page's few widths (no whole-cache snapshot), widest first.
-        val ordered = synchronized(widths) { widths.sortedDescending() }
-        for (w in ordered) {
-            cache.get("${pageIndex}_$w")?.takeIf { !it.isRecycled }?.let { return it }
+    private fun key(prefix: String, pageIndex: Int, width: Int): String =
+        CacheKey(prefix, pageIndex, width).encode()
+
+    private fun track(key: String, pageIndex: Int) {
+        keysByPage.compute(pageIndex) { _, current ->
+            val keys = current ?: Collections.synchronizedSet(HashSet())
+            synchronized(keys) { keys.add(key) }
+            keys
         }
+    }
+
+    private fun untrack(pageIndex: Int, key: String) {
+        // computeIfPresent makes removal of an empty per-page set atomic with respect to track().
+        keysByPage.computeIfPresent(pageIndex) { _, keys ->
+            synchronized(keys) { keys.remove(key) }
+            if (synchronized(keys) { keys.isEmpty() }) null else keys
+        }
+    }
+
+    private fun cached(key: String): Bitmap? = cache.get(key)?.takeIf { !it.isRecycled }
+
+    fun getCachedBitmap(pageIndex: Int, targetWidth: Int): Bitmap? {
+        if (closed || pageIndex !in 0 until pageCount) return null
+        val safeWidth = targetWidth.coerceIn(1, MAX_RENDER_WIDTH)
+        return cached(key("page", pageIndex, safeWidth))
+    }
+
+    fun getCachedThumbnail(pageIndex: Int, targetWidth: Int): Bitmap? {
+        if (closed || pageIndex !in 0 until pageCount) return null
+        val safeWidth = targetWidth.coerceIn(1, THUMBNAIL_MAX_WIDTH)
+        return cached(key("thumb", pageIndex, safeWidth))
+    }
+
+    /** Highest-resolution cached bitmap for a page, widest first, without a full-cache snapshot. */
+    fun getBestCachedBitmap(pageIndex: Int, preferredWidth: Int): Bitmap? {
+        if (closed || pageIndex !in 0 until pageCount) return null
+        getCachedBitmap(pageIndex, preferredWidth)?.let { return it }
+        val keys = keysByPage[pageIndex] ?: return null
+        val ordered = synchronized(keys) {
+            keys.mapNotNull { CacheKey.decode(it) }
+                .filter { it.prefix == "page" }
+                .sortedByDescending { it.width }
+                .map { it.encode() }
+        }
+        for (key in ordered) cached(key)?.let { return it }
         return null
     }
 
-    fun evictAll() = cache.evictAll()
+    fun evictAll() {
+        cache.evictAll()
+        keysByPage.clear()
+        aspectCache.clear()
+    }
 
-    fun getEstimatedAspect(pageIndex: Int): Float = aspectCache[pageIndex] ?: defaultAspect
+    fun getEstimatedAspect(pageIndex: Int): Float =
+        (aspectCache[pageIndex] ?: defaultAspect).let {
+            if (it.isFinite() && it > 0f) it.coerceIn(0.01f, 100f) else 1.294f
+        }
 
-    suspend fun renderPage(pageIndex: Int, targetWidth: Int): Bitmap = withContext(Dispatchers.IO) {
-        val safeWidth = targetWidth.coerceIn(360, MAX_RENDER_WIDTH)
-        val key = "${pageIndex}_$safeWidth"
-        cache.get(key)?.let { if (!it.isRecycled) return@withContext it }
+    suspend fun renderPage(pageIndex: Int, targetWidth: Int): Bitmap = renderInternal(
+        pageIndex, targetWidth, "page", MAX_RENDER_WIDTH, maxPixels
+    )
+
+    /** Renders a genuinely small thumbnail; it never allocates a full-page bitmap for the rail. */
+    suspend fun renderThumbnail(pageIndex: Int, targetWidth: Int = 220): Bitmap = renderInternal(
+        pageIndex, targetWidth, "thumb", THUMBNAIL_MAX_WIDTH, THUMBNAIL_MAX_PIXELS
+    )
+
+    private suspend fun renderInternal(
+        pageIndex: Int,
+        targetWidth: Int,
+        prefix: String,
+        maxWidth: Int,
+        pixelBudget: Long
+    ): Bitmap = withContext(Dispatchers.IO) {
+        if (closed) throw CancellationException("Renderer closed")
+        if (pageIndex !in 0 until pageCount) throw IndexOutOfBoundsException("Invalid page $pageIndex")
+        val safeWidth = targetWidth.coerceIn(1, maxWidth)
+        val cacheKey = key(prefix, pageIndex, safeWidth)
+        cached(cacheKey)?.let { return@withContext it }
 
         mutex.withLock {
             if (closed) throw CancellationException("Renderer closed")
-            cache.get(key)?.let { if (!it.isRecycled) return@withLock it }
             ensureActive()
+            cached(cacheKey)?.let { return@withLock it }
 
             val page = renderer.openPage(pageIndex)
+            var bitmap: Bitmap? = null
+            var installed = false
             try {
-                val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
-                aspectCache[pageIndex] = aspect
+                ensureActive()
+                val aspect = (page.height.toDouble() / page.width.coerceAtLeast(1).toDouble())
+                    .let { if (it.isFinite() && it > 0.0) it.coerceIn(0.01, 100.0) else 1.294 }
+                if (prefix == "page") aspectCache[pageIndex] = aspect.toFloat()
                 var width = safeWidth
-                var height = (width * aspect).toInt().coerceAtLeast(1)
-                // Very tall pages must not exceed Android's bitmap drawing limit
-                if (width.toLong() * height > maxPixels) {
-                    val k = kotlin.math.sqrt(maxPixels.toDouble() / (width.toLong() * height))
-                    width = (width * k).toInt().coerceAtLeast(1)
-                    height = (height * k).toInt().coerceAtLeast(1)
+                val requestedHeight = width.toDouble() * aspect
+                var height = if (requestedHeight.isFinite() && requestedHeight < Int.MAX_VALUE.toDouble()) {
+                    requestedHeight.toInt().coerceAtLeast(1)
+                } else Int.MAX_VALUE
+                val pixels = width.toLong() * height.toLong()
+                val heightBudgetScale = if (height > MAX_RENDER_HEIGHT) {
+                    MAX_RENDER_HEIGHT.toDouble() / height.toDouble()
+                } else 1.0
+                if (pixels > pixelBudget || heightBudgetScale < 1.0) {
+                    val pixelScale = if (pixels > pixelBudget) {
+                        kotlin.math.sqrt(pixelBudget.toDouble() / pixels.toDouble())
+                    } else 1.0
+                    val scale = minOf(pixelScale, heightBudgetScale)
+                    width = (width * scale).toInt().coerceAtLeast(1)
+                    height = (height * scale).toInt().coerceAtLeast(1)
                 }
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                Canvas(bitmap).drawColor(Color.WHITE)
-                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap = created
+                Canvas(created).drawColor(Color.WHITE)
+                page.render(created, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                ensureActive()
+
                 annotationOverlayProvider?.let { provider ->
-                    try {
-                        val overlay = provider(pageIndex, width, height)
-                        if (overlay != null) {
-                            if (overlay.width != width || overlay.height != height) {
-                                val scaled = Bitmap.createScaledBitmap(overlay, width, height, true)
-                                Canvas(bitmap).drawBitmap(scaled, 0f, 0f, null)
-                                scaled.recycle()
-                            } else {
-                                Canvas(bitmap).drawBitmap(overlay, 0f, 0f, null)
-                            }
-                            overlay.recycle()
-                        }
-                    } catch (_: Exception) {
-                        // Overlays are decorative beside the page itself; never fail a render.
-                    }
+                    if (prefix == "page") compositeOverlay(provider, pageIndex, created, width, height)
                 }
-                // Cache under the requested width (even if the pixel cap shrank the bitmap,
-                // so repeat requests hit) and record it so getBestCachedBitmap need not
-                // snapshot() the whole cache on every bind.
-                cache.put(key, bitmap)
-                widthsByPage.computeIfAbsent(pageIndex) { Collections.synchronizedSet(HashSet()) }.add(safeWidth)
-                bitmap
+                cache.put(cacheKey, created)
+                // Mark ownership before tracking: if tracking fails, the LRU must not be left
+                // holding a bitmap that the failure cleanup recycles.
+                installed = true
+                track(cacheKey, pageIndex)
+                created
             } finally {
-                page.close()
+                try { page.close() } catch (_: Exception) {}
+                if (!installed) bitmap?.let { if (!it.isRecycled) it.recycle() }
             }
         }
     }
 
-    /** Waits for any running render to finish before releasing native resources. */
+    private suspend fun compositeOverlay(
+        provider: suspend (Int, Int, Int) -> Bitmap?,
+        pageIndex: Int,
+        destination: Bitmap,
+        width: Int,
+        height: Int
+    ) {
+        var overlay: Bitmap? = null
+        var scaled: Bitmap? = null
+        try {
+            overlay = provider(pageIndex, width, height) ?: return
+            if (overlay.width != width || overlay.height != height) {
+                scaled = Bitmap.createScaledBitmap(overlay, width, height, true)
+                Canvas(destination).drawBitmap(scaled, 0f, 0f, null)
+            } else {
+                Canvas(destination).drawBitmap(overlay, 0f, 0f, null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A damaged annotation must not make the underlying page unavailable.
+        } catch (_: OutOfMemoryError) {
+            // The page itself is still useful without its decorative overlay.
+        } finally {
+            if (scaled != null && scaled !== overlay && !scaled.isRecycled) scaled.recycle()
+            if (overlay != null && !overlay.isRecycled) overlay.recycle()
+        }
+    }
+
+    /** Waits for active renders before releasing native resources. PdfRenderer owns the fd. */
     fun close() {
+        if (closed) return
         closed = true
-        CoroutineScope(Dispatchers.IO).launch {
+        if (closeJob != null) return
+        closeJob = CoroutineScope(Dispatchers.IO).launch {
             mutex.withLock {
                 cache.evictAll()
+                keysByPage.clear()
+                aspectCache.clear()
                 try { renderer.close() } catch (_: Exception) {}
-                try { pfd.close() } catch (_: Exception) {}
+                // PdfRenderer.close() closes the ParcelFileDescriptor. Do not close it twice.
             }
         }
     }
 
     companion object {
-        // 4096 lets a 4x zoom on a ~1080px screen render near 1:1 instead of upscaling 2880px;
-        // the per-page pixel cap (sized from heap) still bounds tall-page bitmaps.
         const val MAX_RENDER_WIDTH = 4096
+        const val MAX_RENDER_HEIGHT = 8192
+        const val THUMBNAIL_MAX_WIDTH = 512
+        private const val THUMBNAIL_MAX_PIXELS = 220_000L
 
         suspend fun open(context: Context, uri: Uri): PdfRenderEngine = withContext(Dispatchers.IO) {
             val pfd = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: error("Cannot open PDF file")
+            var renderer: PdfRenderer? = null
             try {
-                val renderer = PdfRenderer(pfd)
-                val firstAspect = if (renderer.pageCount > 0) {
-                    renderer.openPage(0).use { p ->
-                        (p.height.toFloat() / p.width.coerceAtLeast(1).toFloat()).coerceIn(0.6f, 2.2f)
+                val activeRenderer = PdfRenderer(pfd)
+                renderer = activeRenderer
+                val firstAspect = if (activeRenderer.pageCount > 0) {
+                    activeRenderer.openPage(0).use { p ->
+                        (p.height.toFloat() / p.width.coerceAtLeast(1).toFloat()).coerceIn(0.05f, 20f)
                     }
                 } else 1.294f
-                PdfRenderEngine(pfd, renderer, firstAspect)
+                PdfRenderEngine(pfd, activeRenderer, firstAspect)
             } catch (e: Exception) {
-                pfd.close()
+                if (renderer != null) {
+                    try { renderer.close() } catch (_: Exception) {}
+                } else {
+                    try { pfd.close() } catch (_: Exception) {}
+                }
+                throw e
+            } catch (e: OutOfMemoryError) {
+                if (renderer != null) {
+                    try { renderer.close() } catch (_: Exception) {}
+                } else {
+                    try { pfd.close() } catch (_: Exception) {}
+                }
                 throw e
             }
         }
 
         fun getThumbnailFile(context: Context, fileHash: String): File {
             val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
-            return File(dir, "$fileHash.jpg")
+            return File(dir, "${fileHash.filter { it.isLetterOrDigit() || it == '_' || it == '-' }}.jpg")
         }
 
         suspend fun renderThumbnailIfNeeded(context: Context, uri: Uri, fileHash: String): File? =
             withContext(Dispatchers.IO) {
                 val outFile = getThumbnailFile(context, fileHash)
-                if (outFile.exists() && outFile.length() > 0) return@withContext outFile
+                if (outFile.exists() && outFile.length() > 0L) return@withContext outFile
 
+                var renderer: PdfRenderer? = null
+                var bitmap: Bitmap? = null
                 try {
-                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                        PdfRenderer(pfd).use { r ->
-                            if (r.pageCount > 0) {
-                                r.openPage(0).use { page ->
-                                    val w = 200
-                                    val h = (page.height.toFloat() / page.width.coerceAtLeast(1) * w)
-                                        .toInt().coerceIn(1, 800)
-                                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                    Canvas(bmp).drawColor(Color.WHITE)
-                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                    FileOutputStream(outFile).use { fos ->
-                                        bmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)
-                                    }
-                                    bmp.recycle()
+                    val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return@withContext null
+                    try {
+                        val activeRenderer = PdfRenderer(pfd)
+                        renderer = activeRenderer
+                        if (activeRenderer.pageCount <= 0) return@withContext null
+                        activeRenderer.openPage(0).use { page ->
+                            val aspect = (page.height.toDouble() / page.width.coerceAtLeast(1).toDouble())
+                                .let { if (it.isFinite() && it > 0.0) it else 1.294 }
+                            val requestedHeight = 200.0 * aspect
+                            val scale = if (requestedHeight > 300.0) 300.0 / requestedHeight else 1.0
+                            val width = (200.0 * scale).toInt().coerceAtLeast(1)
+                            val height = (requestedHeight * scale).toInt().coerceIn(1, 300)
+                            val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            bitmap = created
+                            Canvas(created).drawColor(Color.WHITE)
+                            page.render(created, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val tmp = File(outFile.path + ".tmp")
+                            FileOutputStream(tmp).use { fos ->
+                                if (!created.compress(Bitmap.CompressFormat.JPEG, 82, fos)) {
+                                    tmp.delete()
+                                    return@withContext null
                                 }
                             }
+                            if (!tmp.renameTo(outFile)) {
+                                tmp.copyTo(outFile, overwrite = true)
+                                tmp.delete()
+                            }
                         }
+                        outFile.takeIf { it.exists() && it.length() > 0L }
+                    } finally {
+                        // PdfRenderer owns a successfully supplied descriptor.
+                        if (renderer == null) try { pfd.close() } catch (_: Exception) {}
                     }
-                    outFile.takeIf { it.exists() }
                 } catch (_: Exception) {
                     null
+                } catch (_: OutOfMemoryError) {
+                    null
+                } finally {
+                    bitmap?.let { if (!it.isRecycled) it.recycle() }
+                    try { renderer?.close() } catch (_: Exception) {}
                 }
             }
 

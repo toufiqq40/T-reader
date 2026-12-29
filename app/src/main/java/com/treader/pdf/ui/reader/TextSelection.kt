@@ -24,8 +24,9 @@ object TextSelection {
      */
     fun lineRects(words: List<WordToken>, start: Int, end: Int): List<RectF> {
         val lines = mutableListOf<RectF>()
-        if (start < 0 || words.isEmpty()) return lines
-        for (i in start..end.coerceAtMost(words.lastIndex)) {
+        if (words.isEmpty() || start < 0 || end < start || start >= words.size) return lines
+        val safeEnd = end.coerceAtMost(words.lastIndex)
+        for (i in start..safeEnd) {
             val r = words[i].rect
             val last = lines.lastOrNull()
             if (last != null && sameLine(last, r)) last.union(r) else lines.add(RectF(r))
@@ -105,9 +106,11 @@ object TextSelection {
             val nextLineDown = head != null &&
                 abs(a.top - head.bottom) < max(head.bottom - head.top, a.bottom - a.top) * 1.5f &&
                 min(head.right, a.right) - max(head.left, a.left) > 0f
+            val samePageAdjacent = head != null && head.pageIndex == a.pageIndex && nextLineDown
+            val crossPage = head != null && head.createdAt == a.createdAt &&
+                a.pageIndex - head.pageIndex in 1..2
             val joins = head != null && !a.isStickyNote && !head.isStickyNote &&
-                (head.pageIndex == a.pageIndex ||
-                    (head.createdAt == a.createdAt && a.pageIndex - head.pageIndex in 1..2)) &&
+                (samePageAdjacent || crossPage) &&
                 (head.createdAt == a.createdAt ||
                     (nextLineDown && a.snippet.isNotBlank() && a.snippet == head.snippet &&
                         abs(a.createdAt - head.createdAt) < 2000L))

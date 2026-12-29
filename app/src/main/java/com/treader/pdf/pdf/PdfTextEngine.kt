@@ -44,29 +44,54 @@ data class SearchMatch(val pageIndex: Int, val rect: RectF, val snippet: String)
 data class WordToken(val text: String, val rect: RectF)
 
 class PdfTextEngine(
-    private val document: PDDocument? = null,
+    private var document: PDDocument? = null,
     preloadedWords: Map<Int, List<WordToken>> = emptyMap(),
     private val cachedPageCount: Int = 0,
-    preloadedLinks: Map<Int, List<PageLink>> = emptyMap()
+    preloadedLinks: Map<Int, List<PageLink>> = emptyMap(),
+    private val context: Context? = null,
+    private val uri: Uri? = null
 ) {
 
     private val docMutex = Mutex()
     private val linkCache = ConcurrentHashMap<Int, List<PageLink>>(preloadedLinks)
 
     /** Links of a page if already known; null if they have not been read yet. */
-    fun linksIfReady(pageIndex: Int): List<PageLink>? =
-        if (document == null) linkCache[pageIndex].orEmpty() else linkCache[pageIndex]
+    fun linksIfReady(pageIndex: Int): List<PageLink>? = linkCache[pageIndex]
 
     fun wordsIfReady(pageIndex: Int): List<WordToken> =
         synchronized(wordCache) { wordCache[pageIndex].orEmpty() }
 
+    /** Distinguishes a successfully indexed blank page from a page not indexed yet. */
+    fun isWordCacheReady(pageIndex: Int): Boolean =
+        synchronized(wordCache) { wordCache.containsKey(pageIndex) }
+
     fun allLinks(): Map<Int, List<PageLink>> = HashMap(linkCache)
+
+    /** Must be called while holding [docMutex]. Cached indexes can lazily open the PDF later. */
+    private fun ensureDocumentLocked(): PDDocument? {
+        document?.let { return it }
+        if (closed) return null
+        val appContext = context ?: return null
+        val source = uri ?: return null
+        return try {
+            ensurePdfBox(appContext)
+            appContext.contentResolver.openInputStream(source)?.use { stream ->
+                PDDocument.load(stream, MemoryUsageSetting.setupMixed(32L * 1024 * 1024))
+            }?.also { document = it }
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
 
     suspend fun getLinksForPage(pageIndex: Int): List<PageLink> = withContext(Dispatchers.IO) {
         linkCache[pageIndex]?.let { return@withContext it }
-        val doc = document ?: return@withContext emptyList()
+        if (pageIndex < 0 || pageIndex >= pageCount) return@withContext emptyList()
         docMutex.withLock {
-            if (closed || pageIndex < 0 || pageIndex >= pageCount) return@withLock emptyList()
+            if (closed) return@withLock emptyList()
+            linkCache[pageIndex]?.let { return@withLock it }
+            val doc = ensureDocumentLocked() ?: return@withLock emptyList()
             val links = try { readLinks(doc, pageIndex) } catch (_: Exception) { emptyList() }
             linkCache[pageIndex] = links
             links
@@ -123,9 +148,9 @@ class PdfTextEngine(
     @Volatile private var closed = false
 
     suspend fun extractTocTree(): List<TocNode> = withContext(Dispatchers.IO) {
-        val doc = document ?: return@withContext emptyList()
         docMutex.withLock {
             if (closed) return@withLock emptyList()
+            val doc = ensureDocumentLocked() ?: return@withLock emptyList()
             val visited = HashSet<Any>() // guards against looping outlines
             val outline = doc.documentCatalog.documentOutline ?: return@withLock emptyList()
 
@@ -161,12 +186,12 @@ class PdfTextEngine(
 
     suspend fun getWordsForPage(pageIndex: Int): List<WordToken> = withContext(Dispatchers.IO) {
         synchronized(wordCache) { wordCache[pageIndex]?.let { return@withContext it } }
-        val doc = document ?: return@withContext emptyList()
         if (closed || pageIndex < 0 || pageIndex >= pageCount) return@withContext emptyList()
 
         docMutex.withLock {
             synchronized(wordCache) { wordCache[pageIndex]?.let { return@withLock it } }
             if (closed) return@withLock emptyList()
+            val doc = ensureDocumentLocked() ?: return@withLock emptyList()
             val page = try { doc.getPage(pageIndex) } catch (_: Exception) { return@withLock emptyList() }
             // The renderer shows the crop box, turned by the page's /Rotate value
             val pw = page.cropBox.width.coerceAtLeast(1f)
@@ -263,31 +288,34 @@ class PdfTextEngine(
 
     /** Fast word-cache search (works immediately from cached JSON without loading PDFBox!). */
     suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
-        val needle = query.trim().lowercase()
+        val needle = query.trim().lowercase(java.util.Locale.ROOT)
         if (needle.isEmpty()) return@withContext emptyList()
         val matches = mutableListOf<SearchMatch>()
         val total = pageCount
 
         for (pageIdx in 0 until total) {
+            ensureActive()
             val words = getWordsForPage(pageIdx)
             if (words.isEmpty()) continue
             val sb = StringBuilder()
             val ranges = ArrayList<Pair<Int, Int>>(words.size)
             for (w in words) {
                 val start = sb.length
-                sb.append(w.text)
+                // Lowercase each word before recording offsets. Lowercasing the complete
+                // string afterwards can change its length for characters such as İ and make
+                // the ranges point at the wrong words.
+                sb.append(w.text.lowercase(java.util.Locale.ROOT))
                 ranges.add(start to sb.length)
                 sb.append(' ')
             }
-            val lower = sb.toString().lowercase()
+            val lower = sb.toString()
             var pos = 0
             while (true) {
+                ensureActive()
                 val found = lower.indexOf(needle, pos)
                 if (found < 0) break
                 val end = found + needle.length
                 var union: RectF? = null
-                var snippetStart = 0
-                var snippetEnd = words.lastIndex
                 var firstWord = -1
                 var lastWord = -1
                 for (i in ranges.indices) {
@@ -300,8 +328,8 @@ class PdfTextEngine(
                     }
                 }
                 if (union != null && firstWord >= 0) {
-                    snippetStart = (firstWord - 3).coerceAtLeast(0)
-                    snippetEnd = (lastWord + 4).coerceAtMost(words.lastIndex)
+                    val snippetStart = (firstWord - 3).coerceAtLeast(0)
+                    val snippetEnd = (lastWord + 4).coerceAtMost(words.lastIndex)
                     val snippet = (snippetStart..snippetEnd).joinToString(" ") { words[it].text }
                     matches.add(SearchMatch(pageIdx, union, snippet))
                 }
@@ -321,10 +349,14 @@ class PdfTextEngine(
 
     /** Waits for any running page read before closing the document. */
     fun close() {
+        if (closed) return
         closed = true
         CoroutineScope(Dispatchers.IO).launch {
             docMutex.withLock {
                 try { document?.close() } catch (_: Exception) {}
+                document = null
+                synchronized(wordCache) { wordCache.clear() }
+                linkCache.clear()
             }
         }
     }
@@ -362,11 +394,15 @@ class PdfTextEngine(
             }
         }
 
-        fun fromCache(cached: CachedPdfIndex): PdfTextEngine {
+        fun fromCache(cached: CachedPdfIndex, context: Context? = null, uri: Uri? = null): PdfTextEngine {
             return PdfTextEngine(
                 document = null,
                 preloadedWords = cached.wordsByPage,
-                cachedPageCount = cached.pageCount, preloadedLinks = cached.links)
+                cachedPageCount = cached.pageCount,
+                preloadedLinks = cached.links,
+                context = context,
+                uri = uri
+            )
         }
 
         suspend fun open(context: Context, uri: Uri): PdfTextEngine? = withContext(Dispatchers.IO) {

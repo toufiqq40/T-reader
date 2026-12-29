@@ -3,19 +3,18 @@ package com.treader.pdf.office
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.treader.pdf.pdf.PdfTextEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Converts DOCX/PPTX documents to cached PDFs (keyed by the original file's
- * hash, so annotations/bookmarks/recents keep working against the original
- * file while rendering/search run on the converted PDF). Conversion happens
- * once; reopening is instant.
- */
+/** Converts DOCX/PPTX packages to cached PDFs without blocking the UI thread. */
 object OfficeConverter {
 
     const val DOCX_MIME =
@@ -23,16 +22,18 @@ object OfficeConverter {
     const val PPTX_MIME =
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 
+    // Bump this when the Office writer changes in a way that requires old converted PDFs to be
+    // regenerated. Annotations remain keyed by the original document hash, not this cache name.
+    private const val CONVERSION_VERSION = 2
+    private val conversionLocks = ConcurrentHashMap<String, Mutex>()
+
     fun labelFor(kind: OfficeKind?): String = when (kind) {
         OfficeKind.DOCX -> "Word"
         OfficeKind.PPTX -> "PowerPoint"
         null -> "PDF"
     }
 
-    /**
-     * Detects DOCX/PPTX from the display name extension first (some providers
-     * report octet-stream), then the MIME type. Null means a native PDF.
-     */
+    /** Detects Office files from their display name first, then from the provider MIME type. */
     fun kindOf(context: Context, uri: Uri): OfficeKind? {
         val name = displayName(context, uri)?.lowercase().orEmpty()
         when {
@@ -63,19 +64,38 @@ object OfficeConverter {
 
     fun convertedPdfFile(context: Context, fileHash: String): File {
         val dir = File(context.cacheDir, "converted").apply { mkdirs() }
-        return File(dir, "$fileHash.pdf")
+        val safeHash = fileHash.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
+        return File(dir, "${safeHash.ifEmpty { "document" }}.v$CONVERSION_VERSION.pdf")
     }
 
+    /** Checks both the header and the EOF marker; a partial temp/rename must never be accepted. */
     private fun isValidPdf(file: File): Boolean {
-        if (!file.exists() || file.length() < 64) return false
+        if (!file.isFile || !file.canRead() || file.length() < 64L) return false
         return try {
-            file.inputStream().use { input ->
+            RandomAccessFile(file, "r").use { input ->
                 val header = ByteArray(5)
-                input.read(header) == 5 && String(header, Charsets.US_ASCII) == "%PDF-"
+                if (input.read(header) != header.size ||
+                    String(header, Charsets.US_ASCII) != "%PDF-"
+                ) return false
+                val tailLength = minOf(input.length(), 4096L).toInt()
+                input.seek(input.length() - tailLength)
+                val tail = ByteArray(tailLength)
+                var offset = 0
+                while (offset < tail.size) {
+                    val count = input.read(tail, offset, tail.size - offset)
+                    if (count < 0) break
+                    if (count == 0) continue
+                    offset += count
+                }
+                String(tail, 0, offset, Charsets.ISO_8859_1).contains("%%EOF")
             }
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun invalidateConvertedPdf(context: Context, fileHash: String) {
+        convertedPdfFile(context, fileHash).delete()
     }
 
     private fun extractMedia(
@@ -124,67 +144,64 @@ object OfficeConverter {
         kind: OfficeKind
     ): File? = withContext(Dispatchers.IO) {
         val target = convertedPdfFile(context, fileHash)
-        if (isValidPdf(target)) return@withContext target
+        val lock = conversionLocks.computeIfAbsent(fileHash) { Mutex() }
+        lock.withLock {
+            if (isValidPdf(target)) return@withLock target
 
-        try {
-            runCatching { PDFBoxResourceLoader.init(context) }
-            // Pass 1: XML/rels only (media entries are skipped, not retained) — fast and light.
-            val xmlEntries = context.contentResolver.openInputStream(uri)?.use { stream ->
-                OfficeParsers.readZipXml(stream)
-            } ?: return@withContext null
-            ensureActive()
-
-            val tmp = File(target.parentFile, "$fileHash.pdf.tmp")
             try {
-                PDDocument().use { document ->
-                    when (kind) {
-                        OfficeKind.DOCX -> {
-                            val parsed = OfficeParsers.parseDocx(xmlEntries)
-                            ensureActive()
-                            val wanted = HashSet<String>()
-                            collectDocxMedia(parsed.blocks, wanted)
-                            collectDocxMedia(parsed.headerBlocks, wanted)
-                            collectDocxMedia(parsed.footerBlocks, wanted)
-                            val media = extractMedia(context, uri, wanted)
-                            OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
+                PdfTextEngine.ensurePdfBox(context)
+                // Pass 1: XML/rels only (media entries are skipped, not retained).
+                val xmlEntries = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    OfficeParsers.readZipXml(stream)
+                } ?: return@withLock null
+                ensureActive()
+
+                val tmp = File.createTempFile("office-", ".pdf.tmp", target.parentFile)
+                try {
+                    PDDocument().use { document ->
+                        when (kind) {
+                            OfficeKind.DOCX -> {
+                                val parsed = OfficeParsers.parseDocx(xmlEntries)
+                                ensureActive()
+                                val wanted = HashSet<String>()
+                                collectDocxMedia(parsed.blocks, wanted)
+                                collectDocxMedia(parsed.headerBlocks, wanted)
+                                collectDocxMedia(parsed.footerBlocks, wanted)
+                                val media = extractMedia(context, uri, wanted)
+                                OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
+                            }
+                            OfficeKind.PPTX -> {
+                                val parsed = OfficeParsers.parsePptx(xmlEntries)
+                                ensureActive()
+                                val wanted = HashSet<String>()
+                                collectPptxMedia(parsed, wanted)
+                                val media = extractMedia(context, uri, wanted)
+                                OfficePdfWriter.writePptx(document, parsed.copy(media = media))
+                            }
                         }
-                        OfficeKind.PPTX -> {
-                            val parsed = OfficeParsers.parsePptx(xmlEntries)
-                            ensureActive()
-                            val wanted = HashSet<String>()
-                            collectPptxMedia(parsed, wanted)
-                            val media = extractMedia(context, uri, wanted)
-                            OfficePdfWriter.writePptx(document, parsed.copy(media = media))
-                        }
+                        ensureActive()
+                        document.save(tmp)
                     }
-                    document.save(tmp)
+                    if (!isValidPdf(tmp)) return@withLock null
+                    if (target.exists() && !target.delete()) {
+                        // Keep the old cache if it cannot be removed; copying below will still
+                        // overwrite it when the platform permits that operation.
+                    }
+                    if (!tmp.renameTo(target)) {
+                        tmp.copyTo(target, overwrite = true)
+                        tmp.delete()
+                    }
+                    target.takeIf { isValidPdf(it) }
+                } finally {
+                    if (tmp.exists()) tmp.delete()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                tmp.delete()
                 throw e
             } catch (_: Exception) {
-                tmp.delete()
-                return@withContext null
+                null
             } catch (_: OutOfMemoryError) {
-                tmp.delete()
-                return@withContext null
+                null
             }
-            if (!isValidPdf(tmp)) {
-                tmp.delete()
-                return@withContext null
-            }
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            target.takeIf { isValidPdf(it) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } catch (_: OutOfMemoryError) {
-            null
         }
     }
 }

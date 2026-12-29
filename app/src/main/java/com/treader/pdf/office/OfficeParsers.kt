@@ -5,6 +5,7 @@ import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToInt
 
@@ -44,23 +45,66 @@ object OfficeParsers {
         var total = 0L
         ZipInputStream(input).use { zip ->
             val buffer = ByteArray(8192)
-            var entry = zip.nextEntry
-            while (entry != null) {
-                val name = entry.name
-                if (!entry.isDirectory && total <= MAX_TOTAL_BYTES) {
-                    if (keep(name)) {
-                        val bytes = zip.readBytes()
-                        if (bytes.size <= MAX_ENTRY_BYTES) {
-                            total += bytes.size
-                            out[name] = bytes
+
+            fun drainEntry() {
+                while (true) {
+                    val count = zip.read(buffer)
+                    when {
+                        count < 0 -> return
+                        count == 0 -> {
+                            // InputStream implementations should not return zero for a
+                            // non-empty buffer, but a broken provider must not spin forever.
+                            if (zip.read() < 0) return
                         }
-                    } else {
-                        while (zip.read(buffer) != -1) { /* discard entry bytes */ }
+                        else -> Unit
                     }
+                }
+            }
+
+            fun readBounded(limit: Int): ByteArray {
+                val output = java.io.ByteArrayOutputStream(minOf(limit, 8192))
+                val chunk = ByteArray(minOf(8192, limit.coerceAtLeast(1)))
+                while (output.size() <= limit) {
+                    val wanted = minOf(chunk.size, limit + 1 - output.size())
+                    if (wanted <= 0) break
+                    val count = zip.read(chunk, 0, wanted)
+                    when {
+                        count < 0 -> break
+                        count == 0 -> {
+                            val value = zip.read()
+                            if (value < 0) break
+                            output.write(value)
+                        }
+                        else -> output.write(chunk, 0, count)
+                    }
+                }
+                return output.toByteArray()
+            }
+
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.isDirectory) {
+                    zip.closeEntry()
+                    continue
+                }
+                val remaining = MAX_TOTAL_BYTES - total
+                val shouldKeep = keep(entry.name) && remaining > 0L
+                if (shouldKeep) {
+                    // Never call readBytes() on an untrusted entry: a zip bomb can otherwise
+                    // allocate the whole device heap before the size check is reached.
+                    val limit = minOf(MAX_ENTRY_BYTES.toLong(), remaining).toInt()
+                    val bytes = readBounded(limit)
+                    if (bytes.size <= limit) {
+                        total += bytes.size
+                        out[entry.name] = bytes
+                    } else {
+                        drainEntry()
+                    }
+                } else {
+                    drainEntry()
                 }
                 if (stopAfterFound > 0 && out.size >= stopAfterFound) break
                 zip.closeEntry()
-                entry = zip.nextEntry
             }
         }
         return out
@@ -73,10 +117,16 @@ object OfficeParsers {
 
     private val xmlFactory: DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
+        isXIncludeAware = false
+        isExpandEntityReferences = false
+        // OOXML files are data, not executable documents. Reject DOCTYPE declarations and
+        // disable every external entity/DTD path supported by the platform parser.
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-        isExpandEntityReferences = false
+        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
+        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
     }
 
     private fun parseXml(bytes: ByteArray): Document {
@@ -113,8 +163,30 @@ object OfficeParsers {
 
     private fun Element.descendant(local: String): Element? = descendants(local).firstOrNull()
 
-    private fun Element.attr(name: String): String? =
-        getAttribute(name).takeIf { it.isNotEmpty() }
+    private fun Element.attr(name: String): String? {
+        getAttribute(name).takeIf { it.isNotEmpty() }?.let { return it }
+        val colon = name.indexOf(':')
+        if (colon > 0) {
+            val prefix = name.substring(0, colon)
+            val local = name.substring(colon + 1)
+            val namespace = lookupNamespaceURI(prefix)
+            if (namespace != null) {
+                getAttributeNS(namespace, local).takeIf { it.isNotEmpty() }?.let { return it }
+            }
+            // Some producers use a different but equivalent prefix. Match the expanded
+            // attribute name rather than assuming that r:/w: is always the literal prefix.
+            val attributes = this.attributes
+            for (i in 0 until attributes.length) {
+                val attribute = attributes.item(i)
+                if (attribute.localName == local &&
+                    (attribute.namespaceURI == namespace || namespace == null)
+                ) {
+                    return attribute.nodeValue?.takeIf { it.isNotEmpty() }
+                }
+            }
+        }
+        return null
+    }
 
     /** Concatenated text of all descendant [local] elements (w:t / a:t). */
     private fun Element.deepText(local: String): String =
@@ -142,6 +214,8 @@ object OfficeParsers {
         for (rel in root.kids("Relationship")) {
             val id = rel.attr("Id") ?: continue
             val target = rel.attr("Target") ?: continue
+            if (rel.attr("TargetMode").equals("External", ignoreCase = true)) continue
+            if (target.contains("://") || target.startsWith("mailto:", true)) continue
             rels[id] = target
         }
         return rels
@@ -1649,12 +1723,18 @@ object OfficeParsers {
 
         val slidePaths = ArrayList<String>()
         val sldIdLst = pres.documentElement.descendants("sldIdLst").firstOrNull()
-        sldIdLst?.kids("sld")?.forEach { sld ->
-            val rid = sld.attr("r:id") ?: return@forEach
+        // The OOXML element is p:sldId (not p:sld). Its relationship order is the
+        // authoritative slide order; slideN.xml filenames are only an implementation detail.
+        sldIdLst?.kids("sldId")?.forEach { slideId ->
+            val rid = slideId.attr("r:id") ?: return@forEach
             val target = presRels[rid] ?: return@forEach
-            slidePaths.add(resolvePath("ppt", target))
+            val path = resolvePath("ppt", target)
+            if (entries.containsKey(path) && path !in slidePaths) slidePaths.add(path)
         }
         if (slidePaths.isEmpty()) {
+            // Recovery path for packages with a missing/empty slide list. Do not append
+            // orphaned slide parts when a valid declared list exists: deleted slides must
+            // not be resurrected in the rendered deck.
             entries.keys
                 .filter { Regex("ppt/slides/slide\\d+\\.xml").matches(it) }
                 .sortedBy { slideNumberOf(it) }
@@ -2187,7 +2267,9 @@ object OfficeParsers {
         for (p in txBody.kids("p")) {
             out.add(parsePptxParagraph(p, slideNumber, headingLevel, defaults, theme, fontScale))
         }
-        return out.filter { it.runs.isNotEmpty() }
+        // Keep empty paragraphs: they carry vertical spacing and blank lines in PowerPoint
+        // text boxes and table cells. Dropping them changes both layout and text extraction.
+        return out
     }
 
     private fun parsePptxParagraph(

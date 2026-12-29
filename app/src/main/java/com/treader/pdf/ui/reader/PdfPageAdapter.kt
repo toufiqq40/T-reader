@@ -131,7 +131,12 @@ class PdfPageAdapter(
         val delta = kotlin.math.abs(bucket - lastBucketWidth).toFloat() / lastBucketWidth.coerceAtLeast(1)
         if (delta > 0.08f) {
             lastBucketWidth = bucket
-            notifyDataSetChanged()
+            // Rebind only attached pages. A full notifyDataSetChanged() here cancels every
+            // in-flight render, including pages that are scrolling off screen.
+            attachedHolders.toList().forEach { holder ->
+                val position = holder.bindingAdapterPosition
+                if (position != RecyclerView.NO_POSITION) notifyItemChanged(position)
+            }
         }
     }
 
@@ -182,6 +187,9 @@ class PdfPageAdapter(
 
     /** Synchronous word lookup for a page (already-indexed pages answer instantly). */
     var wordsProvider: (Int) -> List<WordToken> = { emptyList() }
+
+    /** True only after the engine has finished (or definitively skipped) indexing a page. */
+    var wordReadyProvider: (Int) -> Boolean = { wordsProvider(it).isNotEmpty() }
 
     /** True while the activity drives a cross-page handle drag; local range reports pause. */
     var hostDragActive: Boolean = false
@@ -341,7 +349,7 @@ class PdfPageAdapter(
         val sel = globalSel ?: return null
         val (a, b) = endpoints(sel)
         for (page in a.page..b.page) {
-            if (wordsProvider(page).isEmpty()) return page
+            if (!wordReadyProvider(page)) return page
         }
         return null
     }
@@ -387,8 +395,14 @@ class PdfPageAdapter(
         // every visible page on every Room emission).
         val changed = (annotationsByPage.keys + newByPage.keys).filter { annotationsByPage[it] != newByPage[it] }
         annotationsByPage = newByPage
-        highlightGroupsByPage = TextSelection.groupHighlights(all.filter { !it.isStickyNote })
-            .groupBy { group -> group.first().pageIndex }
+        val groupsByPage = mutableMapOf<Int, MutableList<List<AnnotationEntity>>>()
+        TextSelection.groupHighlights(all.filter { !it.isStickyNote }).forEach { group ->
+            // A multi-page highlight is one logical group, but each page needs its own rows.
+            group.groupBy { it.pageIndex }.forEach { (page, rows) ->
+                groupsByPage.getOrPut(page) { mutableListOf() }.add(rows)
+            }
+        }
+        highlightGroupsByPage = groupsByPage
         changed.forEach { notifyPageChanged(it) }
     }
 
@@ -409,6 +423,8 @@ class PdfPageAdapter(
 
         val pageView get() = binding.pageView
         private var renderJob: Job? = null
+        private var renderRequestId = 0L
+        private var boundPage = -1
 
         init {
             // Callbacks assigned once (reading the live position at call time) instead of
@@ -461,12 +477,17 @@ class PdfPageAdapter(
         }
 
         fun cancelRender() {
+            // Cancellation is cooperative; native rendering can finish after this call. Invalidate
+            // the request as well so its result cannot overwrite a newer page or width.
+            renderRequestId++
             renderJob?.cancel()
             renderJob = null
         }
 
         fun bind(pageIndex: Int) {
-            renderJob?.cancel()
+            cancelRender()
+            boundPage = pageIndex
+            val requestId = renderRequestId
             val pv = binding.pageView
             pv.highlightMode = highlightMode
             pv.commentPlacementMode = commentPlacementMode
@@ -506,7 +527,10 @@ class PdfPageAdapter(
             if (exact == null) {
                 renderJob = scope.launch {
                     try {
-                        pv.setBitmap(engine.renderPage(pageIndex, targetW))
+                        val rendered = engine.renderPage(pageIndex, targetW)
+                        if (requestId == renderRequestId && boundPage == pageIndex) {
+                            pv.setBitmap(rendered)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

@@ -44,8 +44,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,6 +71,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var textEngine: PdfTextEngine? = null
     private var annotationRenderer: PdfAnnotationRenderer? = null
     private var pageAdapter: PdfPageAdapter? = null
+    private var pageRenderScope: CoroutineScope? = null
+    private var documentScope: CoroutineScope? = null
+    private var documentGeneration = 0L
+    private var effectivePdfUri: Uri? = null
+    private var effectiveOfficeKind: com.treader.pdf.office.OfficeKind? = null
 
     private var currentPage = 0
     private var readingMode = ReadingMode.NORMAL
@@ -164,8 +171,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     override fun onPause() {
         super.onPause()
         if (fileHash.isNotEmpty()) {
+            val savedHash = fileHash
             val savedPage = currentPage
-            lifecycleScope.launch { repo.saveProgress(fileHash, savedPage) }
+            lifecycleScope.launch { repo.saveProgress(savedHash, savedPage) }
         }
     }
 
@@ -205,7 +213,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     /** Drops everything belonging to the previously open document. */
     private fun releaseDocument() {
+        documentGeneration++
         loadJob?.cancel()
+        loadJob = null
+        documentScope?.cancel()
+        documentScope = null
+        findJob?.cancel()
+        findJob = null
+        pageRenderScope?.cancel()
+        pageRenderScope = null
         supportFragmentManager.fragments.filterIsInstance<DialogFragment>()
             .forEach { it.dismissAllowingStateLoss() }
         if (pageAdapter != null) {
@@ -215,12 +231,28 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         binding.rvPages.adapter = null
         pageAdapter = null
+        hideThumbStrip()
         renderEngine?.close()
         renderEngine = null
         textEngine?.close()
         textEngine = null
         annotationRenderer?.close()
         annotationRenderer = null
+        effectivePdfUri = null
+        effectiveOfficeKind = null
+        pendingCommentPos = null
+        pendingSnippet = ""
+        hostDragActive = false
+        hostTakeoverPending = false
+        selectionDragInProgress = false
+        binding.rvPages.removeCallbacks(hostEdgeScrollRunnable)
+        binding.rvPages.removeCallbacks(hostStaleEndCheck)
+        selPageIdx = -1
+        selText = ""
+        selLineRects = emptyList()
+        selAnchorNorm = null
+        selEndPage = -1
+        selEndAnchorNorm = null
         fileHash = ""
         currentPage = 0
         tocTree = emptyList()
@@ -235,12 +267,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun loadPdf(uri: Uri) {
         releaseDocument()
+        val generation = documentGeneration
+        pdfUri = uri
         binding.loadingOverlay.visibility = View.VISIBLE
-        loadJob = lifecycleScope.launch {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        documentScope = scope
+        loadJob = scope.launch {
             var opened: PdfRenderEngine? = null
             try {
                 val (hash, size) = FileHasher.computeFingerprint(this@ReaderActivity, uri)
+                if (generation != documentGeneration) return@launch
                 val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
+                effectiveOfficeKind = officeKind
                 val effectiveUri = if (officeKind == null) {
                     uri
                 } else {
@@ -249,18 +287,36 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     ) ?: error("Could not open this document")
                     Uri.fromFile(converted)
                 }
+                if (generation != documentGeneration) return@launch
+                effectivePdfUri = effectiveUri
                 opened = PdfRenderEngine.open(this@ReaderActivity, effectiveUri)
                 val engine = opened ?: error("Cannot open document")
-                renderEngine = engine
-                val annRenderer = PdfAnnotationRenderer(this@ReaderActivity, effectiveUri)
-                annotationRenderer = annRenderer
-                engine.annotationOverlayProvider = { page, w, h ->
-                    annRenderer.renderOverlay(page, w, h)
+                if (generation != documentGeneration) {
+                    engine.close()
+                    return@launch
                 }
-                launch {
-                    try {
-                        annRenderer.warmUp()
-                    } catch (_: Exception) {
+                renderEngine = engine
+                // Converted Office files are new PDFs without annotation appearances. Avoid
+                // loading a second PDFBox copy just to scan them for /Annots.
+                if (officeKind == null) {
+                    val annRenderer = PdfAnnotationRenderer(this@ReaderActivity, effectiveUri)
+                    annotationRenderer = annRenderer
+                    engine.annotationOverlayProvider = { page, w, h ->
+                        annRenderer.renderOverlay(page, w, h)
+                    }
+                    launch {
+                        try {
+                            val hasAnnotations = annRenderer.warmUp()
+                            if (hasAnnotations && generation == documentGeneration) {
+                                // Early renders intentionally have no overlay. Invalidate them so
+                                // the one-time refresh cannot reuse an overlay-less cached bitmap.
+                                renderEngine?.evictAll()
+                                binding.rvPages.post {
+                                    if (generation == documentGeneration) pageAdapter?.refreshForSize()
+                                }
+                            }
+                        } catch (_: Exception) {
+                        }
                     }
                 }
                 fileHash = hash
@@ -282,8 +338,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 docMeta = "${OfficeConverter.labelFor(officeKind)} • $dateStr"
 
                 val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
-                // Cancelled together with loadJob, so old renders never outlive their document
-                val renderScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
+                // This scope is independent of the completed load job and is explicitly
+                // cancelled by releaseDocument when another document is opened.
+                val renderScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                pageRenderScope = renderScope
                 val adapter = PdfPageAdapter(
                     engine = engine,
                     scope = renderScope,
@@ -308,7 +366,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onSelectionCleared = { clearActiveSelection() },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
                     onCommentMoved = { ann, nx, ny ->
-                        lifecycleScope.launch {
+                        documentScope?.launch {
                             repo.updateAnnotation(
                                 ann.copy(
                                     left = nx, top = ny,
@@ -339,12 +397,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     }
                 ).also { it.readingMode = readingMode }
 
+                if (generation != documentGeneration) {
+                    renderScope.cancel()
+                    engine.close()
+                    return@launch
+                }
                 pageAdapter = adapter
                 binding.rvPages.layoutManager = LinearLayoutManager(this@ReaderActivity)
                 binding.rvPages.itemAnimator = null
                 binding.rvPages.setItemViewCacheSize(4)
                 binding.rvPages.adapter = adapter
                 adapter.wordsProvider = { p -> textEngine?.wordsIfReady(p).orEmpty() }
+                adapter.wordReadyProvider = { p -> textEngine?.isWordCacheReady(p) == true }
                 attachHostDragListeners()
 
                 currentPage = doc.lastPage.coerceIn(0, (engine.pageCount - 1).coerceAtLeast(0))
@@ -372,7 +436,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 // Load persistent cached index instantly OR index once in background with circular % ring!
                 launch {
                     try {
-                        loadOrBuildIndex(effectiveUri, hash)
+                        loadOrBuildIndex(effectiveUri, hash, generation)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -385,43 +449,72 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 if (renderEngine !== opened) opened?.close()
                 throw e
             } catch (e: Exception) {
+                if (generation != documentGeneration) {
+                    opened?.close()
+                    return@launch
+                }
                 showOpenError(opened, e.message)
             } catch (e: OutOfMemoryError) {
+                if (generation != documentGeneration) {
+                    opened?.close()
+                    return@launch
+                }
                 showOpenError(opened, "Not enough memory")
             }
         }
     }
 
     private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
-        if (renderEngine !== opened) opened?.close()
+        pageRenderScope?.cancel()
+        pageRenderScope = null
+        if (renderEngine === opened) renderEngine = null
+        opened?.close()
+        renderEngine?.close()
+        renderEngine = null
+        annotationRenderer?.close()
+        annotationRenderer = null
         binding.loadingOverlay.visibility = View.GONE
         Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
         finish()
     }
 
-    private suspend fun loadOrBuildIndex(uri: Uri, hash: String) {
+    private suspend fun loadOrBuildIndex(uri: Uri, hash: String, generation: Long) {
+        val engine = renderEngine ?: return
+        if (generation != documentGeneration) return
         val cached = PdfIndexCache.load(this, hash)
-        if (cached != null) {
+        if (generation != documentGeneration) return
+        if (cached != null && cached.pageCount == engine.pageCount) {
+            val cachedEngine = PdfTextEngine.fromCache(cached, this, uri)
+            val previous = textEngine
+            textEngine = cachedEngine
             tocTree = cached.tocTree
-            textEngine = PdfTextEngine.fromCache(cached)
+            previous?.close()
             binding.indexProgressGroup.visibility = View.GONE
             return
         }
 
-        // First time opening this PDF: show circular % ring in top bar while indexing once
+        // A failed or page-count-mismatched cache must not leave an older engine serving words
+        // for this document. The old engine is closed asynchronously by its own mutex.
+        val previous = textEngine
+        textEngine = null
+        previous?.close()
+
+        // First time opening this PDF: show circular % ring in top bar while indexing once.
+        if (generation != documentGeneration) return
         binding.progressIndexCircle.progress = 0
         binding.tvIndexPercent.text = "0%"
         binding.indexProgressGroup.alpha = 1f
         binding.indexProgressGroup.visibility = View.VISIBLE
 
         val te = PdfTextEngine.open(this, uri)
-        if (te == null) {
-            binding.indexProgressGroup.visibility = View.GONE
+        if (te == null || generation != documentGeneration || te.pageCount != engine.pageCount) {
+            te?.close()
+            if (generation == documentGeneration) binding.indexProgressGroup.visibility = View.GONE
             return
         }
         textEngine = te
 
-        // A broken outline must not stop text indexing
+        // A broken outline must not stop text indexing.
         val toc = try {
             te.extractTocTree()
         } catch (e: CancellationException) {
@@ -429,22 +522,35 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         } catch (_: Exception) {
             emptyList()
         }
+        if (generation != documentGeneration || textEngine !== te) {
+            te.close()
+            return
+        }
         tocTree = toc
 
         val wordsMap = te.buildFullIndex { pct ->
             runOnUiThread {
-                binding.progressIndexCircle.progress = pct
-                binding.tvIndexPercent.text = "$pct%"
+                if (generation == documentGeneration && textEngine === te) {
+                    binding.progressIndexCircle.progress = pct
+                    binding.tvIndexPercent.text = "$pct%"
+                }
             }
         }
+        if (generation != documentGeneration || textEngine !== te) {
+            te.close()
+            return
+        }
         PdfIndexCache.save(this, hash, te.pageCount, toc, wordsMap, te.allLinks())
+        if (generation != documentGeneration || textEngine !== te) return
 
         binding.indexProgressGroup.animate()
             .alpha(0f)
             .setDuration(250L)
             .withEndAction {
-                binding.indexProgressGroup.visibility = View.GONE
-                binding.indexProgressGroup.alpha = 1f
+                if (generation == documentGeneration && textEngine === te) {
+                    binding.indexProgressGroup.visibility = View.GONE
+                    binding.indexProgressGroup.alpha = 1f
+                }
             }
             .start()
     }
@@ -625,7 +731,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 } else emptyList()
             }
             if (rows.isNotEmpty()) {
-                lifecycleScope.launch {
+                documentScope?.launch {
                     repo.insertAnnotations(rows)
                     Toast.makeText(this@ReaderActivity, "Highlighted", Toast.LENGTH_SHORT).show()
                 }
@@ -712,12 +818,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun startWordSelection(pageIndex: Int, nx: Float, ny: Float) {
         val te = textEngine
+        val generation = documentGeneration
         if (te == null) {
             Toast.makeText(this, "Indexing text… try again in a moment", Toast.LENGTH_SHORT).show()
             return
         }
-        lifecycleScope.launch {
+        documentScope?.launch {
             val words = te.getWordsForPage(pageIndex)
+            if (generation != documentGeneration) return@launch
             if (words.isEmpty()) {
                 Toast.makeText(this@ReaderActivity, "No selectable text on this page", Toast.LENGTH_SHORT).show()
                 return@launch
@@ -737,7 +845,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             showSelectionBar()
             // Warm the neighbouring pages' word caches so a handle drag can cross pages
             // instantly (the full index usually has them already; this covers lazy indexing).
-            lifecycleScope.launch {
+            documentScope?.launch {
                 runCatching { te.getWordsForPage(pageIndex - 1) }
                 runCatching { te.getWordsForPage(pageIndex + 1) }
             }
@@ -818,9 +926,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         beginHostDrag(isStart, grabNormX, grabNormY, rawX, rawY, takeover = true)
         // Load the neighbouring page's words now (cache hit after indexing; ~ms otherwise).
         val te = textEngine
+        val generation = documentGeneration
         if (te != null) {
-            lifecycleScope.launch {
+            documentScope?.launch {
                 te.getWordsForPage(targetPage)
+                if (generation != documentGeneration || pageAdapter !== adapter) return@launch
                 adapter.refreshSelectionPage(targetPage)
                 if (hostDragActive) hostMoveUpdate(hostLastRawX, hostLastRawY)
             }
@@ -915,8 +1025,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private fun preloadSelectionNeighbors(page: Int) {
         val te = textEngine ?: return
         val adapter = pageAdapter ?: return
-        lifecycleScope.launch {
-            runCatching { te.getWordsForPage(page) }
+        val generation = documentGeneration
+        documentScope?.launch {
+            try {
+                te.getWordsForPage(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+            if (generation != documentGeneration || pageAdapter !== adapter) return@launch
             adapter.refreshSelectionPage(page)
             if (hostDragActive) hostMoveUpdate(hostLastRawX, hostLastRawY)
         }
@@ -964,8 +1081,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val missing = adapter.selectionMissingWordsPage()
             val te = textEngine
             if (missing != null && te != null) {
-                lifecycleScope.launch {
+                val generation = documentGeneration
+                documentScope?.launch {
                     te.getWordsForPage(missing)
+                    if (generation != documentGeneration || pageAdapter !== adapter) return@launch
                     adapter.refreshSelectionPage(missing)
                     if (!hostDragActive) finalizeSelectionFromModel(retryMissingWords = false)
                 }
@@ -1195,24 +1314,24 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private fun savePendingComment() {
         val pos = pendingCommentPos ?: return
         val text = binding.etCommentInput.text.toString().trim()
-        if (text.isNotEmpty() && fileHash.isNotEmpty()) {
+        val hash = fileHash
+        if (text.isNotEmpty() && hash.isNotEmpty()) {
             val label = if (pendingSnippet.isNotBlank()) pendingSnippet else "Comment (Page ${pos.first + 1})"
-            lifecycleScope.launch {
-                repo.insertAnnotation(
-                    AnnotationEntity(
-                        fileHash = fileHash,
-                        pageIndex = pos.first,
-                        left = pos.second, top = pos.third,
-                        right = (pos.second + 0.05f).coerceAtMost(1f),
-                        bottom = (pos.third + 0.05f).coerceAtMost(1f),
-                        colorHex = "#FFD60A",
-                        snippet = label,
-                        note = text,
-                        isStickyNote = true
-                    )
-                )
+            val entity = AnnotationEntity(
+                fileHash = hash,
+                pageIndex = pos.first,
+                left = pos.second, top = pos.third,
+                right = (pos.second + 0.05f).coerceAtMost(1f),
+                bottom = (pos.third + 0.05f).coerceAtMost(1f),
+                colorHex = "#FFD60A",
+                snippet = label,
+                note = text,
+                isStickyNote = true
+            )
+            documentScope?.launch {
+                repo.insertAnnotation(entity)
+                Toast.makeText(this@ReaderActivity, "Comment saved", Toast.LENGTH_SHORT).show()
             }
-            Toast.makeText(this, "Comment saved", Toast.LENGTH_SHORT).show()
         }
         cancelCommentInput()
         clearAllModes()
@@ -1245,9 +1364,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     override val sheetAnnotations get() = orderedAnnotations()
 
     override fun toggleStar() {
+        val hash = fileHash
+        if (hash.isEmpty()) return
         isStarred = !isStarred
         val starred = isStarred
-        lifecycleScope.launch { repo.setStarred(fileHash, starred) }
+        documentScope?.launch { repo.setStarred(hash, starred) }
     }
 
     override val sheetZoomPercent: Int get() = currentZoomPct
@@ -1265,7 +1386,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     override fun goToSection(pageIndex: Int, top: Float) = jumpToPage(pageIndex, top)
 
     override fun removeBookmark(bookmark: BookmarkEntity) {
-        lifecycleScope.launch { repo.deleteBookmark(bookmark.id) }
+        documentScope?.launch { repo.deleteBookmark(bookmark.id) }
     }
 
     /** All rows of the highlight that contains this annotation. */
@@ -1274,7 +1395,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     override fun removeAnnotation(annotation: AnnotationEntity) {
         val rows = groupOf(annotation.id)
-        lifecycleScope.launch { rows.forEach { repo.deleteAnnotation(it.id) } }
+        documentScope?.launch { rows.forEach { repo.deleteAnnotation(it.id) } }
     }
 
     override fun selectAnnotation(annotation: AnnotationEntity) {
@@ -1284,14 +1405,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     override fun saveNote(annotation: AnnotationEntity, note: String) {
         val rows = groupOf(annotation.id)
-        lifecycleScope.launch {
+        documentScope?.launch {
             rows.forEachIndexed { i, row -> repo.updateAnnotation(row.copy(note = if (i == 0) note else "")) }
         }
     }
 
     override fun changeColor(annotation: AnnotationEntity, hex: String) {
         val rows = groupOf(annotation.id)
-        lifecycleScope.launch { rows.forEach { repo.updateAnnotation(it.copy(colorHex = hex)) } }
+        documentScope?.launch { rows.forEach { repo.updateAnnotation(it.copy(colorHex = hex)) } }
     }
 
     override fun annotationSheetClosed() {
@@ -1381,6 +1502,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun hideThumbStrip() {
+        thumbStripAdapter?.cancelAll()
+        thumbStripAdapter = null
+        binding.rvThumbStrip.adapter = null
         binding.rvThumbStrip.visibility = View.GONE
     }
 
@@ -1388,10 +1512,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private inner class ThumbStripAdapter(val pageCount: Int) :
         RecyclerView.Adapter<ThumbStripAdapter.Holder>() {
 
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val generation = documentGeneration
+
         inner class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
             var job: Job? = null
             var page: Int = -1
         }
+
+        fun cancelAll() = scope.cancel()
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val density = parent.resources.displayMetrics.density
@@ -1406,8 +1535,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val holder = Holder(iv)
             iv.setOnClickListener {
                 val page = holder.page
-                if (page >= 0) {
-                    goDialog?.dismiss() // dismiss listener also hides the strip
+                if (page >= 0 && generation == documentGeneration) {
+                    goDialog?.dismiss()
                     jumpToPage(page)
                     showPagePill()
                 }
@@ -1422,17 +1551,20 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             holder.job?.cancel()
             holder.iv.setImageBitmap(null)
             val engine = renderEngine ?: return
-            val cached = engine.getCachedBitmap(position, thumbWidthPx)
-            if (cached != null) {
-                holder.iv.setImageBitmap(cached)
+            engine.getCachedThumbnail(position, thumbWidthPx)?.let {
+                holder.iv.setImageBitmap(it)
                 return
             }
-            holder.job = lifecycleScope.launch {
+            holder.job = scope.launch {
                 try {
-                    val bmp = engine.renderPage(position, thumbWidthPx)
-                    if (holder.page == position) holder.iv.setImageBitmap(bmp)
+                    val bmp = engine.renderThumbnail(position, thumbWidthPx)
+                    if (generation == documentGeneration && holder.page == position) {
+                        holder.iv.setImageBitmap(bmp)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
-                    // Leave the blank placeholder; the page still jumps on tap
+                    // Leave the blank placeholder; the page still jumps on tap.
                 }
             }
         }
@@ -1441,16 +1573,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             holder.job?.cancel()
             holder.job = null
         }
-
     }
 
     private fun toggleCurrentBookmark() {
-        if (fileHash.isEmpty()) return
-        lifecycleScope.launch {
-            val added = repo.toggleBookmark(fileHash, currentPage)
+        val hash = fileHash
+        val page = currentPage
+        if (hash.isEmpty()) return
+        documentScope?.launch {
+            val added = repo.toggleBookmark(hash, page)
             Toast.makeText(
                 this@ReaderActivity,
-                if (added) "Bookmarked Page ${currentPage + 1}" else "Bookmark removed",
+                if (added) "Bookmarked Page ${page + 1}" else "Bookmark removed",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -1459,13 +1592,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private fun shareCurrentPdf() {
         val uri = pdfUri ?: return
         try {
+            val (mime, label) = when (effectiveOfficeKind) {
+                com.treader.pdf.office.OfficeKind.DOCX -> OfficeConverter.DOCX_MIME to "Word document"
+                com.treader.pdf.office.OfficeKind.PPTX -> OfficeConverter.PPTX_MIME to "PowerPoint document"
+                null -> "application/pdf" to "PDF"
+            }
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
+                type = mime
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                clipData = ClipData.newUri(contentResolver, "PDF", uri)
+                clipData = ClipData.newUri(contentResolver, label, uri)
             }
-            val chooser = Intent.createChooser(shareIntent, "Share PDF")
+            val chooser = Intent.createChooser(shareIntent, "Share document")
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             startActivity(chooser)
         } catch (_: Exception) {
@@ -1475,6 +1613,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun runFind(query: String) {
         val te = textEngine
+        val generation = documentGeneration
         if (te == null) {
             Toast.makeText(this, "Indexing document… try again shortly", Toast.LENGTH_SHORT).show()
             return
@@ -1489,9 +1628,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         // Cancel the previous search so a slow earlier query cannot overwrite newer results.
         findJob?.cancel()
-        findJob = lifecycleScope.launch {
+        findJob = documentScope?.launch {
             binding.tvMatchCount.text = "…"
-            searchMatches = te.search(query)
+            val results = try {
+                te.search(query)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (generation != documentGeneration || textEngine !== te) return@launch
+            searchMatches = results
             if (searchMatches.isEmpty()) {
                 currentMatchIdx = -1
                 binding.tvMatchCount.text = "0"
@@ -1510,21 +1657,34 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun updateSearchDisplay() {
+        if (searchMatches.isEmpty()) {
+            currentMatchIdx = -1
+            binding.tvMatchCount.text = "0"
+            pageAdapter?.setSearchMatches(emptyList(), -1)
+            return
+        }
+        currentMatchIdx = currentMatchIdx.coerceIn(0, searchMatches.lastIndex)
         binding.tvMatchCount.text = "${currentMatchIdx + 1}/${searchMatches.size}"
         pageAdapter?.setSearchMatches(searchMatches, currentMatchIdx)
         jumpToPage(searchMatches[currentMatchIdx].pageIndex)
     }
 
     private fun createHighlight(pageIndex: Int, rect: RectF) {
-        if (fileHash.isEmpty()) return
-        lifecycleScope.launch {
-            val extracted = textEngine?.extractSnippetInRect(pageIndex, rect).orEmpty()
+        val hash = fileHash
+        val te = textEngine ?: return
+        val generation = documentGeneration
+        if (hash.isEmpty()) return
+        val bounds = RectF(rect)
+        val color = activeColorHex
+        documentScope?.launch {
+            val extracted = te.extractSnippetInRect(pageIndex, bounds)
+            if (generation != documentGeneration) return@launch
             repo.insertAnnotation(
                 AnnotationEntity(
-                    fileHash = fileHash,
+                    fileHash = hash,
                     pageIndex = pageIndex,
-                    left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom,
-                    colorHex = activeColorHex,
+                    left = bounds.left, top = bounds.top, right = bounds.right, bottom = bounds.bottom,
+                    colorHex = color,
                     snippet = extracted
                 )
             )
@@ -1562,9 +1722,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val links = te.linksIfReady(pageIndex)
         if (links == null) {
             // Not indexed yet: read this page now, so the next tap is instant
-            lifecycleScope.launch {
-                te.getLinksForPage(pageIndex).firstOrNull { it.rect.contains(nx, ny) }
-                    ?.let { jumpToPage(it.targetPage, it.targetTop) }
+            val generation = documentGeneration
+            documentScope?.launch {
+                val target = te.getLinksForPage(pageIndex).firstOrNull { it.rect.contains(nx, ny) }
+                if (generation == documentGeneration && textEngine === te) {
+                    target?.let { jumpToPage(it.targetPage, it.targetTop) }
+                }
             }
             return false
         }
@@ -1628,13 +1791,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun resolveDisplayName(uri: Uri): String {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) return c.getString(idx) ?: "Document.pdf"
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { return it }
+                }
             }
+        } catch (_: Exception) {
+            // Some document providers do not implement OpenableColumns; the URI is enough.
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
+        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: "Document.pdf"
     }
 
     override fun onDestroy() {
@@ -1642,9 +1810,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
             binding.selectionActionBar.removeCallbacks(selBarPositionRunnable)
         }
+        loadJob?.cancel()
+        documentScope?.cancel()
+        documentScope = null
         findJob?.cancel()
+        pageRenderScope?.cancel()
+        pageRenderScope = null
         textEngine?.close()
+        annotationRenderer?.close()
+        annotationRenderer = null
         renderEngine?.close()
+        renderEngine = null
         super.onDestroy()
     }
 }

@@ -85,6 +85,8 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun showTab(tab: Int) {
+        binding.tabBookmarks.visibility = View.VISIBLE
+        binding.tabToc.visibility = View.VISIBLE
         if (tab == 2) {
             binding.tabBookmarks.visibility = View.GONE
             binding.tabToc.visibility = View.GONE

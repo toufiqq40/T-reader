@@ -31,15 +31,25 @@ class RecentAdapter(
     private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
     // Thumbnails used to be decodeFile()'d on the main thread inside bind(): disk I/O while
     // scrolling. They now decode on IO, downsampled, and are cancelled when the holder recycles.
-    private val thumbScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var thumbScope: CoroutineScope? =
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        if (thumbScope == null) {
+            thumbScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        }
+    }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
-        thumbScope.cancel()
+        thumbScope?.cancel()
+        thumbScope = null
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
     override fun onViewRecycled(holder: Holder) {
         holder.cancelThumb()
+        holder.boundHash = null
         super.onViewRecycled(holder)
     }
 
@@ -47,6 +57,7 @@ class RecentAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         private var thumbJob: Job? = null
+        var boundHash: String? = null
 
         fun cancelThumb() {
             thumbJob?.cancel()
@@ -54,6 +65,7 @@ class RecentAdapter(
         }
 
         fun bind(item: PdfDocumentEntity) {
+            boundHash = item.fileHash
             binding.tvTitle.text = item.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
                 .removeSuffix(".docx").removeSuffix(".DOCX")
                 .removeSuffix(".pptx").removeSuffix(".PPTX")
@@ -83,7 +95,10 @@ class RecentAdapter(
             val thumbFile = PdfRenderEngine.getThumbnailFile(binding.root.context, item.fileHash)
             if (thumbFile.exists() && thumbFile.length() > 0) {
                 val path = thumbFile.absolutePath
-                thumbJob = thumbScope.launch {
+                val requestedHash = item.fileHash
+                val scope = thumbScope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                    .also { thumbScope = it }
+                thumbJob = scope.launch {
                     val bmp = try {
                         withContext(Dispatchers.IO) {
                             ensureActive()
@@ -104,7 +119,9 @@ class RecentAdapter(
                     }
                     // Job was cancelled on rebind/recycle if the holder moved on; a corrupt
                     // file decodes to null and keeps the PDF badge instead of a stale cover.
-                    if (bmp != null && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                    if (bmp != null && boundHash == requestedHash &&
+                        bindingAdapterPosition != RecyclerView.NO_POSITION
+                    ) {
                         binding.ivThumb.setImageBitmap(bmp)
                         binding.ivThumb.visibility = View.VISIBLE
                         binding.tvPdfBadge.visibility = View.GONE
