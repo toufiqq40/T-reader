@@ -223,7 +223,9 @@ sealed interface PptxItem {
         /** Shape carries an outer-shadow effect (a:effectLst/a:outerShdw). */
         val hasShadow: Boolean = false,
         /** Vertical text direction (bodyPr vert): 0 = horizontal, 1 = top-to-bottom, 2 = bottom-to-top. */
-        val vertText: Int = 0
+        val vertText: Int = 0,
+        /** Preset-geometry adjustment adj1 as a fraction (avLst gd); -1 = use the preset default. */
+        val adj1: Float = -1f
     ) : PptxItem
 
     data class Image(
@@ -270,7 +272,32 @@ data class PptxTableCell(
     val rowSpan: Int = 1,
     val covered: Boolean = false,
     /** Vertical text anchor from tcPr: 0 top, 1 middle, 2 bottom. */
-    val vAnchor: Int = 0
+    val vAnchor: Int = 0,
+    /** Per-edge borders from tcPr (lnL/lnR/lnT/lnB); null = writer default hairlines. */
+    val borders: TableBorders? = null,
+    /** Cell text margins from tcPr marT/marB/marL/marR, in points (OOXML defaults 3.6/7.2). */
+    val marginTopPt: Float = 3.6f,
+    val marginBottomPt: Float = 3.6f,
+    val marginLeftPt: Float = 7.2f,
+    val marginRightPt: Float = 7.2f
+)
+
+/** One parsed table-cell edge (a:lnL/lnR/lnT/lnB inside tcPr). */
+data class TableCellBorder(
+    /** Resolved solid colour, or null when the edge uses a non-solid/unresolved fill. */
+    val hex: String? = null,
+    val widthPt: Float = 0.5f,
+    val dash: List<Float> = emptyList(),
+    /** Explicit noFill: draw nothing on this edge. */
+    val none: Boolean = false
+)
+
+/** Per-edge cell borders; a null edge means unspecified (the writer default applies). */
+data class TableBorders(
+    val top: TableCellBorder? = null,
+    val bottom: TableCellBorder? = null,
+    val left: TableCellBorder? = null,
+    val right: TableCellBorder? = null
 )
 
 /** A clickable region on a slide (shape hyperlink), in slide points from the top-left. */
@@ -338,7 +365,8 @@ fun sanitizeForStandardFont(text: String): String {
         val replacement = CHAR_REPLACEMENTS[c]
         when {
             replacement != null -> sb.append(replacement)
-            c.code <= 0xFF -> sb.append(c)
+            // C1 controls (0x7F..0x9F) have no WinAnsi glyphs; the encoder would reject them.
+            c.code <= 0xFF && c !in '\u007F'..'\u009F' -> sb.append(c)
             c in WINANSI_EXTRA -> sb.append(c)
             else -> { /* drop unencodable glyphs (emoji, rare scripts) */ }
         }
