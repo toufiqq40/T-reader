@@ -263,6 +263,79 @@ class OfficeConverterTest {
     }
 
     @Test
+    fun pptxParsesTableCellFormatting() {
+        val tableSlideXml = """
+            <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+                xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+                xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <p:cSld><p:spTree>
+                <p:graphicFrame>
+                  <p:nvGraphicFramePr><p:cNvPr id="5" name="Table 1"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+                  <p:xfrm><a:off x="457200" y="457200"/><a:ext cx="8229600" cy="2743200"/></p:xfrm>
+                  <a:graphic>
+                    <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
+                      <a:tbl>
+                        <a:tblPr firstRow="1" bandRow="1"/>
+                        <a:tblGrid><a:gridCol w="4114800"/><a:gridCol w="4114800"/></a:tblGrid>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:tcPr marL="182880" marR="91440" marT="45720" marB="45720" anchor="ctr">
+                              <a:lnT w="19050"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:lnT>
+                              <a:lnB><a:noFill/></a:lnB>
+                            </a:tcPr>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:pPr algn="ctr"/><a:r><a:rPr sz="1400"/><a:t>Head</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc rowSpan="2">
+                            <a:tcPr/>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>Span</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                        </a:tr>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>Cell</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc vMerge="1"/>
+                        </a:tr>
+                      </a:tbl>
+                    </a:graphicData>
+                  </a:graphic>
+                </p:graphicFrame>
+              </p:spTree></p:cSld>
+            </p:sld>
+        """.trimIndent()
+        val bytes = zipOf(
+            "[Content_Types].xml" to "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>",
+            "ppt/presentation.xml" to presentationXml,
+            "ppt/_rels/presentation.xml.rels" to presentationRels,
+            "ppt/theme/theme1.xml" to themeXml,
+            "ppt/slides/slide1.xml" to tableSlideXml,
+            "ppt/slides/_rels/slide1.xml.rels" to
+                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"/>"
+        )
+        val model = OfficeParsers.parsePptx(OfficeParsers.readZipXml(ByteArrayInputStream(bytes)))
+        val table = model.slides[0].items.filterIsInstance<PptxItem.Table>().single()
+
+        assertEquals(listOf(36f, 36f), table.rowHeightsPt)
+        val head = table.rows[0][0]
+        assertEquals("FF0000", head.borders?.top?.hex)
+        assertEquals(1.5f, head.borders?.top?.widthPt ?: -1f, 0.01f)
+        assertTrue("explicit noFill bottom border", head.borders?.bottom?.none == true)
+        assertEquals(14.4f, head.marginLeftPt, 0.01f)
+        assertEquals(7.2f, head.marginRightPt, 0.01f)
+        assertEquals(3.6f, head.marginTopPt, 0.01f)
+        assertEquals(1, head.vAnchor)
+        assertEquals("centred paragraph kept", 1, head.paragraphs.single().align)
+        assertEquals(2, table.rows[0][1].rowSpan)
+        assertTrue("vMerge cell is covered", table.rows[1][1].covered)
+    }
+
+    @Test
     fun pptxParsesNotesCommentsAndLinks() {
         val slide = parseDeck().slides[0]
 

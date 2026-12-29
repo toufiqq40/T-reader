@@ -499,6 +499,23 @@ object OfficeParsers {
         return Triple(color, width, dash)
     }
 
+    /**
+     * One table-cell edge from tcPr (lnL/lnR/lnT/lnB). Null when the edge element is
+     * absent (the table-style default applies); an explicit noFill yields `none`.
+     */
+    private fun parseCellBorder(tcPr: Element?, kidName: String, theme: OfficeTheme?): TableCellBorder? {
+        val ln = tcPr?.kid(kidName) ?: return null
+        if (ln.kid("noFill") != null) return TableCellBorder(none = true)
+        val hex = solidFillColor(ln.kid("solidFill"), theme)
+        val width = ln.attr("w")?.toFloatOrNull()?.div(12700f) ?: 0.5f
+        val dash = dashPatternFor(ln.kid("prstDash")?.attr("val"), width)
+        return TableCellBorder(
+            hex = hex,
+            widthPt = width.coerceIn(0.25f, 12f),
+            dash = dash
+        )
+    }
+
     /** True when the element's effect list carries an outer/inner shadow (a:effectLst). */
     private fun hasShadowEffect(parent: Element?): Boolean {
         if (parent == null) return false
@@ -524,6 +541,18 @@ object OfficeParsers {
         }
         val prst = parent.kid("prstGeom")?.attr("prst") ?: "rect"
         return prst to emptyList()
+    }
+
+    /**
+     * Preset-geometry adjustment adj1 (prstGeom/avLst gd name="adj1", fmla "val N" in
+     * 1/100000 units of the smaller side) as a fraction; -1 when the shape carries none.
+     */
+    private fun presetAdj1(parent: Element?): Float {
+        val gd = parent?.kid("prstGeom")?.kid("avLst")?.kids("gd")
+            ?.firstOrNull { it.attr("name") == "adj1" } ?: return -1f
+        val raw = gd.attr("fmla") ?: return -1f
+        val v = raw.trim().split(Regex("\\s+")).lastOrNull()?.toFloatOrNull() ?: return -1f
+        return (v / 100000f).coerceIn(0f, 0.5f)
     }
 
     private fun parseCustPath(path: Element?): List<PathSeg> {
@@ -2256,6 +2285,7 @@ object OfficeParsers {
                             lineWidthPt = lineW,
                             geometry = geometry,
                             pathSegs = pathSegs,
+                            adj1 = presetAdj1(spPr),
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
                             flipV = rect.flipV,
@@ -2342,7 +2372,7 @@ object OfficeParsers {
                     val rows = ArrayList<List<PptxTableCell>>()
                     val rowHeights = ArrayList<Float>()
                     for ((rowIndex, tr) in tbl.kids("tr").withIndex()) {
-                        tr.attr("h")?.toDoubleOrNull()?.let(::emuToPt)?.let(rowHeights::add)
+                        val rowH = tr.attr("h")?.toDoubleOrNull()?.let(::emuToPt) ?: 0f
                         val cells = ArrayList<PptxTableCell>()
                         for (tc in tr.kids("tc")) {
                             val tcPr = tc.kid("tcPr")
@@ -2368,6 +2398,15 @@ object OfficeParsers {
                                     })
                                 }
                             }
+                            val borders = TableBorders(
+                                top = parseCellBorder(tcPr, "lnT", ctx.theme),
+                                bottom = parseCellBorder(tcPr, "lnB", ctx.theme),
+                                left = parseCellBorder(tcPr, "lnL", ctx.theme),
+                                right = parseCellBorder(tcPr, "lnR", ctx.theme)
+                            ).takeIf {
+                                it.top != null || it.bottom != null ||
+                                    it.left != null || it.right != null
+                            }
                             cells.add(
                                 PptxTableCell(
                                     paragraphs = paragraphs,
@@ -2379,11 +2418,19 @@ object OfficeParsers {
                                         "ctr" -> 1
                                         "b" -> 2
                                         else -> 0
-                                    }
+                                    },
+                                    borders = borders,
+                                    marginTopPt = tcPr?.attr("marT")?.toDoubleOrNull()?.let(::emuToPt) ?: 3.6f,
+                                    marginBottomPt = tcPr?.attr("marB")?.toDoubleOrNull()?.let(::emuToPt) ?: 3.6f,
+                                    marginLeftPt = tcPr?.attr("marL")?.toDoubleOrNull()?.let(::emuToPt) ?: 7.2f,
+                                    marginRightPt = tcPr?.attr("marR")?.toDoubleOrNull()?.let(::emuToPt) ?: 7.2f
                                 )
                             )
                         }
-                        if (cells.isNotEmpty()) rows.add(cells)
+                        if (cells.isNotEmpty()) {
+                            rows.add(cells)
+                            rowHeights.add(rowH)
+                        }
                     }
                     if (rows.isNotEmpty()) {
                         out.add(PptxItem.Table(rect.x, rect.y, rect.w, rows, colWidths, rowHeights))

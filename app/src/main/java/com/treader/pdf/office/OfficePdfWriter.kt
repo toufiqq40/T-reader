@@ -157,7 +157,7 @@ object OfficePdfWriter {
                         item.cropL, item.cropT, item.cropR, item.cropB
                     )
                 }
-                is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor)
+                is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor, runLinks)
                 is PptxItem.Chart -> drawChart(
                     cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
                     model.pageHeightPt, defaultColor
@@ -676,12 +676,14 @@ object OfficePdfWriter {
         color: FloatArray
     ) {
         val font = fontFor(false, false)
-        val w = measureText(label, font, size)
+        val clean = sanitizeForStandardFont(label)
+            .replace("\n", " ").replace("\r", "").replace("\t", " ")
+        val w = measureText(clean, font, size)
         cs.beginText()
         cs.setFont(font, size)
         cs.setNonStrokingColor(color[0], color[1], color[2])
         cs.newLineAtOffset(rightEdgeX - w, baselineFromBottom)
-        cs.showText(label)
+        cs.showText(clean)
         cs.endText()
     }
 
@@ -837,6 +839,7 @@ object OfficePdfWriter {
         width: Float = 0f
     ) {
         val clean = sanitizeForStandardFont(text)
+            .replace("\n", " ").replace("\r", "").replace("\t", " ")
         if (clean.isBlank()) return
         val font = fontFor(bold, false, family)
         val w = measureText(clean, font, size)
@@ -997,7 +1000,7 @@ object OfficePdfWriter {
         }
     }
 
-    private fun presetSegs(geometry: String): List<PathSeg> {
+    private fun presetSegs(geometry: String, adj1: Float = -1f, w: Float = 0f, h: Float = 0f): List<PathSeg> {
         fun poly(points: List<Pair<Float, Float>>): List<PathSeg> {
             if (points.isEmpty()) return emptyList()
             val segs = ArrayList<PathSeg>()
@@ -1024,18 +1027,24 @@ object OfficePdfWriter {
                 )
             }
             "roundRect", "round2SameRect", "roundSameRect" -> {
-                val r = 0.14f
-                val kr = r * 0.5523f
+                // adj1 is the corner radius as a fraction of the smaller side; the
+                // unit-space radii differ per axis unless the box is square.
+                val adj = if (adj1 >= 0f) adj1 else 0.16667f
+                val minDim = minOf(w, h)
+                val rx = if (w > 0f) (adj * minDim / w).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
+                val ry = if (h > 0f) (adj * minDim / h).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
+                val krx = rx * 0.5523f
+                val kry = ry * 0.5523f
                 listOf(
-                    PathSeg.MoveTo(r, 0f),
-                    PathSeg.LineTo(1f - r, 0f),
-                    PathSeg.CurveTo(1f - r + kr, 0f, 1f, kr, 1f, r),
-                    PathSeg.LineTo(1f, 1f - r),
-                    PathSeg.CurveTo(1f, 1f - r + kr, 1f - r + kr, 1f, 1f - r, 1f),
-                    PathSeg.LineTo(r, 1f),
-                    PathSeg.CurveTo(r - kr, 1f, 0f, 1f - kr, 0f, 1f - r),
-                    PathSeg.LineTo(0f, r),
-                    PathSeg.CurveTo(0f, r - kr, r - kr, 0f, r, 0f),
+                    PathSeg.MoveTo(rx, 0f),
+                    PathSeg.LineTo(1f - rx, 0f),
+                    PathSeg.CurveTo(1f - rx + krx, 0f, 1f, kry, 1f, ry),
+                    PathSeg.LineTo(1f, 1f - ry),
+                    PathSeg.CurveTo(1f, 1f - ry + kry, 1f - rx + krx, 1f, 1f - rx, 1f),
+                    PathSeg.LineTo(rx, 1f),
+                    PathSeg.CurveTo(rx - krx, 1f, 0f, 1f - kry, 0f, 1f - ry),
+                    PathSeg.LineTo(0f, ry),
+                    PathSeg.CurveTo(0f, ry - kry, rx - krx, 0f, rx, 0f),
                     PathSeg.Close
                 )
             }
@@ -1164,10 +1173,11 @@ object OfficePdfWriter {
         flipH: Boolean = false,
         flipV: Boolean = false,
         lineDash: List<Float> = emptyList(),
-        hasShadow: Boolean = false
+        hasShadow: Boolean = false,
+        adj1: Float = -1f
     ) {
         if (w <= 0f && h <= 0f) return
-        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry)
+        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry, adj1, w, h)
         val isLine = geometry == "line"
         fun traceShadow() {
             if (!hasShadow || isLine) return
@@ -1179,10 +1189,16 @@ object OfficePdfWriter {
             traceShadow()
             val bytes = media[fill.mediaPath]
             if (bytes != null && w > 0f && h > 0f) {
+                // Clip the picture to the shape outline (ellipses, stars, …) instead
+                // of spilling a rectangle over the slide.
+                cs.saveGraphicsState()
+                traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+                cs.clip()
                 drawImagePlaced(
                     cs, document, bytes, fill.mediaPath, imageCache, x, yTop, w, h, pageHeight,
                     rotationDeg, flipH, flipV
                 )
+                cs.restoreGraphicsState()
             }
         } else if (!isLine) {
             when (fill) {
@@ -2467,7 +2483,7 @@ object OfficePdfWriter {
                     item.geometry, item.pathSegs,
                     bx, by, bw, bh, model.pageHeightPt,
                     0f, item.flipH, item.flipV, lineDash = item.lineDash,
-                    hasShadow = item.hasShadow
+                    hasShadow = item.hasShadow, adj1 = item.adj1
                 )
             }
 
@@ -2582,7 +2598,8 @@ object OfficePdfWriter {
         cs: PDPageContentStream,
         model: PptxModel,
         item: PptxItem.Table,
-        defaultColor: FloatArray
+        defaultColor: FloatArray,
+        linkSink: MutableList<PptxLink>? = null
     ) {
         val cols = item.rows.maxOfOrNull { row -> row.sumOf { it.gridSpan.coerceAtLeast(1) } } ?: 0
         if (cols == 0) return
@@ -2593,77 +2610,170 @@ object OfficePdfWriter {
         }
         val totalWeight = weights.sum().coerceAtLeast(0.001f)
         val colWidths = weights.map { item.wPt * it / totalWeight }
+        val colX = FloatArray(cols + 1)
+        for (i in 0 until cols) {
+            colX[i + 1] = colX[i] + colWidths.getOrElse(i) { item.wPt / cols }
+        }
 
-        class CellRender(
+        class CellLayout(
             val cell: PptxTableCell,
-            val x: Float,
+            val xOff: Float,
             val w: Float,
-            val lines: List<Line>
-        )
+            /** Wrapped lines per paragraph, kept with their paragraph for alignment/spacing. */
+            val blocks: List<Pair<DocParagraph, List<Line>>>
+        ) {
+            fun textHeight(): Float {
+                var h = 0f
+                for ((para, lines) in blocks) {
+                    h += para.spaceBeforePt.coerceAtLeast(0f)
+                    for (line in lines) h += line.height
+                    h += para.spaceAfterPt.coerceAtLeast(0f)
+                }
+                return h
+            }
 
-        var cy = item.yPt
-        for ((rowIndex, row) in item.rows.withIndex()) {
-            val renders = ArrayList<CellRender>()
+            fun neededHeight(): Float =
+                textHeight() + cell.marginTopPt + cell.marginBottomPt
+        }
+
+        val rowLayouts = ArrayList<List<CellLayout>>()
+        for (row in item.rows) {
+            val layouts = ArrayList<CellLayout>()
             var col = 0
             for (cell in row) {
                 val span = cell.gridSpan.coerceAtLeast(1)
-                var cw = 0f
-                for (k in 0 until span) {
-                    cw += colWidths.getOrElse(col + k) { item.wPt / cols }
-                }
-                var cellX = item.xPt
-                for (k in 0 until col) {
-                    cellX += colWidths.getOrElse(k) { item.wPt / cols }
-                }
-                val lines = if (cell.covered) {
+                val fromCol = minOf(col, cols)
+                val toCol = minOf(col + span, cols)
+                val cw = (colX[toCol] - colX[fromCol]).coerceAtLeast(0f)
+                val textWidth = (cw - cell.marginLeftPt - cell.marginRightPt).coerceAtLeast(1f)
+                val blocks = if (cell.covered) {
                     emptyList()
                 } else {
-                    cell.paragraphs.flatMap { para ->
-                        buildLines(para, cw - 8f, 12f, false)
-                    }
+                    cell.paragraphs.map { para -> para to buildLines(para, textWidth, 12f, false) }
                 }
-                renders.add(CellRender(cell, cellX, cw, lines))
+                layouts.add(CellLayout(cell, colX[fromCol], cw, blocks))
                 col += span
             }
-            val measured = (renders.maxOfOrNull {
-                it.lines.sumOf { line -> line.height.toDouble() }.toFloat()
-            } ?: 0f) + 8f
-            val spec = item.rowHeightsPt.getOrElse(rowIndex) { 0f }
-            val rowHeight = maxOf(measured, spec).coerceAtLeast(14f)
-            for (render in renders) {
-                if (render.cell.covered) continue
-                render.cell.fillHex?.let(::hexRgb)?.let { rgb ->
+            rowLayouts.add(layouts)
+        }
+
+        // Row heights: declared heights are minima. Ordinary cells grow their own
+        // row; a vertically spanning cell grows the last row of its span when its
+        // content needs more room than the spanned declared heights provide.
+        val rowCount = item.rows.size
+        val heights = FloatArray(rowCount) { item.rowHeightsPt.getOrElse(it) { 0f } }
+        for ((r, layouts) in rowLayouts.withIndex()) {
+            for (layout in layouts) {
+                if (layout.cell.covered || layout.cell.rowSpan > 1) continue
+                heights[r] = maxOf(heights[r], layout.neededHeight())
+            }
+        }
+        for ((r, layouts) in rowLayouts.withIndex()) {
+            for (layout in layouts) {
+                if (layout.cell.covered || layout.cell.rowSpan <= 1) continue
+                val last = minOf(r + layout.cell.rowSpan - 1, rowCount - 1)
+                var spanH = 0f
+                for (k in r..last) spanH += heights[k]
+                val deficit = layout.neededHeight() - spanH
+                if (deficit > 0f) heights[last] += deficit
+            }
+        }
+        val rowY = FloatArray(rowCount + 1)
+        for (r in 0 until rowCount) {
+            heights[r] = heights[r].coerceAtLeast(14f)
+            rowY[r + 1] = rowY[r] + heights[r]
+        }
+
+        for ((r, layouts) in rowLayouts.withIndex()) {
+            for (layout in layouts) {
+                val cell = layout.cell
+                if (cell.covered) continue
+                val lastRow = minOf(r + cell.rowSpan.coerceAtLeast(1) - 1, rowCount - 1)
+                val x = item.xPt + layout.xOff
+                val yTop = item.yPt + rowY[r]
+                val w = layout.w
+                val h = rowY[lastRow + 1] - rowY[r]
+                cell.fillHex?.let(::hexRgb)?.let { rgb ->
                     cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
-                    cs.addRect(render.x, model.pageHeightPt - (cy + rowHeight), render.w, rowHeight)
+                    cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
                     cs.fill()
                 }
-                cs.setStrokingColor(0.55f, 0.55f, 0.55f)
-                cs.setLineWidth(0.5f)
-                cs.addRect(render.x, model.pageHeightPt - (cy + rowHeight), render.w, rowHeight)
-                cs.closePath()
-                cs.stroke()
-                var ty = cy + 4f
-                val textHeight = render.lines.sumOf { it.height.toDouble() }.toFloat()
-                ty += when (render.cell.vAnchor) {
-                    1 -> ((rowHeight - textHeight - 8f) / 2f).coerceAtLeast(0f)
-                    2 -> (rowHeight - textHeight - 8f).coerceAtLeast(0f)
+                drawCellBorders(cs, cell.borders, x, yTop, w, h, model.pageHeightPt)
+                val textH = layout.textHeight()
+                var ty = yTop + cell.marginTopPt + when (cell.vAnchor) {
+                    1 -> ((h - textH - cell.marginTopPt - cell.marginBottomPt) / 2f).coerceAtLeast(0f)
+                    2 -> (h - textH - cell.marginTopPt - cell.marginBottomPt).coerceAtLeast(0f)
                     else -> 0f
                 }
-                for (line in render.lines) {
-                    val baselineTop = ty + line.maxSize * 0.8f
-                    renderLine(
-                        cs, line,
-                        leftX = render.x + 4f,
-                        availWidth = render.w - 8f,
-                        baselineFromBottom = model.pageHeightPt - baselineTop,
-                        align = 0,
-                        defaultColor = defaultColor
-                    )
-                    ty += line.height
+                val textLeft = x + cell.marginLeftPt
+                val textWidth = (w - cell.marginLeftPt - cell.marginRightPt).coerceAtLeast(1f)
+                for ((para, lines) in layout.blocks) {
+                    ty += para.spaceBeforePt.coerceAtLeast(0f)
+                    for (line in lines) {
+                        val baselineTop = ty + line.maxSize * 0.8f
+                        renderLine(
+                            cs, line,
+                            leftX = textLeft,
+                            availWidth = textWidth,
+                            baselineFromBottom = model.pageHeightPt - baselineTop,
+                            align = para.align,
+                            defaultColor = defaultColor,
+                            pageHeightPt = model.pageHeightPt,
+                            linkSink = linkSink
+                        )
+                        ty += line.height
+                    }
+                    ty += para.spaceAfterPt.coerceAtLeast(0f)
                 }
             }
-            cy += rowHeight
         }
+    }
+
+    /** Cell borders: the uniform hairline default, or the parsed per-edge styles when present. */
+    private fun drawCellBorders(
+        cs: PDPageContentStream,
+        borders: TableBorders?,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float
+    ) {
+        if (borders == null) {
+            cs.setStrokingColor(0.55f, 0.55f, 0.55f)
+            cs.setLineWidth(0.5f)
+            cs.addRect(x, pageHeight - (yTop + h), w, h)
+            cs.closePath()
+            cs.stroke()
+            return
+        }
+        fun edge(border: TableCellBorder?, horizontal: Boolean, fixed: Float, from: Float, to: Float) {
+            if (border?.none == true) return
+            val rgb = border?.hex?.let(::hexRgb)
+            when {
+                rgb != null -> cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
+                border != null -> cs.setStrokingColor(0.3f, 0.3f, 0.3f)
+                else -> cs.setStrokingColor(0.55f, 0.55f, 0.55f)
+            }
+            cs.setLineWidth(border?.widthPt?.coerceIn(0.25f, 12f) ?: 0.5f)
+            val dash = border?.dash.orEmpty()
+            if (dash.isNotEmpty()) cs.setLineDashPattern(dash.toFloatArray(), 0f)
+            if (horizontal) {
+                cs.moveTo(from, fixed)
+                cs.lineTo(to, fixed)
+            } else {
+                cs.moveTo(fixed, pageHeight - from)
+                cs.lineTo(fixed, pageHeight - to)
+            }
+            cs.stroke()
+            if (dash.isNotEmpty()) cs.setLineDashPattern(floatArrayOf(), 0f)
+        }
+        val topPdfY = pageHeight - yTop
+        val bottomPdfY = topPdfY - h
+        edge(borders.top, horizontal = true, fixed = topPdfY, from = x, to = x + w)
+        edge(borders.bottom, horizontal = true, fixed = bottomPdfY, from = x, to = x + w)
+        edge(borders.left, horizontal = false, fixed = x, from = yTop, to = yTop + h)
+        edge(borders.right, horizontal = false, fixed = x + w, from = yTop, to = yTop + h)
     }
 
 }
