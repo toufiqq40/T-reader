@@ -1,4 +1,4 @@
-# T-reader (v1.7)
+# T-reader (v1.8)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -14,6 +14,11 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 - **Magnifier loupe while dragging a marker:** a zoomed bubble (2.3x) follows your finger above/below the caret showing exactly which word you're on, instead of zooming the whole page. The selected page renders at loupe resolution while a selection is active so the loupe stays sharp.
 - **Floating selection menu:** Copy / Highlight / Note now appears as a dark Acrobat-style popup anchored just above the selected text (below it when there's no room above), following the selection during scroll/zoom, and hiding while you drag a handle.
 - **Tighter selection & highlight bands:** bands hug each line's glyphs with the normal inter-line gap showing, like Acrobat screenshots.
+
+## What's New in v1.8
+- **Fixed: selection marker vanished on tap-and-hold.** Releasing the finger after a long press no longer clears the selection (it was mistaken for a tap-away), and — like Acrobat — you can now keep sliding straight from the press to extend the selection, with the loupe following; lifting your finger leaves the selection and handles in place.
+- **Adobe Acrobat-style chrome:** thin outline toolbar icons (marker-pen highlight icon instead of the old lightbulb), a clean top bar (back · reading mode · search · share · menu — the zoom % pill moved into the menu sheet as "Reset zoom"), and an Acrobat-proportioned bottom tool bar.
+- **Selection popup restyled like Acrobat's:** quick-action icon row (Note / Highlight / Copy / Close) on top, labelled actions below, in a wider floating card anchored above the selection.
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.

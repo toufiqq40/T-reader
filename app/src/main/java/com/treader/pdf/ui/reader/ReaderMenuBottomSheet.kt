@@ -46,6 +46,8 @@ class ReaderMenuBottomSheet : BottomSheetDialogFragment() {
         binding.rowBookmarksToc.setOnClickListener { val h = host; dismiss(); h.showIndex(0) }
         binding.rowCommentList.setOnClickListener { val h = host; dismiss(); h.showIndex(2) }
         binding.rowAddBookmark.setOnClickListener { val h = host; dismiss(); h.toggleBookmark() }
+        binding.tvResetZoomValue.text = "${host.sheetZoomPercent}%"
+        binding.rowResetZoom.setOnClickListener { val h = host; dismiss(); h.resetZoom() }
     }
 
     private fun updateStarIcon() {

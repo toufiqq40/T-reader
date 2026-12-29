@@ -81,6 +81,14 @@ class ReaderLogicTest {
         assertEquals(120f, TextSelection.loupeTop(120f, 260f, 100f, 20f, 400f), 0.001f)
     }
 
+    @Test
+    fun longPressSlidePicksNearerHandle() {
+        // Finger on the left half of the pressed word -> start caret; right half -> end caret
+        assertTrue(TextSelection.isStartHandleNear(105f, 100f, 160f))
+        assertTrue(!TextSelection.isStartHandleNear(150f, 100f, 160f))
+        assertTrue(TextSelection.isStartHandleNear(130f, 100f, 160f)) // tie -> start
+    }
+
     // ---------- Reading mode cycling ----------
 
     @Test
