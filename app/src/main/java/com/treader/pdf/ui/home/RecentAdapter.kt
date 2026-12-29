@@ -55,10 +55,17 @@ class RecentAdapter(
 
         fun bind(item: PdfDocumentEntity) {
             binding.tvTitle.text = item.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
+                .removeSuffix(".docx").removeSuffix(".DOCX")
+                .removeSuffix(".pptx").removeSuffix(".PPTX")
 
             val dateStr = dateFmt.format(Date(item.lastOpenedAt))
             val sizeStr = formatBytes(item.fileSize)
-            binding.tvMeta.text = if (sizeStr.isNotEmpty()) "PDF • $dateStr • $sizeStr" else "PDF • $dateStr"
+            val kindLabel = when (item.displayName.substringAfterLast('.', "").lowercase()) {
+                "docx" -> "Word"
+                "pptx" -> "PowerPoint"
+                else -> "PDF"
+            }
+            binding.tvMeta.text = if (sizeStr.isNotEmpty()) "$kindLabel • $dateStr • $sizeStr" else "$kindLabel • $dateStr"
             binding.ivStarIndicator.visibility = if (item.isStarred) View.VISIBLE else View.GONE
 
             cancelThumb()
@@ -66,6 +73,11 @@ class RecentAdapter(
             // previous document's cover.
             binding.ivThumb.setImageDrawable(null)
             binding.ivThumb.visibility = View.GONE
+            binding.tvPdfBadge.text = when (item.displayName.substringAfterLast('.', "").lowercase()) {
+                "docx" -> "DOCX"
+                "pptx" -> "PPTX"
+                else -> "PDF"
+            }
             binding.tvPdfBadge.visibility = View.VISIBLE
 
             val thumbFile = PdfRenderEngine.getThumbnailFile(binding.root.context, item.fileHash)

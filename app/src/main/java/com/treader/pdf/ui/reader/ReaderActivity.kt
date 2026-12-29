@@ -32,6 +32,7 @@ import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
+import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.pdf.FileHasher
 import com.treader.pdf.pdf.PdfIndexCache
 import com.treader.pdf.pdf.PdfRenderEngine
@@ -43,8 +44,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -168,7 +167,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun handleIntent(incoming: Intent?) {
         val uri = incoming?.data ?: run {
-            Toast.makeText(this, "No PDF file provided", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No document file provided", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -213,21 +212,27 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         loadJob = lifecycleScope.launch {
             var opened: PdfRenderEngine? = null
             try {
-                // coroutineScope lets the catch below handle a failure in either task
-                val (hash, size) = coroutineScope {
-                    val hashTask = async { FileHasher.computeFingerprint(this@ReaderActivity, uri) }
-                    val engineTask = async {
-                        PdfRenderEngine.open(this@ReaderActivity, uri).also { opened = it }
-                    }
-                    engineTask.await()
-                    hashTask.await()
+                val (hash, size) = FileHasher.computeFingerprint(this@ReaderActivity, uri)
+                val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
+                val effectiveUri = if (officeKind == null) {
+                    uri
+                } else {
+                    binding.tvLoadingText.text = "Converting document…"
+                    val converted = OfficeConverter.ensureConvertedPdf(
+                        this@ReaderActivity, uri, hash, officeKind
+                    ) ?: error("Could not convert this document")
+                    binding.tvLoadingText.text = "Opening…"
+                    Uri.fromFile(converted)
                 }
-                val engine = opened ?: error("Cannot open PDF")
+                opened = PdfRenderEngine.open(this@ReaderActivity, effectiveUri)
+                val engine = opened ?: error("Cannot open document")
                 renderEngine = engine
                 fileHash = hash
 
                 val displayName = resolveDisplayName(uri)
                 docDisplayName = displayName.removeSuffix(".pdf").removeSuffix(".PDF")
+                    .removeSuffix(".docx").removeSuffix(".DOCX")
+                    .removeSuffix(".pptx").removeSuffix(".PPTX")
 
                 val doc = repo.registerOpenedDocument(
                     hash = hash,
@@ -238,7 +243,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 )
                 isStarred = doc.isStarred
                 val dateStr = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(doc.lastOpenedAt))
-                docMeta = "PDF • $dateStr"
+                docMeta = "${OfficeConverter.labelFor(officeKind)} • $dateStr"
 
                 val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
                 // Cancelled together with loadJob, so old renders never outlive their document
@@ -310,12 +315,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         pageAdapter?.setAnnotations(list)
                     }
                 }
-                launch { PdfRenderEngine.renderThumbnailIfNeeded(this@ReaderActivity, uri, hash) }
+                launch { PdfRenderEngine.renderThumbnailIfNeeded(this@ReaderActivity, effectiveUri, hash) }
 
                 // Load persistent cached index instantly OR index once in background with circular % ring!
                 launch {
                     try {
-                        loadOrBuildIndex(uri, hash)
+                        loadOrBuildIndex(effectiveUri, hash)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -338,7 +343,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
         if (renderEngine !== opened) opened?.close()
         binding.loadingOverlay.visibility = View.GONE
-        Toast.makeText(this, "Could not open PDF: $message", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
         finish()
     }
 
