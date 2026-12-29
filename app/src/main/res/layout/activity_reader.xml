@@ -197,6 +197,18 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
+        <!-- Page thumbnail strip (Adobe fast-jump rail), shown with the Go dialog -->
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rvThumbStrip"
+            android:layout_width="match_parent"
+            android:layout_height="108dp"
+            android:layout_gravity="top|center_horizontal"
+            android:background="#E6444444"
+            android:elevation="8dp"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="10dp"
+            android:visibility="gone" />
+
         <!-- Floating selection popup (Adobe Acrobat pattern: quick-action icon row on
              top, labelled actions below; anchored above the selected text by
              ReaderActivity.layoutSelectionBar) -->

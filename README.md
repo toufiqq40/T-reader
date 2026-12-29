@@ -1,4 +1,4 @@
-# T-reader (v1.8.1)
+# T-reader (v1.9.0)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -23,6 +23,12 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 ## What's New in v1.8.1
 - **Balanced highlight height:** word boxes tightened from 1.15em to ~1.02em (0.78em above baseline, 0.24em below), matching Acrobat's bands that hug the glyphs — no more empty colour above the text. Applies to highlights, selection, search boxes and handle height (the page index rebuilds once with the new boxes; older highlights keep their original height).
 - **Clean Acrobat-style bars with only our own controls:** bars use Acrobat's sizes and thin outline icons, but contain only features T-reader actually has (reading mode, find, share, menu with Reset zoom; Comment / Highlight / Bookmark / Contents) — no fake Adobe items and no extra chrome. Selection behaviour, capsule handles, loupe and the floating popup remain Acrobat-style.
+
+## What's New in v1.9
+- **Acrobat pin selection handles:** the markers are now squarish blue blocks with a small downward tip at the caret, like Acrobat mobile (height follows the text at fit-width, capped finger-size when zoomed in).
+- **Adobe-style page jump:** tapping the page pill opens a dark "Go to page" card (range subtitle, blue-outlined number field, Cancel/OK pills) with a thumbnail strip along the top — tap a thumbnail to jump straight there.
+- **Page pill appears instantly:** any scroll, pan, pinch or fling shows the pill immediately (it still peeks away after 2s idle).
+- **Tapped highlights:** no more blue box around every line, and the panel no longer shows the highlighted text itself. It shows the note (if any) with a note editor, plus **colour swatches to recolour the whole highlight** from the panel.
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.

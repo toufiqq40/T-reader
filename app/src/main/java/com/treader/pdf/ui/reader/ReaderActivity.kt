@@ -3,6 +3,7 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
@@ -15,7 +16,9 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -82,6 +85,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     // off-screen leaving a faint peek tab. The peek is still tappable: a tap opens the
     // Go-to-page box instead of scrubbing (a drag beyond touch slop still scrubs).
     private var pillPeeking = false
+    private var goDialog: AlertDialog? = null
+    private var thumbStripAdapter: ThumbStripAdapter? = null
+    private val thumbWidthPx = 220
     private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
@@ -383,8 +389,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         binding.zoomLayout.onZoomChanged = { scale ->
             currentZoomPct = (scale * 100).toInt()
+            pokePagePill()
             if (selPageIdx >= 0) positionSelectionBar()
         }
+        // Any pan/pinch/fling movement shows the page pill immediately
+        binding.zoomLayout.onUserInteracted = { pokePagePill() }
         binding.zoomLayout.onZoomSettled = { scale ->
             pageAdapter?.updateZoomResolution(scale)
         }
@@ -397,10 +406,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState != RecyclerView.SCROLL_STATE_IDLE) pokePagePill()
                 if (newState == RecyclerView.SCROLL_STATE_IDLE && !isDraggingPagePill) schedulePagePillHide()
             }
 
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (!isDraggingPagePill) pokePagePill()
                 if (isDraggingPagePill) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
                 val pos = currentVisiblePage(rv, lm, dy)
@@ -669,6 +680,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             }
         }
         return best
+    }
+
+    /** Any scroll/pan/zoom movement: show the pill right away, push its hide timer out. */
+    private fun pokePagePill() {
+        if (pillPeeking) showPagePill() else schedulePagePillHide()
     }
 
     /** Shows the page pill fully and (re)starts its 2-second auto-hide timer. */
@@ -966,53 +982,130 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             .show()
     }
 
+    // ---- Go-to-page (Adobe-style dialog + thumbnail strip) ----
+
     private fun showJumpToPageDialog() {
         val total = renderEngine?.pageCount ?: return
         if (total <= 0) return
-        val dp = resources.displayMetrics.density
-        val input = EditText(this).apply {
-            hint = "Page (1 \u2013 $total)"
-            inputType = InputType.TYPE_CLASS_NUMBER
-            imeOptions = EditorInfo.IME_ACTION_GO
-            isSingleLine = true
-            setText((currentPage + 1).toString())
-            setSelection(text.length)
-            setPadding((20 * dp).toInt(), (14 * dp).toInt(), (20 * dp).toInt(), (14 * dp).toInt())
-            setTextSize(17f)
+        val view = layoutInflater.inflate(R.layout.dialog_go_to_page, null)
+        val input = view.findViewById<EditText>(R.id.etGoPage)
+        view.findViewById<TextView>(R.id.tvGoRange).text = "1 - $total"
+        input.setText((currentPage + 1).toString())
+        input.setSelection(input.text.length)
+        val dialog = AlertDialog.Builder(this).setView(view).create()
+        goDialog = dialog
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        fun go() {
+            val page = input.text.toString().trim().toIntOrNull()
+            if (page == null || page !in 1..total) {
+                input.error = "Enter a page between 1 and $total"
+                return
+            }
+            dialog.dismiss()
+            jumpToPage(page - 1)
+            showPagePill()
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Go to page (1 \u2013 $total)")
-            .setView(input)
-            .setPositiveButton("Go", null)
-            .setNegativeButton("Cancel", null)
-            .create()
-        dialog.setOnShowListener {
-            val goButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            fun go() {
-                val page = input.text.toString().trim().toIntOrNull()
-                if (page == null || page !in 1..total) {
-                    input.error = "Enter a page between 1 and $total"
-                    return
-                }
-                dialog.dismiss()
-                jumpToPage(page - 1)
-                showPagePill()
-            }
-            goButton.setOnClickListener { go() }
-            input.setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == EditorInfo.IME_ACTION_GO) {
-                    go()
-                    true
-                } else false
-            }
-            input.post {
-                input.requestFocus()
-                input.selectAll()
-                showKeyboard(input)
-            }
+        view.findViewById<View>(R.id.btnGoOk).setOnClickListener { go() }
+        view.findViewById<View>(R.id.btnGoCancel).setOnClickListener { dialog.dismiss() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_GO) {
+                go()
+                true
+            } else false
         }
-        dialog.setOnDismissListener { schedulePagePillHide() }
+        dialog.setOnDismissListener {
+            goDialog = null
+            hideThumbStrip()
+            schedulePagePillHide()
+        }
+        showThumbStrip(total)
         dialog.show()
+        input.post {
+            input.requestFocus()
+            input.selectAll()
+            showKeyboard(input)
+        }
+    }
+
+    /** Slides in the Adobe-style thumbnail rail under the top bar, centred on the page. */
+    private fun showThumbStrip(total: Int) {
+        val rv = binding.rvThumbStrip
+        if (thumbStripAdapter == null || thumbStripAdapter?.pageCount != total) {
+            rv.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+            thumbStripAdapter = ThumbStripAdapter(total)
+            rv.adapter = thumbStripAdapter
+        }
+        rv.visibility = View.VISIBLE
+        rv.post {
+            val lm = rv.layoutManager as? LinearLayoutManager ?: return@post
+            val itemW = (78 * resources.displayMetrics.density).toInt()
+            lm.scrollToPositionWithOffset(currentPage, (rv.width - itemW) / 2)
+        }
+    }
+
+    private fun hideThumbStrip() {
+        binding.rvThumbStrip.visibility = View.GONE
+    }
+
+    /** Lazily rendered page thumbnails for the jump strip; tap a page to jump to it. */
+    private inner class ThumbStripAdapter(val pageCount: Int) :
+        RecyclerView.Adapter<ThumbStripAdapter.Holder>() {
+
+        inner class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
+            var job: Job? = null
+            var page: Int = -1
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val density = parent.resources.displayMetrics.density
+            val iv = ImageView(parent.context).apply {
+                layoutParams = RecyclerView.LayoutParams(
+                    (68 * density).toInt(), (88 * density).toInt()
+                ).apply { marginEnd = (10 * density).toInt() }
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(Color.WHITE)
+                contentDescription = "Page thumbnail"
+            }
+            val holder = Holder(iv)
+            iv.setOnClickListener {
+                val page = holder.page
+                if (page >= 0) {
+                    goDialog?.dismiss() // dismiss listener also hides the strip
+                    jumpToPage(page)
+                    showPagePill()
+                }
+            }
+            return holder
+        }
+
+        override fun getItemCount(): Int = pageCount
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            holder.page = position
+            holder.job?.cancel()
+            holder.iv.setImageBitmap(null)
+            val engine = renderEngine ?: return
+            val cached = engine.getCachedBitmap(position, thumbWidthPx)
+            if (cached != null) {
+                holder.iv.setImageBitmap(cached)
+                return
+            }
+            holder.job = lifecycleScope.launch {
+                try {
+                    val bmp = engine.renderPage(position, thumbWidthPx)
+                    if (holder.page == position) holder.iv.setImageBitmap(bmp)
+                } catch (_: Exception) {
+                    // Leave the blank placeholder; the page still jumps on tap
+                }
+            }
+        }
+
+        override fun onViewRecycled(holder: Holder) {
+            holder.job?.cancel()
+            holder.job = null
+        }
+
     }
 
     private fun toggleCurrentBookmark() {

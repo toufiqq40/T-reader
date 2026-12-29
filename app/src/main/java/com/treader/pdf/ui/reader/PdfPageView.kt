@@ -71,7 +71,6 @@ class PdfPageView @JvmOverloads constructor(
     private var pathsDirty = true
     private var cachedHighlightPaths: List<Path> = emptyList()
     private var cachedHighlightPaintColors: List<Int> = emptyList()
-    private var cachedActivePaths: List<Path> = emptyList()
     // (x, y, selected) view-space anchors for the small note bubbles on commented highlights
     private var cachedCommentAnchors: List<Triple<Float, Float, Boolean>> = emptyList()
     private var cachedSearchViewRects: List<Pair<RectF, Boolean>> = emptyList()
@@ -97,21 +96,12 @@ class PdfPageView @JvmOverloads constructor(
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val multiplyXfer = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val activeHighlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2D8CFF")
-        style = Paint.Style.STROKE
-        strokeWidth = dp(2.2f)
-    }
     private val searchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val selectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(85, 45, 140, 255)
         style = Paint.Style.FILL
     }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
-    private val handleOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-    }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2D7FF9") }
     private val loupeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.parseColor("#F7F8FA")
@@ -390,16 +380,12 @@ class PdfPageView @JvmOverloads constructor(
 
         val paths = ArrayList<Path>(highlightGroups.size)
         val colors = ArrayList<Int>(highlightGroups.size)
-        val active = mutableListOf<Path>()
         for (group in highlightGroups) {
-            val path = unionPath(linesOf(group))
-            paths.add(path)
+            paths.add(unionPath(linesOf(group)))
             colors.add(highlightPaintColor(parseColorCached(group.first().colorHex), useMultiply))
-            if (group.any { it.id == activeAnnotationId }) active.add(path)
         }
         cachedHighlightPaths = paths
         cachedHighlightPaintColors = colors
-        cachedActivePaths = active
         cachedCommentAnchors = highlightGroups.mapNotNull { group ->
             if (group.none { it.note.isNotBlank() }) null
             else {
@@ -472,11 +458,6 @@ class PdfPageView @JvmOverloads constructor(
             previewPaint.xfermode = null
         }
 
-        // Blue outline around the whole active highlight
-        for (path in cachedActivePaths) {
-            canvas.drawPath(path, activeHighlightStrokePaint)
-        }
-
         // Search match boxes
         for ((r, isCurrent) in cachedSearchViewRects) {
             searchPaint.color = if (isCurrent) searchCurrentColor else searchOtherColor
@@ -519,44 +500,47 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     /**
-     * Capsule grip for a selection end (Acrobat-style): a vertical pill centred on the caret
-     * whose height follows the edge word's own height (minimum grab size for tiny symbols),
-     * plus a small nub pointing into the selection. Width is screen-constant at any zoom.
+     * Acrobat selection grip: a squarish blue block centred on the caret with a small
+     * downward tip pointing at it (like the pin handles in Acrobat mobile). The block
+     * height follows the edge word at 1x but is capped screen-constant, so at high zoom
+     * it stays finger-sized instead of ballooning with the text.
      */
-    private fun capsuleRect(wordView: RectF, isStart: Boolean): RectF {
+    private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF {
         val zoom = zoomScale().coerceAtLeast(1f)
-        val edgeX = if (isStart) wordView.left else wordView.right
-        val h = TextSelection.handleCapsuleHeight(wordView.height(), dp(18f) / zoom)
-        val w = (h * 0.44f).coerceIn(dp(9f) / zoom, dp(15f) / zoom)
+        val caretX = if (isStart) wordView.left else wordView.right
+        val h = wordView.height().coerceIn(dp(22f) / zoom, dp(32f) / zoom)
+        val w = (h * 0.92f).coerceIn(dp(20f) / zoom, dp(30f) / zoom)
         val cy = wordView.centerY()
-        return RectF(edgeX - w / 2f, cy - h / 2f, edgeX + w / 2f, cy + h / 2f)
+        var left = caretX - w / 2f
+        if (width > 0) {
+            val margin = dp(2f) / zoom
+            left = left.coerceIn(margin, (width - w - margin).coerceAtLeast(margin))
+        }
+        return RectF(left, cy - h / 2f, left + w, cy + h / 2f)
     }
 
     private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
         val zoom = zoomScale().coerceAtLeast(1f)
-        val rect = capsuleRect(wordView, isStart)
-        val edgeX = if (isStart) wordView.left else wordView.right
-        val cy = rect.centerY()
-        val radius = rect.width() / 2f
+        val rect = handleBlockRect(wordView, isStart)
+        val caretX = if (isStart) wordView.left else wordView.right
+        val radius = rect.width() * 0.30f
         canvas.drawRoundRect(rect, radius, radius, handlePaint)
-        // Small nub pointing into the selection, so the grip reads as a handle, not a blob.
-        val dir = if (isStart) 1f else -1f
-        val tipX = edgeX + dir * (rect.width() / 2f + dp(3.5f) / zoom)
-        val nubHalfH = rect.height() * 0.17f
-        val nub = Path().apply {
-            moveTo(edgeX + dir * rect.width() / 2f, cy - nubHalfH)
-            lineTo(tipX, cy)
-            lineTo(edgeX + dir * rect.width() / 2f, cy + nubHalfH)
+        // Small downward tip at the caret, tucked into the block's bottom edge.
+        val tipH = dp(7f) / zoom
+        val baseHalf = rect.width() * 0.22f
+        val baseY = rect.bottom - radius * 0.4f
+        val tip = Path().apply {
+            moveTo(caretX - baseHalf, baseY)
+            lineTo(caretX + baseHalf, baseY)
+            lineTo(caretX, rect.bottom + tipH)
             close()
         }
-        canvas.drawPath(nub, handlePaint)
-        handleOutlinePaint.strokeWidth = dp(1.3f) / zoom
-        canvas.drawRoundRect(rect, radius, radius, handleOutlinePaint)
+        canvas.drawPath(tip, handlePaint)
     }
 
-    /** Distance from the finger to a handle's capsule or caret. [wordView] is in view coords. */
+    /** Distance from the finger to a handle's block or caret. [wordView] is in view coords. */
     private fun handleDistance(x: Float, y: Float, wordView: RectF, isStart: Boolean): Float {
-        val rect = capsuleRect(wordView, isStart)
+        val rect = handleBlockRect(wordView, isStart)
         val dx = maxOf(rect.left - x, x - rect.right, 0f)
         val dy = maxOf(rect.top - y, y - rect.bottom, 0f)
         val edgeX = if (isStart) wordView.left else wordView.right
