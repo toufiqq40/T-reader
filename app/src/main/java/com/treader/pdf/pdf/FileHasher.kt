@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
+import kotlin.coroutines.coroutineContext
 
 object FileHasher {
     private const val FULL_HASH_LIMIT = 10L * 1024L * 1024L

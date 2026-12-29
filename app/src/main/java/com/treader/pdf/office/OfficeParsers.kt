@@ -5,7 +5,6 @@ import org.w3c.dom.Element
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.zip.ZipInputStream
-import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToInt
 
@@ -112,21 +111,23 @@ object OfficeParsers {
 
     private const val MAX_ENTRY_BYTES = 32 * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 128 * 1024 * 1024
+    private const val SLIDE_NUMBER_TOKEN = "{SLIDE_NUMBER}"
 
     // ------------------------------------------------------------------ XML helpers
 
     private val xmlFactory: DocumentBuilderFactory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
-        isXIncludeAware = false
-        isExpandEntityReferences = false
+        runCatching { isXIncludeAware = false }
+        runCatching { isExpandEntityReferences = false }
         // OOXML files are data, not executable documents. Reject DOCTYPE declarations and
         // disable every external entity/DTD path supported by the platform parser.
         runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
-        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
+        // Android's XMLConstants does not expose these two properties on all API levels.
+        runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+        runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "") }
     }
 
     private fun parseXml(bytes: ByteArray): Document {
@@ -139,7 +140,10 @@ object OfficeParsers {
         val nodes = childNodes
         for (i in 0 until nodes.length) {
             val n = nodes.item(i)
-            if (n is Element && n.localName == local) out.add(n)
+            if (n is Element) {
+                val nodeLocal = n.localName ?: n.nodeName.substringAfter(':')
+                if (nodeLocal == local) out.add(n)
+            }
         }
         return out
     }
@@ -158,7 +162,18 @@ object OfficeParsers {
 
     private fun Element.descendants(local: String): List<Element> {
         val nl = getElementsByTagNameNS("*", local)
-        return (0 until nl.length).mapNotNull { nl.item(it) as? Element }
+        val out = (0 until nl.length).mapNotNull { nl.item(it) as? Element }.toMutableList()
+        if (out.isEmpty()) {
+            // Some Android DOM implementations do not match no-namespace elements through
+            // getElementsByTagNameNS even when the wildcard namespace is supplied.
+            val all = getElementsByTagName("*")
+            for (i in 0 until all.length) {
+                val element = all.item(i) as? Element ?: continue
+                val nodeLocal = element.localName ?: element.nodeName.substringAfter(':')
+                if (nodeLocal == local) out.add(element)
+            }
+        }
+        return out
     }
 
     private fun Element.descendant(local: String): Element? = descendants(local).firstOrNull()
@@ -174,13 +189,12 @@ object OfficeParsers {
                 getAttributeNS(namespace, local).takeIf { it.isNotEmpty() }?.let { return it }
             }
             // Some producers use a different but equivalent prefix. Match the expanded
-            // attribute name rather than assuming that r:/w: is always the literal prefix.
+            // attribute name and its namespace; never confuse an unrelated local attribute.
+            if (namespace == null) return null
             val attributes = this.attributes
             for (i in 0 until attributes.length) {
                 val attribute = attributes.item(i)
-                if (attribute.localName == local &&
-                    (attribute.namespaceURI == namespace || namespace == null)
-                ) {
+                if (attribute.localName == local && attribute.namespaceURI == namespace) {
                     return attribute.nodeValue?.takeIf { it.isNotEmpty() }
                 }
             }
@@ -1049,9 +1063,7 @@ object OfficeParsers {
         val result = parseDocxParagraph(p, ctx, rels, baseDir)
         for (segment in result.segments) {
             when (segment) {
-                is DocSegment.Text -> if (segment.paragraph.runs.isNotEmpty() || out.isEmpty()) {
-                    out.add(DocBlock.Para(segment.paragraph))
-                }
+                is DocSegment.Text -> out.add(DocBlock.Para(segment.paragraph))
                 is DocSegment.Image -> out.add(segment.image)
                 is DocSegment.ShapeBlock -> out.add(segment.shape)
                 is DocSegment.ChartBlock -> out.add(segment.chart)
@@ -1121,9 +1133,13 @@ object OfficeParsers {
                         .takeIf { it.isNotBlank() }?.let { runs.add(StyleRun(it, italic = true)) }
                 }
             }
-            if (runs.isNotEmpty()) {
-                out.add(DocParagraph(runs = runs, align = align, level = pPr?.attr("lvl")?.toIntOrNull() ?: 0))
-            }
+            out.add(
+                DocParagraph(
+                    runs = runs,
+                    align = align,
+                    level = pPr?.attr("lvl")?.toIntOrNull() ?: 0
+                )
+            )
         }
         return out
     }
@@ -1377,27 +1393,25 @@ object OfficeParsers {
         val segments = ArrayList<DocSegment>()
         var runs = ArrayList<StyleRun>()
         val pendingNotes = ArrayList<String>()
+        fun paragraph(textRuns: List<StyleRun>, notes: List<String> = pendingNotes.toList()): DocParagraph =
+            DocParagraph(
+                runs = textRuns,
+                headingLevel = heading,
+                align = align,
+                spaceBeforePt = spaceBefore,
+                spaceAfterPt = spaceAfter,
+                lineSpacing = lineSpacing,
+                bullet = bullet,
+                numbered = numbered,
+                level = listLevel,
+                leftIndentPt = leftIndent,
+                footnotes = notes,
+                numFormat = numFormat,
+                numSuffix = numSuffix
+            )
         fun flush() {
             if (runs.isNotEmpty()) {
-                segments.add(
-                    DocSegment.Text(
-                        DocParagraph(
-                            runs = runs.toList(),
-                            headingLevel = heading,
-                            align = align,
-                            spaceBeforePt = spaceBefore,
-                            spaceAfterPt = spaceAfter,
-                            lineSpacing = lineSpacing,
-                            bullet = bullet,
-                            numbered = numbered,
-                            level = listLevel,
-                            leftIndentPt = leftIndent,
-                            footnotes = pendingNotes.toList(),
-                            numFormat = numFormat,
-                            numSuffix = numSuffix
-                        )
-                    )
-                )
+                segments.add(DocSegment.Text(paragraph(runs.toList())))
                 runs = ArrayList()
                 pendingNotes.clear()
             }
@@ -1461,6 +1475,11 @@ object OfficeParsers {
         }
         walkInline(p)
         flush()
+        if (segments.isEmpty()) {
+            // An empty w:p is still vertical space in Word. Keep it instead of silently
+            // collapsing the document's paragraph rhythm.
+            segments.add(DocSegment.Text(paragraph(emptyList())))
+        }
         return DocxParaResult(segments)
     }
 
@@ -1731,10 +1750,10 @@ object OfficeParsers {
             val path = resolvePath("ppt", target)
             if (entries.containsKey(path) && path !in slidePaths) slidePaths.add(path)
         }
-        if (slidePaths.isEmpty()) {
-            // Recovery path for packages with a missing/empty slide list. Do not append
-            // orphaned slide parts when a valid declared list exists: deleted slides must
-            // not be resurrected in the rendered deck.
+        if (sldIdLst == null) {
+            // Recovery path only for packages with no declared slide list. An existing but
+            // broken/empty list is authoritative: appending orphan parts would resurrect slides
+            // that PowerPoint deliberately removed.
             entries.keys
                 .filter { Regex("ppt/slides/slide\\d+\\.xml").matches(it) }
                 .sortedBy { slideNumberOf(it) }
@@ -1935,6 +1954,27 @@ object OfficeParsers {
         return info
     }
 
+    private fun rebindSlideNumber(paragraph: DocParagraph, slideNumber: Int): DocParagraph =
+        paragraph.copy(
+            runs = paragraph.runs.map { run ->
+                if (SLIDE_NUMBER_TOKEN in run.text) {
+                    run.copy(text = run.text.replace(SLIDE_NUMBER_TOKEN, slideNumber.toString()))
+                } else run
+            }
+        )
+
+    private fun rebindSlideNumber(item: PptxItem, slideNumber: Int): PptxItem = when (item) {
+        is PptxItem.Text -> item.copy(
+            paragraphs = item.paragraphs.map { rebindSlideNumber(it, slideNumber) }
+        )
+        is PptxItem.Table -> item.copy(
+            rows = item.rows.map { row ->
+                row.map { cell -> cell.copy(paragraphs = cell.paragraphs.map { rebindSlideNumber(it, slideNumber) }) }
+            }
+        )
+        else -> item
+    }
+
     private fun parsePptxSlide(
         slidePath: String,
         slideNumber: Int,
@@ -1947,7 +1987,9 @@ object OfficeParsers {
         val rels = relsForPart(slidePath, ctx.entries)
 
         val layoutRel = rels.values.firstOrNull { it.contains("slideLayout") }
-        val layoutInfo = layoutRel?.let { parseLayout(resolvePath(dir, it), ctx, slideNumber) }
+        // Layout/master parts are shared by every slide. Parse their fields with a token and
+        // rebind below instead of caching the first slide's number in the shared objects.
+        val layoutInfo = layoutRel?.let { parseLayout(resolvePath(dir, it), ctx, -1) }
         val masterInfo = layoutInfo?.master
 
         val background = parseSlideBackground(root, rels, dir, ctx.theme)
@@ -1955,8 +1997,8 @@ object OfficeParsers {
             ?: masterInfo?.background
 
         val items = ArrayList<PptxItem>()
-        masterInfo?.items?.let(items::addAll)
-        layoutInfo?.items?.let(items::addAll)
+        masterInfo?.items?.map { rebindSlideNumber(it, slideNumber) }?.let(items::addAll)
+        layoutInfo?.items?.map { rebindSlideNumber(it, slideNumber) }?.let(items::addAll)
         val spTree = root.descendants("spTree").firstOrNull()
         if (spTree != null) {
             appendPptxShapes(
@@ -2122,16 +2164,25 @@ object OfficeParsers {
                         continue
                     }
                     val tbl = child.descendant("tbl") ?: continue
-                    val colWidths = tbl.kid("tblGrid")?.kids("gridCol")
-                        ?.mapNotNull { it.attr("w")?.toDoubleOrNull()?.let(::emuToPt) } ?: emptyList()
+                    val gridColumns = tbl.kid("tblGrid")?.kids("gridCol").orEmpty()
+                    val defaultColWidth = if (gridColumns.isNotEmpty()) rect.w / gridColumns.size else 0f
+                    val colWidths = gridColumns.map { column ->
+                        column.attr("w")?.toDoubleOrNull()?.let(::emuToPt)
+                            ?.takeIf { it > 0f } ?: defaultColWidth
+                    }
                     val tblPr = tbl.kid("tblPr")
                     val firstRow = tblPr?.attr("firstRow") == "1"
                     val bandRow = tblPr?.attr("bandRow") == "1"
                     val accent1 = ctx.theme?.colors?.get("accent1") ?: "4472C4"
                     val rows = ArrayList<List<PptxTableCell>>()
                     val rowHeights = ArrayList<Float>()
-                    for ((rowIndex, tr) in tbl.kids("tr").withIndex()) {
-                        tr.attr("h")?.toDoubleOrNull()?.let(::emuToPt)?.let(rowHeights::add)
+                    val tableRows = tbl.kids("tr")
+                    val defaultRowHeight = if (tableRows.isNotEmpty()) rect.h / tableRows.size else 0f
+                    for ((rowIndex, tr) in tableRows.withIndex()) {
+                        rowHeights.add(
+                            tr.attr("h")?.toDoubleOrNull()?.let(::emuToPt)
+                                ?.takeIf { it > 0f } ?: defaultRowHeight
+                        )
                         val cells = ArrayList<PptxTableCell>()
                         for (tc in tr.kids("tc")) {
                             val tcPr = tc.kid("tcPr")
@@ -2161,9 +2212,9 @@ object OfficeParsers {
                                 PptxTableCell(
                                     paragraphs = paragraphs,
                                     fillHex = fillHex,
-                                    gridSpan = tc.attr("gridSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                                    rowSpan = tc.attr("rowSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                                    covered = tc.attr("hMerge") == "1" || tc.attr("vMerge") == "1",
+                                    gridSpan = tcPr?.attr("gridSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                                    rowSpan = tcPr?.attr("rowSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
+                                    covered = tcPr?.attr("hMerge") == "1" || tcPr?.attr("vMerge") == "1",
                                     vAnchor = when (tcPr?.attr("anchor")) {
                                         "ctr" -> 1
                                         "b" -> 2
@@ -2361,8 +2412,10 @@ object OfficeParsers {
                     "fld" -> {
                         val type = child.attr("type")
                         val placeholder = when (type) {
-                            "slidenum" -> slideNumber.toString()
-                            "datetime" -> ""
+                            "slidenum" -> if (slideNumber >= 0) slideNumber.toString() else SLIDE_NUMBER_TOKEN
+                            // datetime fields carry their last rendered value in a:t; preserve it
+                            // rather than erasing the visible text during conversion.
+                            "datetime" -> child.kid("t")?.textContent.orEmpty()
                             else -> child.kid("t")?.textContent.orEmpty()
                         }
                         if (placeholder.isNotEmpty()) runs.add(StyleRun(placeholder))

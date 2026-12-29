@@ -346,9 +346,7 @@ object OfficePdfWriter {
         }
 
         cs.beginText()
-        cs.newLineAtOffset(startX, baselineFromBottom)
-        var first = true
-        var prevAdvance = 0f
+        var currentX = startX
         var curFont: PDType1Font? = null
         var curSize = -1f
         var curSpacing = -1f
@@ -357,8 +355,9 @@ object OfficePdfWriter {
             val tok = line.toks[i]
             if (tok.newline || tok.text.isEmpty()) continue
             val advance = line.widths[i] + if (tok.space) justifyExtra else 0f
-            if (!first) cs.newLineAtOffset(prevAdvance, 0f)
-            first = false
+            // Td offsets are relative to the previous *line* start. Setting an absolute
+            // text matrix for each run keeps mixed fonts/styles from overlapping.
+            cs.setTextMatrix(Matrix.getTranslateInstance(currentX, baselineFromBottom))
             val font = fontFor(tok.bold, tok.run.italic, tok.family)
             if (font !== curFont || tok.size != curSize) {
                 cs.setFont(font, tok.size)
@@ -376,7 +375,7 @@ object OfficePdfWriter {
                 curColorKey = colorKey
             }
             cs.showText(tok.text)
-            prevAdvance = advance
+            currentX += advance
         }
         cs.endText()
 
@@ -486,6 +485,37 @@ object OfficePdfWriter {
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
     }
 
+    /** Affine transform for a top-left-oriented Office shape, expressed in PDF coordinates. */
+    private fun shapeTransform(
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        rotationDeg: Float,
+        flipH: Boolean,
+        flipV: Boolean
+    ): Matrix {
+        val rad = Math.toRadians(rotationDeg.toDouble())
+        val c = kotlin.math.cos(rad).toFloat()
+        val s = kotlin.math.sin(rad).toFloat()
+        val sx = if (flipH) -1f else 1f
+        val sy = if (flipV) -1f else 1f
+        val cx = x + w / 2f
+        val cy = pageHeight - (yTop + h / 2f)
+        // Local PDF (u,v) -> screen (u,-v), flip, clockwise screen rotation, then back to PDF.
+        val a = c * sx
+        val b = -s * sx
+        val cc = s * sy
+        val d = c * sy
+        val e = cx - a * cx - cc * cy
+        val f = cy - b * cx - d * cy
+        return Matrix(a, b, cc, d, e, f)
+    }
+
+    private fun needsShapeTransform(rotationDeg: Float, flipH: Boolean, flipV: Boolean): Boolean =
+        rotationDeg != 0f || flipH || flipV
+
     /**
      * Draws an image into the frame (x, yTop, w, h), honouring source crop fractions
      * (the uncropped remainder fills the frame, the rest is clipped) and the shape's
@@ -517,40 +547,29 @@ object OfficePdfWriter {
             return
         }
         if (cached == null) cache[cacheKey] = image
-        val cropped = cropL > 0f || cropT > 0f || cropR > 0f || cropB > 0f
-        val fullW = if (cropped) w / (1f - cropL - cropR).coerceAtLeast(0.05f) else w
-        val fullH = if (cropped) h / (1f - cropT - cropB).coerceAtLeast(0.05f) else h
-        val ix = x - cropL * fullW
-        val iyTop = yTop - cropT * fullH
-        if (cropped) {
-            cs.saveGraphicsState()
-            cs.addRect(x, pageHeight - (yTop + h), w, h)
-            cs.clip()
-        }
-        if (rotationDeg == 0f && !flipH && !flipV) {
+        val left = cropL.coerceIn(0f, 0.95f)
+        val top = cropT.coerceIn(0f, 0.95f)
+        val right = cropR.coerceIn(0f, 0.95f)
+        val bottom = cropB.coerceIn(0f, 0.95f)
+        val cropped = left > 0f || top > 0f || right > 0f || bottom > 0f
+        val fullW = if (cropped) w / (1f - left - right).coerceAtLeast(0.05f) else w
+        val fullH = if (cropped) h / (1f - top - bottom).coerceAtLeast(0.05f) else h
+        val ix = x - left * fullW
+        val iyTop = yTop - top * fullH
+        val transformed = needsShapeTransform(rotationDeg, flipH, flipV)
+        if (cropped || transformed) cs.saveGraphicsState()
+        try {
+            if (transformed) {
+                cs.transform(shapeTransform(x, yTop, w, h, pageHeight, rotationDeg, flipH, flipV))
+            }
+            if (cropped) {
+                cs.addRect(x, pageHeight - (yTop + h), w, h)
+                cs.clip()
+            }
             cs.drawImage(image, ix, pageHeight - (iyTop + fullH), fullW, fullH)
-        } else {
-            // PDF y grows up, so a clockwise on-screen rotation is a negative angle here.
-            val phi = -Math.toRadians(rotationDeg.toDouble()).toFloat()
-            val sx = if (flipH) -1f else 1f
-            val sy = if (flipV) -1f else 1f
-            val c = cos(phi)
-            val sn = sin(phi)
-            val cx = x + w / 2f
-            val cy = pageHeight - (yTop + h / 2f)
-            val pcx = ix + fullW / 2f
-            val pcy = pageHeight - (iyTop + fullH / 2f)
-            val a = c * sx * fullW
-            val b = sn * sx * fullW
-            val cc = -sn * sy * fullH
-            val d = c * sy * fullH
-            val rcx = cx + c * sx * (pcx - cx) - sn * sy * (pcy - cy)
-            val rcy = cy + sn * sx * (pcx - cx) + c * sy * (pcy - cy)
-            val e = rcx - 0.5f * (a + cc)
-            val f = rcy - 0.5f * (b + d)
-            cs.drawImage(image, Matrix(a, b, cc, d, e, f))
+        } finally {
+            if (cropped || transformed) cs.restoreGraphicsState()
         }
-        if (cropped) cs.restoreGraphicsState()
     }
 
     // ------------------------------------------------------------------ drawing helpers
@@ -1550,11 +1569,6 @@ object OfficePdfWriter {
         private fun drawPara(para: DocParagraph) {
             cs ?: return
             val (defaultSize, defaultBold) = docxDefaults(para)
-            if (para.runs.none { it.text.isNotBlank() }) {
-                if (cursorTop + defaultSize * LEADING > bodyLimit && !atPageTop) newPage()
-                cursorTop += defaultSize * LEADING
-                return
-            }
             val indent = effIndent(para)
             val effectivePara = para.copy(
                 runs = para.runs.map { run ->
@@ -1795,12 +1809,14 @@ object OfficePdfWriter {
                 floatBottom = cursorTop + h
                 return
             }
-            drawImage(
+            drawImagePlaced(
                 stream, document, bytes, block.mediaPath, imageCache,
                 x = model.marginLeftPt + (contentWidth - w) / 2f,
                 yTop = cursorTop,
                 w = w, h = h,
-                pageHeight = model.pageHeightPt
+                pageHeight = model.pageHeightPt,
+                cropL = block.cropL, cropT = block.cropT,
+                cropR = block.cropR, cropB = block.cropB
             )
             cursorTop += h + 6f
         }
@@ -1934,13 +1950,24 @@ object OfficePdfWriter {
     ) {
         val availW = (item.wPt - item.insetLeftPt - item.insetRightPt).coerceAtLeast(20f)
         val availH = (item.hPt - item.insetTopPt * 2f).coerceAtLeast(10f)
+        val transformed = needsShapeTransform(item.rotationDeg, item.flipH, item.flipV)
+        if (transformed) {
+            cs.saveGraphicsState()
+            cs.transform(
+                shapeTransform(
+                    item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
+                    item.rotationDeg, item.flipH, item.flipV
+                )
+            )
+        }
+        try {
         if (item.fill != null || item.lineHex != null || item.geometry != "rect" || item.pathSegs.isNotEmpty()) {
             drawShapeFill(
                 cs, document, model.media, imageCache,
                 item.fill, item.lineHex, item.lineWidthPt,
                 item.geometry, item.pathSegs,
                 item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
-                item.rotationDeg, item.flipH, item.flipV, lineDash = item.lineDash
+                rotationDeg = 0f, flipH = false, flipV = false, lineDash = item.lineDash
             )
         }
 
@@ -2010,6 +2037,9 @@ object OfficePdfWriter {
                 cy += line.height
             }
             cy += para.spaceAfterPt
+        }
+        } finally {
+            if (transformed) cs.restoreGraphicsState()
         }
     }
 
