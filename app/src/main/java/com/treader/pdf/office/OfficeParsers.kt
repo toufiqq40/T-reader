@@ -1150,7 +1150,7 @@ object OfficeParsers {
                 val spPr = el.descendant("spPr")
                 var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
                 var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
-                    ?: Triple(null, 0f, emptyList<String>())
+                    ?: Triple(null, 0f, emptyList<Float>())
                 if (fill == null || lineHex == null) {
                     val (styleFill, styleLine) = resolveStyleRefs(el, ctx.theme)
                     if (fill == null) fill = styleFill
@@ -1174,7 +1174,7 @@ object OfficeParsers {
                 val spPr = el.descendant("spPr")
                 var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
                 var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
-                    ?: Triple(null, 0f, emptyList<String>())
+                    ?: Triple(null, 0f, emptyList<Float>())
                 if (fill == null || lineHex == null) {
                     val (styleFill, styleLine) = resolveStyleRefs(el, ctx.theme)
                     if (fill == null) fill = styleFill
@@ -1916,7 +1916,7 @@ object OfficeParsers {
                     val rect = transform.map(rawRect)
                     var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) } }
                     var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
-                        ?: Triple(null, 0f, emptyList<String>())
+                        ?: Triple(null, 0f, emptyList<Float>())
                     if (fill == null || lineHex == null) {
                         val (styleFill, styleLine) = resolveStyleRefs(child, ctx.theme)
                         if (fill == null) fill = styleFill
@@ -2103,7 +2103,7 @@ object OfficeParsers {
                     val rect = transform.map(rawRect)
                     val spPr = child.kid("spPr")
                     var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
-                        ?: Triple(null, 0f, emptyList<String>())
+                        ?: Triple(null, 0f, emptyList<Float>())
                     if (lineHex == null) {
                         val (_, styleLine) = resolveStyleRefs(child, ctx.theme)
                         if (styleLine.first != null) {
