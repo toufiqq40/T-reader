@@ -71,6 +71,7 @@ class PdfPageView @JvmOverloads constructor(
     private var pathsDirty = true
     private var cachedHighlightPaths: List<Path> = emptyList()
     private var cachedHighlightPaintColors: List<Int> = emptyList()
+    private var cachedActivePaths: List<Path> = emptyList()
     // (x, y, selected) view-space anchors for the small note bubbles on commented highlights
     private var cachedCommentAnchors: List<Triple<Float, Float, Boolean>> = emptyList()
     private var cachedSearchViewRects: List<Pair<RectF, Boolean>> = emptyList()
@@ -96,6 +97,10 @@ class PdfPageView @JvmOverloads constructor(
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val multiplyXfer = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val activeHighlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#2680EB")
+        style = Paint.Style.STROKE
+    }
     private val searchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val selectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(85, 45, 140, 255)
@@ -380,12 +385,19 @@ class PdfPageView @JvmOverloads constructor(
 
         val paths = ArrayList<Path>(highlightGroups.size)
         val colors = ArrayList<Int>(highlightGroups.size)
+        val active = mutableListOf<Path>()
         for (group in highlightGroups) {
             paths.add(unionPath(linesOf(group)))
             colors.add(highlightPaintColor(parseColorCached(group.first().colorHex), useMultiply))
+            // One outline around the whole tapped highlight: lines are joined first so
+            // the stroke follows a single contour, not a box per line.
+            if (group.any { it.id == activeAnnotationId }) {
+                active.add(unionPath(TextSelection.join(linesOf(group))))
+            }
         }
         cachedHighlightPaths = paths
         cachedHighlightPaintColors = colors
+        cachedActivePaths = active
         cachedCommentAnchors = highlightGroups.mapNotNull { group ->
             if (group.none { it.note.isNotBlank() }) null
             else {
@@ -458,6 +470,12 @@ class PdfPageView @JvmOverloads constructor(
             previewPaint.xfermode = null
         }
 
+        // Single outline around the tapped highlight (Acrobat-style selection frame)
+        if (cachedActivePaths.isNotEmpty()) {
+            activeHighlightStrokePaint.strokeWidth = dp(2f) / zoomScale().coerceAtLeast(1f)
+            for (path in cachedActivePaths) canvas.drawPath(path, activeHighlightStrokePaint)
+        }
+
         // Search match boxes
         for ((r, isCurrent) in cachedSearchViewRects) {
             searchPaint.color = if (isCurrent) searchCurrentColor else searchOtherColor
@@ -500,16 +518,15 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     /**
-     * Acrobat selection grip: a squarish blue block centred on the caret with a small
-     * downward tip pointing at it (like the pin handles in Acrobat mobile). The block
-     * height follows the edge word at 1x but is capped screen-constant, so at high zoom
-     * it stays finger-sized instead of ballooning with the text.
+     * Acrobat selection grip: a plain rounded-corner blue block centred on the caret
+     * (as in Acrobat mobile screenshots — no tip, no outline). Height follows the edge
+     * word at 1x but is capped screen-constant, so at high zoom it stays finger-sized.
      */
     private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF {
         val zoom = zoomScale().coerceAtLeast(1f)
         val caretX = if (isStart) wordView.left else wordView.right
         val h = wordView.height().coerceIn(dp(22f) / zoom, dp(32f) / zoom)
-        val w = (h * 0.92f).coerceIn(dp(20f) / zoom, dp(30f) / zoom)
+        val w = (h * 0.78f).coerceIn(dp(18f) / zoom, dp(26f) / zoom)
         val cy = wordView.centerY()
         var left = caretX - w / 2f
         if (width > 0) {
@@ -520,22 +537,9 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
-        val zoom = zoomScale().coerceAtLeast(1f)
         val rect = handleBlockRect(wordView, isStart)
-        val caretX = if (isStart) wordView.left else wordView.right
         val radius = rect.width() * 0.30f
         canvas.drawRoundRect(rect, radius, radius, handlePaint)
-        // Small downward tip at the caret, tucked into the block's bottom edge.
-        val tipH = dp(7f) / zoom
-        val baseHalf = rect.width() * 0.22f
-        val baseY = rect.bottom - radius * 0.4f
-        val tip = Path().apply {
-            moveTo(caretX - baseHalf, baseY)
-            lineTo(caretX + baseHalf, baseY)
-            lineTo(caretX, rect.bottom + tipH)
-            close()
-        }
-        canvas.drawPath(tip, handlePaint)
     }
 
     /** Distance from the finger to a handle's block or caret. [wordView] is in view coords. */

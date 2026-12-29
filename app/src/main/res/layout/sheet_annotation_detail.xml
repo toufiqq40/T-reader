@@ -16,60 +16,63 @@
         android:layout_marginBottom="10dp"
         android:background="@drawable/bg_sheet_handle"/>
 
-    <!-- Highlight colour swatches: tap to recolour the whole highlight -->
-    <LinearLayout
-        android:id="@+id/annColorRow"
+    <!-- Top row (Acrobat annotation panel): centred pager over all annotations,
+         colour dot at right for highlights -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="20dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="4dp">
+        android:layout_height="42dp"
+        android:paddingHorizontal="16dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <ImageButton
+                android:id="@+id/btnPrevAnn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_chevron_left"
+                android:contentDescription="Previous annotation"
+                app:tint="@color/text_primary"/>
+
+            <TextView
+                android:id="@+id/tvAnnCounter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="72dp"
+                android:gravity="center"
+                android:text="1 of 1"
+                android:textColor="@color/text_primary"
+                android:textSize="15sp"
+                android:fontFamily="sans-serif-medium"/>
+
+            <ImageButton
+                android:id="@+id/btnNextAnn"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_chevron_right"
+                android:contentDescription="Next annotation"
+                app:tint="@color/text_primary"/>
+        </LinearLayout>
+
+        <!-- Current highlight colour; tap to cycle through the palette -->
         <View
-            android:id="@+id/dotAnnYellow"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-        android:layout_marginEnd="14dp"
+            android:id="@+id/viewAnnColorDot"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_gravity="end|center_vertical"
             android:background="@drawable/bg_color_dot"
-            android:backgroundTint="@color/hl_yellow"
             android:clickable="true"
-            android:contentDescription="Yellow"
+            android:contentDescription="Highlight colour. Tap to change."
             android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless" />
-        <View
-            android:id="@+id/dotAnnGreen"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-        android:layout_marginEnd="14dp"
-            android:background="@drawable/bg_color_dot"
-            android:backgroundTint="@color/hl_green"
-            android:clickable="true"
-            android:contentDescription="Green"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless" />
-        <View
-            android:id="@+id/dotAnnPink"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-        android:layout_marginEnd="14dp"
-            android:background="@drawable/bg_color_dot"
-            android:backgroundTint="@color/hl_pink"
-            android:clickable="true"
-            android:contentDescription="Pink"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless" />
-        <View
-            android:id="@+id/dotAnnBlue"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:background="@drawable/bg_color_dot"
-            android:backgroundTint="@color/hl_blue"
-            android:clickable="true"
-            android:contentDescription="Blue"
-            android:focusable="true"
-            android:foreground="?attr/selectableItemBackgroundBorderless" />
-    </LinearLayout>
+            android:foreground="?attr/selectableItemBackgroundBorderless"
+            android:visibility="gone"/>
+    </FrameLayout>
 
     <!-- Author / type row -->
     <LinearLayout
