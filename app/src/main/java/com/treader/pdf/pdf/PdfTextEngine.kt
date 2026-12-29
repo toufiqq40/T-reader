@@ -203,12 +203,12 @@ class PdfTextEngine(
                             continue
                         }
                         val fs = maxOf(tp.fontSizeInPt, tp.heightDir)
-                        // True font ascent/descent (~0.90em / ~0.25em). The old 0.98em/0.28em box
-                        // made every word look ~20% taller than its glyphs, so highlights and the
-                        // selection caret bars overshot the actual text (worst on formulas, where
-                        // a tiny superscript shared a "line" box with full-size symbols).
-                        val ascender = fs * 0.90f
-                        val descender = fs * 0.25f
+                        // Balanced Acrobat-style box (~0.78em up / ~0.24em down = ~1.02em):
+                        // hugs the glyphs with a small margin above ascenders and below
+                        // descenders. The old 0.90em/0.25em (1.15em) box left ~0.2em of empty
+                        // colour above cap height, so highlights looked overheight.
+                        val ascender = fs * 0.78f
+                        val descender = fs * 0.24f
                         val x0 = tp.xDirAdj
                         val x1 = tp.xDirAdj + tp.widthDirAdj
                         val y0 = tp.yDirAdj - ascender
