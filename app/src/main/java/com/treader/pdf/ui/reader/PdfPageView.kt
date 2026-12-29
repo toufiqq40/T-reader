@@ -527,9 +527,11 @@ class PdfPageView @JvmOverloads constructor(
     private fun handleBlockRect(wordView: RectF, isStart: Boolean): RectF {
         val zoom = zoomScale().coerceAtLeast(1f)
         val caretX = if (isStart) wordView.left else wordView.right
-        val h = (wordView.height() * 1.18f).coerceIn(dp(26f) / zoom, dp(38f) / zoom)
-        val w = (h * 0.76f).coerceIn(dp(20f) / zoom, dp(30f) / zoom)
-        val tipY = wordView.centerY() + dp(3f) / zoom
+        val h = (wordView.height() * 1.22f).coerceIn(dp(26f) / zoom, dp(38f) / zoom)
+        val w = (h * 0.78f).coerceIn(dp(21f) / zoom, dp(31f) / zoom)
+        // The whole pin is centred on the line — head over the glyphs, point at the
+        // line's bottom — like Acrobat, not floating up in the line gap above.
+        val tipY = wordView.centerY() + h / 2f
         var cx = caretX
         if (width > 0) {
             val margin = dp(2f) / zoom

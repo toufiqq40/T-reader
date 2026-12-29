@@ -1,4 +1,4 @@
-# T-reader (v1.9.2)
+# T-reader (v1.9.3)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -38,6 +38,12 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 ## What's New in v1.9.2
 - **Handles redrawn as Acrobat teardrop pins:** round head tapering to a point that touches the caret between words, matching the Acrobat mobile screenshots (the plain rounded blocks in 1.9.1 were still not it).
 - **Pure AMOLED black theme:** the dark theme's bars, sheets, reader canvas, inverted-dark page background, selection popup and Go-to-page card are now true #000000 black, so OLED screens draw no power on anything but the page itself. Light theme unchanged.
+
+## What's New in v1.9.3
+- **Teardrop handles centred on the text:** the pin now sits on the line (head over the glyphs, point at the line's bottom) instead of floating up in the gap above, like Acrobat.
+- **Page pill fully AMOLED + clean hide:** the pill is true black in the dark theme, and when it auto-hides it now disappears completely — no transparent ghost and no leftover elevation shadow on the page edge.
+- **Docs view:** the menu's Pages row opens a full thumbnail grid of the document (lazy, cached rendering — fast even on 651-page files), centred on the current page; tap any page to jump there. Back button or system back returns.
+- **Word & PowerPoint documents:** `.docx` and `.pptx` files now open right in the reader. Each is converted once to a cached PDF keyed by the original file's hash and typeset with the document's own page size and margins — headings (which become Contents bookmarks), bold/italic/colours/underlines, bullets and numbered lists, tables and images all carry over; presentations render slide-by-slide at slide size with backgrounds, text boxes, tables and pictures. Because the converted file is a real PDF, every reader feature works exactly as on a PDF: instant page rendering, search, long-press text selection, highlights, notes, bookmarks, reading modes, thumbnails and recents. The file picker, "Open with" intents and the Recents list all accept `.docx`/`.pptx` (badged DOCX/PPTX there).
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.

@@ -15,6 +15,7 @@ import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ActivityMainBinding
+import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.ui.reader.ReaderActivity
 import com.treader.pdf.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +111,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pickPdf() {
-        openPdfLauncher.launch(arrayOf("application/pdf"))
+        openPdfLauncher.launch(arrayOf("application/pdf", OfficeConverter.DOCX_MIME, OfficeConverter.PPTX_MIME))
     }
 
     private fun filterList(query: String) {

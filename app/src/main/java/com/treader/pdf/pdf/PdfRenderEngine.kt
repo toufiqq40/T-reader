@@ -200,6 +200,7 @@ class PdfRenderEngine(
 
         fun clearThumbnailCache(context: Context) {
             File(context.cacheDir, "thumbs").deleteRecursively()
+            File(context.cacheDir, "converted").deleteRecursively()
         }
     }
 }
