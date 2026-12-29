@@ -10,6 +10,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import org.apache.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
@@ -58,18 +59,11 @@ object OfficePdfWriter {
                         is PptxItem.Text -> drawPptxTextBox(cs, document, model, imageCache, item, defaultColor)
                         is PptxItem.Image -> {
                             val bytes = model.media[item.mediaPath] ?: continue
-                            val size = intrinsicPtSize(bytes) ?: continue
-                            val scale = minOf(
-                                item.wPt / size.first.coerceAtLeast(1f),
-                                item.hPt / size.second.coerceAtLeast(1f)
-                            )
-                            val w = size.first * scale
-                            val h = size.second * scale
-                            drawImage(
+                            drawImagePlaced(
                                 cs, document, bytes, item.mediaPath, imageCache,
-                                item.xPt + (item.wPt - w) / 2f,
-                                item.yPt + (item.hPt - h) / 2f,
-                                w, h, model.pageHeightPt
+                                item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
+                                item.rotationDeg, item.flipH, item.flipV,
+                                item.cropL, item.cropT, item.cropR, item.cropB
                             )
                         }
                         is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor)
@@ -153,7 +147,8 @@ object OfficePdfWriter {
 
     private fun tokWidth(tok: Tok): Float =
         if (tok.newline || tok.text.isEmpty()) 0f
-        else measureText(tok.text, fontFor(tok.bold, tok.run.italic, tok.family), tok.size)
+        else measureText(tok.text, fontFor(tok.bold, tok.run.italic, tok.family), tok.size) +
+            tok.run.charSpacingPt * tok.text.length
 
     private fun hexRgb(hex: String?): FloatArray? {
         if (hex == null || hex.length != 6) return null
@@ -167,6 +162,45 @@ object OfficePdfWriter {
 
     private fun luminance(rgb: FloatArray): Float =
         0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2]
+
+    /** Word/PowerPoint list labels: 1. / a) / IV. etc. */
+    private fun formatListNumber(n: Int, format: String?, suffix: String): String {
+        val body = when (format) {
+            "lowerLetter" -> alphaLabel(n, false)
+            "upperLetter" -> alphaLabel(n, true)
+            "lowerRoman" -> romanLabel(n).lowercase()
+            "upperRoman" -> romanLabel(n)
+            else -> n.toString()
+        }
+        return body + suffix
+    }
+
+    private fun alphaLabel(n0: Int, upper: Boolean): String {
+        var n = n0.coerceAtLeast(1)
+        val sb = StringBuilder()
+        while (n > 0) {
+            n--
+            sb.append((if (upper) 'A' else 'a') + n % 26)
+            n /= 26
+        }
+        return sb.reverse().toString()
+    }
+
+    private fun romanLabel(n0: Int): String {
+        var n = n0.coerceIn(1, 3999)
+        val table = listOf(
+            1000 to "M", 900 to "CM", 500 to "D", 400 to "CD", 100 to "C", 90 to "XC",
+            50 to "L", 40 to "XL", 10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I"
+        )
+        val sb = StringBuilder()
+        for ((v, sym) in table) {
+            while (n >= v) {
+                sb.append(sym)
+                n -= v
+            }
+        }
+        return sb.toString()
+    }
 
     private fun resolveColor(run: StyleRun, defaultColor: FloatArray): FloatArray =
         run.colorHex?.let(::hexRgb) ?: defaultColor
@@ -317,6 +351,7 @@ object OfficePdfWriter {
         var prevAdvance = 0f
         var curFont: PDType1Font? = null
         var curSize = -1f
+        var curSpacing = -1f
         var curColorKey: String? = null
         for (i in line.toks.indices) {
             val tok = line.toks[i]
@@ -329,6 +364,10 @@ object OfficePdfWriter {
                 cs.setFont(font, tok.size)
                 curFont = font
                 curSize = tok.size
+            }
+            if (tok.run.charSpacingPt != curSpacing) {
+                cs.setCharacterSpacing(tok.run.charSpacingPt)
+                curSpacing = tok.run.charSpacingPt
             }
             val colorKey = tok.run.colorHex ?: ""
             if (colorKey != curColorKey) {
@@ -445,6 +484,73 @@ object OfficePdfWriter {
         }
         if (cached == null) cache[cacheKey] = image
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
+    }
+
+    /**
+     * Draws an image into the frame (x, yTop, w, h), honouring source crop fractions
+     * (the uncropped remainder fills the frame, the rest is clipped) and the shape's
+     * rotation/flips about the frame centre — as PowerPoint renders pictures.
+     */
+    private fun drawImagePlaced(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        bytes: ByteArray,
+        cacheKey: String,
+        cache: MutableMap<String, PDImageXObject>,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        rotationDeg: Float = 0f,
+        flipH: Boolean = false,
+        flipV: Boolean = false,
+        cropL: Float = 0f,
+        cropT: Float = 0f,
+        cropR: Float = 0f,
+        cropB: Float = 0f
+    ) {
+        val cached = cache[cacheKey]
+        val image = cached ?: try {
+            PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
+        } catch (_: Exception) {
+            return
+        }
+        if (cached == null) cache[cacheKey] = image
+        val cropped = cropL > 0f || cropT > 0f || cropR > 0f || cropB > 0f
+        val fullW = if (cropped) w / (1f - cropL - cropR).coerceAtLeast(0.05f) else w
+        val fullH = if (cropped) h / (1f - cropT - cropB).coerceAtLeast(0.05f) else h
+        val ix = x - cropL * fullW
+        val iyTop = yTop - cropT * fullH
+        if (cropped) {
+            cs.saveGraphicsState()
+            cs.addRect(x, pageHeight - (yTop + h), w, h)
+            cs.clip()
+        }
+        if (rotationDeg == 0f && !flipH && !flipV) {
+            cs.drawImage(image, ix, pageHeight - (iyTop + fullH), fullW, fullH)
+        } else {
+            // PDF y grows up, so a clockwise on-screen rotation is a negative angle here.
+            val phi = -Math.toRadians(rotationDeg.toDouble()).toFloat()
+            val sx = if (flipH) -1f else 1f
+            val sy = if (flipV) -1f else 1f
+            val c = cos(phi)
+            val sn = sin(phi)
+            val cx = x + w / 2f
+            val cy = pageHeight - (yTop + h / 2f)
+            val pcx = ix + fullW / 2f
+            val pcy = pageHeight - (iyTop + fullH / 2f)
+            val a = c * sx * fullW
+            val b = sn * sx * fullW
+            val cc = -sn * sy * fullH
+            val d = c * sy * fullH
+            val rcx = cx + c * sx * (pcx - cx) - sn * sy * (pcy - cy)
+            val rcy = cy + sn * sx * (pcx - cx) + c * sy * (pcy - cy)
+            val e = rcx - 0.5f * (a + cc)
+            val f = rcy - 0.5f * (b + d)
+            cs.drawImage(image, Matrix(a, b, cc, d, e, f))
+        }
+        if (cropped) cs.restoreGraphicsState()
     }
 
     // ------------------------------------------------------------------ drawing helpers
@@ -718,7 +824,8 @@ object OfficePdfWriter {
         pageHeight: Float,
         rotationDeg: Float = 0f,
         flipH: Boolean = false,
-        flipV: Boolean = false
+        flipV: Boolean = false,
+        lineDash: List<Float> = emptyList()
     ) {
         if (w <= 0f && h <= 0f) return
         val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry)
@@ -726,7 +833,10 @@ object OfficePdfWriter {
         if (!isLine && fill is PptxFill.Picture) {
             val bytes = media[fill.mediaPath]
             if (bytes != null && w > 0f && h > 0f) {
-                drawImage(cs, document, bytes, fill.mediaPath, imageCache, x, yTop, w, h, pageHeight)
+                drawImagePlaced(
+                    cs, document, bytes, fill.mediaPath, imageCache, x, yTop, w, h, pageHeight,
+                    rotationDeg, flipH, flipV
+                )
             }
         } else if (!isLine) {
             val rgb: FloatArray? = when (fill) {
@@ -745,7 +855,9 @@ object OfficePdfWriter {
             traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
             cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
             cs.setLineWidth(lineWidthPt.coerceAtLeast(0.5f))
+            if (lineDash.isNotEmpty()) cs.setLineDashPattern(lineDash.toFloatArray(), 0f)
             cs.stroke()
+            if (lineDash.isNotEmpty()) cs.setLineDashPattern(floatArrayOf(), 0f)
         }
     }
 
@@ -1178,7 +1290,7 @@ object OfficePdfWriter {
                 para.bullet -> "•"
                 para.numbered -> {
                     counter++
-                    "$counter."
+                    formatListNumber(counter, para.numFormat, para.numSuffix)
                 }
                 else -> null
             }
@@ -1243,11 +1355,20 @@ object OfficePdfWriter {
         private val outlineEntries = ArrayList<OutlineEntry>()
         private var cs: PDPageContentStream? = null
         private var cursorTop = model.marginTopPt
-        private var numberedCounter = 0
+        private val numberedCounters = IntArray(12)
+        private val pageNotes = ArrayList<DocParagraph>()
+        private var notesHeight = 0f
+        private var nextNoteNo = 0
+        private var floatLeftW = 0f
+        private var floatRightW = 0f
+        private var floatBottom = 0f
 
         private val bottomLimit get() = model.pageHeightPt - model.marginBottomPt
         private val contentWidth get() = model.pageWidthPt - model.marginLeftPt - model.marginRightPt
         private val contentHeight get() = bottomLimit - model.marginTopPt
+        /** Body area shrinks as footnotes accumulate at the page foot. */
+        private val bodyLimit: Float
+            get() = bottomLimit - if (pageNotes.isEmpty()) 0f else notesHeight + 12f
         private val atPageTop get() = cursorTop <= model.marginTopPt + 0.01f
 
         fun write() {
@@ -1270,7 +1391,9 @@ object OfficePdfWriter {
 
         private fun newPage() {
             if (cs != null && pages.isNotEmpty()) drawHeaderFooter(false)
+            flushNotes()
             cs?.close()
+            floatLeftW = 0f; floatRightW = 0f; floatBottom = 0f
             val page = PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt))
             document.addPage(page)
             pages.add(page)
@@ -1286,6 +1409,7 @@ object OfficePdfWriter {
         private fun finish() {
             ensurePage()
             if (cs != null && pages.isNotEmpty()) drawHeaderFooter(false)
+            flushNotes()
             cs?.close()
             cs = null
         }
@@ -1386,11 +1510,48 @@ object OfficePdfWriter {
             if (isHeader && y > cursorTop) cursorTop = y
         }
 
+        /** Typesets collected footnotes at the page foot with the usual separator rule. */
+        private fun flushNotes() {
+            val stream = cs ?: return
+            if (pageNotes.isEmpty()) return
+            var y = bottomLimit - notesHeight
+            stream.setStrokingColor(0.6f, 0.6f, 0.6f)
+            stream.setLineWidth(0.5f)
+            stream.moveTo(model.marginLeftPt, model.pageHeightPt - (y - 7f))
+            stream.lineTo(model.marginLeftPt + 130f, model.pageHeightPt - (y - 7f))
+            stream.stroke()
+            for (notePara in pageNotes) {
+                for (line in buildLines(notePara, contentWidth, 8.5f, false)) {
+                    renderLine(
+                        stream, line,
+                        leftX = model.marginLeftPt,
+                        availWidth = contentWidth,
+                        baselineFromBottom = model.pageHeightPt - (y + line.maxSize * 0.8f),
+                        align = 0,
+                        defaultColor = BLACK
+                    )
+                    y += line.height
+                }
+                y += 2f
+            }
+            pageNotes.clear()
+            notesHeight = 0f
+        }
+
+        /** Widths reserved by an active floating image/shape on each side (0 once passed). */
+        private fun activeFloatShift(): Pair<Float, Float> {
+            if (floatBottom <= cursorTop + 0.01f || (floatLeftW == 0f && floatRightW == 0f)) {
+                floatLeftW = 0f; floatRightW = 0f; floatBottom = 0f
+                return 0f to 0f
+            }
+            return floatLeftW to floatRightW
+        }
+
         private fun drawPara(para: DocParagraph) {
             cs ?: return
             val (defaultSize, defaultBold) = docxDefaults(para)
             if (para.runs.none { it.text.isNotBlank() }) {
-                if (cursorTop + defaultSize * LEADING > bottomLimit && !atPageTop) newPage()
+                if (cursorTop + defaultSize * LEADING > bodyLimit && !atPageTop) newPage()
                 cursorTop += defaultSize * LEADING
                 return
             }
@@ -1404,11 +1565,16 @@ object OfficePdfWriter {
                     )
                 }
             )
-            val lines = buildLines(effectivePara, contentWidth - indent, defaultSize, defaultBold)
+            val (floatL, floatR) = activeFloatShift()
+            val lines = buildLines(
+                effectivePara,
+                (contentWidth - indent - floatL - floatR).coerceAtLeast(24f),
+                defaultSize, defaultBold
+            )
             val spaceBefore = if (para.spaceBeforePt > 0f) para.spaceBeforePt
             else headingSpaceBefore(para.headingLevel)
             val firstHeight = lines.firstOrNull()?.height ?: 0f
-            if (!atPageTop && cursorTop + spaceBefore + firstHeight > bottomLimit) {
+            if (!atPageTop && cursorTop + spaceBefore + firstHeight > bodyLimit) {
                 newPage()
             } else if (!atPageTop) {
                 cursorTop += spaceBefore
@@ -1416,16 +1582,18 @@ object OfficePdfWriter {
             val label = when {
                 para.bullet -> "•"
                 para.numbered -> {
-                    numberedCounter++
-                    "$numberedCounter."
+                    val lvl = para.level.coerceIn(0, numberedCounters.lastIndex)
+                    numberedCounters[lvl]++
+                    for (d in (lvl + 1) until numberedCounters.size) numberedCounters[d] = 0
+                    formatListNumber(numberedCounters[lvl], para.numFormat, para.numSuffix)
                 }
                 else -> null
             }
-            if (!para.numbered) numberedCounter = 0
+            if (!para.numbered) numberedCounters.fill(0)
 
             var recorded = false
             for ((index, line) in lines.withIndex()) {
-                if (cursorTop + line.height > bottomLimit && !atPageTop) newPage()
+                if (cursorTop + line.height > bodyLimit && !atPageTop) newPage()
                 val s = cs ?: return
                 if (para.headingLevel > 0 && !recorded) {
                     val level = when (para.headingLevel) {
@@ -1445,8 +1613,8 @@ object OfficePdfWriter {
                 val baselineTop = cursorTop + line.maxSize * 0.8f
                 renderLine(
                     s, line,
-                    leftX = model.marginLeftPt + indent,
-                    availWidth = contentWidth - indent,
+                    leftX = model.marginLeftPt + indent + floatL,
+                    availWidth = contentWidth - indent - floatL - floatR,
                     baselineFromBottom = model.pageHeightPt - baselineTop,
                     align = para.align,
                     defaultColor = BLACK
@@ -1454,7 +1622,7 @@ object OfficePdfWriter {
                 if (index == 0 && label != null) {
                     drawLabel(
                         s, label,
-                        rightEdgeX = model.marginLeftPt + indent - 6f,
+                        rightEdgeX = model.marginLeftPt + indent + floatL - 6f,
                         baselineFromBottom = model.pageHeightPt - baselineTop,
                         size = defaultSize,
                         color = BLACK
@@ -1462,30 +1630,19 @@ object OfficePdfWriter {
                 }
                 cursorTop += line.height
             }
-            for ((noteIndex, note) in para.footnotes.withIndex()) {
+            // Footnotes are collected and typeset at the foot of the page (like Word).
+            for (note in para.footnotes) {
                 val notePara = DocParagraph(
                     runs = listOf(
                         StyleRun(
-                            "${noteIndex + 1}. $note",
+                            "${++nextNoteNo}. $note",
                             italic = true, sizePt = 8.5f, colorHex = "595959"
                         )
                     )
                 )
                 val noteLines = buildLines(notePara, contentWidth, 8.5f, false)
-                for (line in noteLines) {
-                    if (cursorTop + line.height > bottomLimit && !atPageTop) newPage()
-                    val ns = cs ?: return
-                    renderLine(
-                        ns, line,
-                        leftX = model.marginLeftPt,
-                        availWidth = contentWidth,
-                        baselineFromBottom = model.pageHeightPt - (cursorTop + line.maxSize * 0.8f),
-                        align = 0,
-                        defaultColor = BLACK
-                    )
-                    cursorTop += line.height
-                }
-                cursorTop += 2f
+                pageNotes.add(notePara)
+                notesHeight += noteLines.sumOf { it.height.toDouble() }.toFloat() + 2f
             }
             cursorTop += if (para.spaceAfterPt > 0f) para.spaceAfterPt
             else headingSpaceAfter(para.headingLevel)
@@ -1548,7 +1705,7 @@ object OfficePdfWriter {
                     col += span
                 }
                 val rowHeight = ((renders.maxOfOrNull { it.height } ?: 0f) + 8f).coerceAtLeast(14f)
-                if (cursorTop + rowHeight > bottomLimit && !atPageTop) newPage()
+                if (cursorTop + rowHeight > bodyLimit && !atPageTop) newPage()
                 val stream = cs ?: return
                 val rowTop = cursorTop
                 for (render in renders) {
@@ -1562,8 +1719,15 @@ object OfficePdfWriter {
                         )
                         stream.fill()
                     }
-                    stream.setStrokingColor(0.45f, 0.45f, 0.45f)
-                    stream.setLineWidth(0.5f)
+                    val borderRgb = render.cell.borderHex?.let(::hexRgb)
+                    if (borderRgb != null) {
+                        stream.setStrokingColor(borderRgb[0], borderRgb[1], borderRgb[2])
+                    } else {
+                        stream.setStrokingColor(0.45f, 0.45f, 0.45f)
+                    }
+                    stream.setLineWidth(
+                        if (render.cell.borderWidthPt > 0f) render.cell.borderWidthPt else 0.5f
+                    )
                     stream.addRect(
                         render.x,
                         model.pageHeightPt - (rowTop + rowHeight),
@@ -1611,10 +1775,26 @@ object OfficePdfWriter {
                 contentHeight.coerceAtLeast(1f) / natH.coerceAtLeast(1f),
                 1f
             )
-            val w = natW * scale
-            val h = natH * scale
-            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            var w = natW * scale
+            var h = natH * scale
+            if (block.floatSide != 0 && w > contentWidth * 0.6f) {
+                h *= contentWidth * 0.6f / w
+                w = contentWidth * 0.6f
+            }
+            if (cursorTop + h > bodyLimit && !atPageTop) newPage()
             val stream = cs ?: return
+            if (block.floatSide != 0) {
+                val fx = if (block.floatSide == 1) model.marginLeftPt
+                else model.pageWidthPt - model.marginRightPt - w
+                drawImagePlaced(
+                    stream, document, bytes, block.mediaPath, imageCache,
+                    fx, cursorTop, w, h, model.pageHeightPt,
+                    cropL = block.cropL, cropT = block.cropT, cropR = block.cropR, cropB = block.cropB
+                )
+                if (block.floatSide == 1) floatLeftW = w + 10f else floatRightW = w + 10f
+                floatBottom = cursorTop + h
+                return
+            }
             drawImage(
                 stream, document, bytes, block.mediaPath, imageCache,
                 x = model.marginLeftPt + (contentWidth - w) / 2f,
@@ -1640,15 +1820,30 @@ object OfficePdfWriter {
                 }
                 h = est.coerceIn(28f, contentHeight.coerceAtLeast(28f))
             }
-            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            if (cursorTop + h > bodyLimit && !atPageTop) newPage()
             val stream = cs ?: return
-            val x = model.marginLeftPt + (contentWidth - w) / 2f
+            val floating = block.floatSide != 0
+            val x = when {
+                block.floatSide == 1 -> model.marginLeftPt
+                block.floatSide == 2 -> model.pageWidthPt - model.marginRightPt - w
+                else -> model.marginLeftPt + (contentWidth - w) / 2f
+            }
             drawShapeFill(
                 stream, document, model.media, imageCache,
                 block.fill, block.lineHex, block.lineWidthPt,
                 block.geometry, block.pathSegs,
-                x, cursorTop, w, h, model.pageHeightPt
+                x, cursorTop, w, h, model.pageHeightPt,
+                lineDash = block.lineDash
             )
+            if (floating) {
+                if (block.floatSide == 1) floatLeftW = w + 10f else floatRightW = w + 10f
+                floatBottom = cursorTop + h
+                drawParagraphsInRect(
+                    stream, model.pageHeightPt, x, cursorTop, w, h,
+                    block.paragraphs, BLACK
+                ) { docxDefaults(it) }
+                return
+            }
             drawParagraphsInRect(
                 stream, model.pageHeightPt, x, cursorTop, w, h,
                 block.paragraphs, BLACK
@@ -1659,7 +1854,7 @@ object OfficePdfWriter {
         private fun drawChartBlock(block: DocBlock.ChartBlock) {
             val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
             val h = (block.heightPt ?: (w * 0.62f)).coerceIn(20f, contentHeight.coerceAtLeast(20f))
-            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            if (cursorTop + h > bodyLimit && !atPageTop) newPage()
             val stream = cs ?: return
             drawChart(
                 stream, block.chart,
@@ -1673,7 +1868,7 @@ object OfficePdfWriter {
             val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
             val estH = (block.items.size * 44f).coerceAtLeast(44f)
             val h = (block.heightPt ?: estH).coerceIn(20f, contentHeight.coerceAtLeast(20f))
-            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            if (cursorTop + h > bodyLimit && !atPageTop) newPage()
             val stream = cs ?: return
             drawDiagram(
                 stream,
@@ -1686,7 +1881,7 @@ object OfficePdfWriter {
         private fun drawPlaceholderBlock(block: DocBlock.Placeholder) {
             val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
             val h = (block.heightPt ?: 54f).coerceIn(20f, contentHeight.coerceAtLeast(20f))
-            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            if (cursorTop + h > bodyLimit && !atPageTop) newPage()
             val stream = cs ?: return
             drawPlaceholderBox(
                 stream,
@@ -1745,14 +1940,16 @@ object OfficePdfWriter {
                 item.fill, item.lineHex, item.lineWidthPt,
                 item.geometry, item.pathSegs,
                 item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
-                item.rotationDeg, item.flipH, item.flipV
+                item.rotationDeg, item.flipH, item.flipV, lineDash = item.lineDash
             )
         }
 
         fun buildAll(scale: Float): List<List<Line>> = item.paragraphs.map { para ->
             val indent = effIndent(para)
             val (size, bold) = pptxDefaults(para)
-            buildLines(para, availW - indent, size, bold, scale)
+            // wrap="none"/spAutoSize: PowerPoint doesn't wrap at the box width.
+            val width = if (item.overflowText) 100000f else availW - indent
+            buildLines(para, width, size, bold, scale)
         }
 
         fun totalHeight(all: List<List<Line>>): Float =
@@ -1763,7 +1960,7 @@ object OfficePdfWriter {
 
         var allLines = buildAll(1f)
         var total = totalHeight(allLines)
-        if (total > availH && total > 0f) {
+        if (!item.overflowText && total > availH && total > 0f) {
             // Shrink the whole box's type so the slide content stays on-slide
             val scale = (availH / total).coerceAtLeast(0.4f)
             allLines = buildAll(scale)
@@ -1785,7 +1982,7 @@ object OfficePdfWriter {
                 para.bullet -> "•"
                 para.numbered -> {
                     counter++
-                    "$counter."
+                    formatListNumber(counter, para.numFormat, para.numSuffix)
                 }
                 else -> null
             }
@@ -1881,6 +2078,12 @@ object OfficePdfWriter {
                 cs.closePath()
                 cs.stroke()
                 var ty = cy + 4f
+                val textHeight = render.lines.sumOf { it.height.toDouble() }.toFloat()
+                ty += when (render.cell.vAnchor) {
+                    1 -> ((rowHeight - textHeight - 8f) / 2f).coerceAtLeast(0f)
+                    2 -> (rowHeight - textHeight - 8f).coerceAtLeast(0f)
+                    else -> 0f
+                }
                 for (line in render.lines) {
                     val baselineTop = ty + line.maxSize * 0.8f
                     renderLine(

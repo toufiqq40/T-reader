@@ -32,7 +32,9 @@ class PdfPageAdapter(
     private val onSingleTapCanvas: () -> Unit,
     private val onLinkTap: (pageIndex: Int, nx: Float, ny: Float) -> Boolean,
     private val zoomScale: () -> Float,
-    private val onSelectionDragStateChanged: (dragging: Boolean) -> Unit = {}
+    private val onSelectionDragStateChanged: (dragging: Boolean) -> Unit = {},
+    private val onSelectionCrossedEdge: (forward: Boolean, pageIndex: Int, isStart: Boolean, fixedIdx: Int, index: Int, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    private val onGlobalHandleGrab: (pageIndex: Int, isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit = { _, _, _, _, _, _ -> }
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
 
     init {
@@ -157,9 +159,59 @@ class PdfPageAdapter(
         return (loc[0] + nx * pv.width * s) to (loc[1] + ny * pv.height * s)
     }
 
-    private var activeSelPage: Int = -1
-    private var activeSelWords: List<WordToken> = emptyList()
-    private var activeSelRange: Pair<Int, Int>? = null
+    /** One endpoint of the (possibly multi-page) selection: a word index on a page. */
+    data class SelPoint(val page: Int, val index: Int)
+
+    private class GlobalSel(
+        var fixed: SelPoint,
+        var focus: SelPoint,
+        var focusIsStart: Boolean
+    )
+
+    /** The selected slice of one page, with its line boxes and text. */
+    data class SelectionSlice(
+        val page: Int,
+        val words: List<WordToken>,
+        val startIdx: Int,
+        val endIdx: Int,
+        val lines: List<RectF>,
+        val text: String
+    )
+
+    private var globalSel: GlobalSel? = null
+
+    /** Synchronous word lookup for a page (already-indexed pages answer instantly). */
+    var wordsProvider: (Int) -> List<WordToken> = { emptyList() }
+
+    /** True while the activity drives a cross-page handle drag; local range reports pause. */
+    var hostDragActive: Boolean = false
+
+    private fun endpoints(sel: GlobalSel): Pair<SelPoint, SelPoint> {
+        val a = sel.fixed
+        val b = sel.focus
+        return if (a.page < b.page || (a.page == b.page && a.index <= b.index)) a to b else b to a
+    }
+
+    fun orderedEndpoints(): Pair<SelPoint, SelPoint>? = globalSel?.let(::endpoints)
+
+    private fun rangePagesOf(sel: GlobalSel): IntRange {
+        val (a, b) = endpoints(sel)
+        return a.page..b.page
+    }
+
+    private fun inSelectionRange(page: Int): Boolean {
+        val sel = globalSel ?: return false
+        return page in rangePagesOf(sel)
+    }
+
+    private fun sliceRangeFor(page: Int, sel: GlobalSel, words: List<WordToken>): Pair<Int, Int>? {
+        if (words.isEmpty()) return null
+        val (startPt, endPt) = endpoints(sel)
+        if (page < startPt.page || page > endPt.page) return null
+        val s = if (page == startPt.page) startPt.index.coerceIn(0, words.lastIndex) else 0
+        val e = if (page == endPt.page) endPt.index.coerceIn(s, words.lastIndex) else words.lastIndex
+        return s to e
+    }
 
     private var annotationsByPage: Map<Int, List<AnnotationEntity>> = emptyMap()
     // Highlight groups are computed once per annotations change (not sorted/grouped again on
@@ -168,20 +220,165 @@ class PdfPageAdapter(
     private var matchesByPage: Map<Int, List<Pair<RectF, Boolean>>> = emptyMap()
 
     fun setWordSelection(pageIndex: Int, words: List<WordToken>, startIdx: Int, endIdx: Int) {
-        val oldPage = activeSelPage
-        activeSelPage = pageIndex
-        activeSelWords = words
-        activeSelRange = startIdx to endIdx
-        if (oldPage >= 0 && oldPage != pageIndex) notifyPageChanged(oldPage)
+        val oldPages = globalSel?.let { rangePagesOf(it) }
+        globalSel = GlobalSel(SelPoint(pageIndex, startIdx), SelPoint(pageIndex, endIdx), focusIsStart = true)
+        // The initial words were just loaded through the text engine cache, so the provider
+        // finds them on bind.
+        if (oldPages != null) oldPages.forEach { if (it != pageIndex) notifyPageChanged(it) }
         notifyPageChanged(pageIndex)
     }
 
     fun clearSelection() {
-        val oldPage = activeSelPage
-        activeSelPage = -1
-        activeSelWords = emptyList()
-        activeSelRange = null
-        if (oldPage >= 0) notifyPageChanged(oldPage)
+        val oldPages = globalSel?.let { rangePagesOf(it) }
+        globalSel = null
+        oldPages?.forEach { notifyPageChanged(it) }
+    }
+
+    /** Installs a whole selection (used when a local drag crosses onto the next page). */
+    fun setGlobalSelection(fixed: SelPoint, focus: SelPoint, focusIsStart: Boolean) {
+        val oldPages = globalSel?.let { rangePagesOf(it) }
+        globalSel = GlobalSel(fixed, focus, focusIsStart)
+        syncSelectionViews(oldPages)
+    }
+
+    fun setGlobalFixed(point: SelPoint) {
+        globalSel?.fixed = point
+    }
+
+    /** Moves the dragged endpoint; returns true when it actually changed. */
+    fun setGlobalFocusIfChanged(point: SelPoint): Boolean {
+        val sel = globalSel ?: return false
+        if (sel.focus == point) return false
+        val oldPages = rangePagesOf(sel)
+        sel.focus = point
+        syncSelectionViews(oldPages)
+        return true
+    }
+
+    /**
+     * Re-applies the current selection slice to attached holders (cheap: no rebind, no render
+     * cancellation) so a cross-page drag updates every frame. Unattached pages pick the slice
+     * up on their next bind.
+     */
+    private fun syncSelectionViews(oldPages: IntRange?) {
+        val sel = globalSel
+        val newPages = sel?.let { rangePagesOf(it) }
+        val affected = HashSet<Int>()
+        oldPages?.let { affected.addAll(it.toList()) }
+        newPages?.let { affected.addAll(it.toList()) }
+        for (page in affected) applySelectionToAttached(page)
+    }
+
+    private fun applySelectionToAttached(page: Int) {
+        val holder = attachedHolders.firstOrNull { it.bindingAdapterPosition == page } ?: return
+        val pv = holder.pageView
+        val sel = globalSel
+        if (sel == null) {
+            pv.updateSelectionSlice(emptyList(), null, showStart = true, showEnd = true, global = false)
+            return
+        }
+        val words = wordsProvider(page)
+        val range = sliceRangeFor(page, sel, words)
+        val (startPt, endPt) = endpoints(sel)
+        pv.updateSelectionSlice(
+            words, range,
+            showStart = page == startPt.page,
+            showEnd = page == endPt.page,
+            global = startPt.page != endPt.page
+        )
+    }
+
+    /** Refreshes one page's selection slice after its words finished loading. */
+    fun refreshSelectionPage(page: Int) {
+        if (attachedHolders.any { it.bindingAdapterPosition == page }) {
+            applySelectionToAttached(page)
+        } else if (inSelectionRange(page)) {
+            notifyPageChanged(page)
+        }
+    }
+
+    fun clearExternalLoupes() {
+        attachedHolders.forEach { it.pageView.setExternalLoupe(0f, 0f, false) }
+    }
+
+    /** Live local-drag sync: the page view is authoritative until the host takes over. */
+    fun updateLocalDragPoint(page: Int, isStart: Boolean, fixedIdx: Int, index: Int) {
+        if (hostDragActive) return
+        val sel = globalSel
+        if (sel == null) {
+            globalSel = GlobalSel(SelPoint(page, fixedIdx), SelPoint(page, index), isStart)
+        } else {
+            sel.fixed = SelPoint(page, fixedIdx)
+            sel.focus = SelPoint(page, index)
+            sel.focusIsStart = isStart
+        }
+    }
+
+    /** Per-page slices of the whole selection, for copy/highlight/popup anchoring. */
+    fun selectionSlices(): List<SelectionSlice> {
+        val sel = globalSel ?: return emptyList()
+        val (startPt, endPt) = endpoints(sel)
+        val out = ArrayList<SelectionSlice>()
+        for (page in startPt.page..endPt.page) {
+            val words = wordsProvider(page)
+            val range = sliceRangeFor(page, sel, words) ?: continue
+            out.add(
+                SelectionSlice(
+                    page = page,
+                    words = words,
+                    startIdx = range.first,
+                    endIdx = range.second,
+                    lines = TextSelection.lineRects(words, range.first, range.second),
+                    text = words.subList(range.first, range.second + 1).joinToString(" ") { it.text }
+                )
+            )
+        }
+        return out
+    }
+
+    /** First page inside the selection whose words are not loaded yet, or null. */
+    fun selectionMissingWordsPage(): Int? {
+        val sel = globalSel ?: return null
+        val (a, b) = endpoints(sel)
+        for (page in a.page..b.page) {
+            if (wordsProvider(page).isEmpty()) return page
+        }
+        return null
+    }
+
+    fun pageViewFor(page: Int): PdfPageView? =
+        attachedHolders.firstOrNull { it.bindingAdapterPosition == page }?.pageView
+
+    /**
+     * The attached page under a raw screen point, with the point in page-normalized
+     * coordinates (outside 0..1 when the finger is past the page's top/bottom edge, which is
+     * what edge auto-scroll needs). Falls back to the vertically nearest attached page.
+     */
+    fun pageViewAtRaw(rawX: Float, rawY: Float): Triple<Int, PdfPageView, FloatArray>? {
+        val s = zoomScale.invoke().coerceAtLeast(1f)
+        var best: Triple<Int, PdfPageView, FloatArray>? = null
+        var bestDist = Float.MAX_VALUE
+        for (holder in attachedHolders) {
+            val page = holder.bindingAdapterPosition
+            if (page == RecyclerView.NO_POSITION) continue
+            val pv = holder.pageView
+            if (pv.width <= 0 || pv.height <= 0) continue
+            val loc = IntArray(2)
+            pv.getLocationOnScreen(loc)
+            val nx = (rawX - loc[0]) / (pv.width * s).coerceAtLeast(1f)
+            val ny = (rawY - loc[1]) / (pv.height * s).coerceAtLeast(1f)
+            if (nx in 0f..1f && ny in 0f..1f) return Triple(page, pv, floatArrayOf(nx, ny))
+            val distY = when {
+                ny < 0f -> -ny
+                ny > 1f -> ny - 1f
+                else -> 0f
+            }
+            if (distY < bestDist) {
+                bestDist = distY
+                best = Triple(page, pv, floatArrayOf(nx, ny))
+            }
+        }
+        return best
     }
 
     fun setAnnotations(all: List<AnnotationEntity>) {
@@ -230,9 +427,19 @@ class PdfPageAdapter(
                 if (pos != RecyclerView.NO_POSITION) onSelectionUpdated(pos, text, lines, pt)
             }
             pv.onSelectionCleared = onSelectionCleared
-            pv.onSelectionRangeChanged = { start, end ->
+            pv.onHandleDragPoint = { isStart, fixedIdx, index ->
                 val pos = bindingAdapterPosition
-                if (pos != RecyclerView.NO_POSITION && pos == activeSelPage) activeSelRange = start to end
+                if (pos != RecyclerView.NO_POSITION) updateLocalDragPoint(pos, isStart, fixedIdx, index)
+            }
+            pv.onHandleCrossedEdge = { forward, isStart, fixedIdx, index, gnx, gny, rawX, rawY ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onSelectionCrossedEdge(forward, pos, isStart, fixedIdx, index, gnx, gny, rawX, rawY)
+                }
+            }
+            pv.onGlobalHandleGrabbed = { isStart, gnx, gny, rawX, rawY ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onGlobalHandleGrab(pos, isStart, gnx, gny, rawX, rawY)
             }
             pv.onCommentPlaced = { nx, ny ->
                 val pos = bindingAdapterPosition
@@ -268,7 +475,9 @@ class PdfPageAdapter(
             val pageAnns = annotationsByPage[pageIndex].orEmpty()
             val pageMatches = matchesByPage[pageIndex].orEmpty()
             val pageGroups = highlightGroupsByPage[pageIndex].orEmpty()
-            val isSelPage = pageIndex == activeSelPage
+            val sel = globalSel
+            val inSel = sel != null && inSelectionRange(pageIndex)
+            val isSelPage = inSel
             val notePoint = pendingNote?.takeIf { it.first == pageIndex }?.let { it.second to it.third }
             val estAspect = engine.getEstimatedAspect(pageIndex)
             // Size to the page's own measured width (correct after rotation/fold/resize),
@@ -279,13 +488,19 @@ class PdfPageAdapter(
             val exact = engine.getCachedBitmap(pageIndex, targetW)
             val fallback = exact ?: engine.getBestCachedBitmap(pageIndex, targetW)
 
+            val selWords = if (inSel) wordsProvider(pageIndex) else emptyList()
+            val selRange = if (inSel && sel != null) sliceRangeFor(pageIndex, sel, selWords) else null
+            val selEndpoints = sel?.let { endpoints(it) }
             pv.setPageData(
                 fallback, estAspect, readingMode, opacityPct, pageAnns, activeAnnotationId,
                 pageMatches,
-                if (isSelPage) activeSelWords else emptyList(),
-                if (isSelPage) activeSelRange else null,
+                selWords,
+                selRange,
                 notePoint,
-                pageGroups
+                pageGroups,
+                showStartHandle = pageIndex == selEndpoints?.first?.page,
+                showEndHandle = pageIndex == selEndpoints?.second?.page,
+                selectionGlobal = selEndpoints != null && selEndpoints.first.page != selEndpoints.second.page
             )
 
             if (exact == null) {

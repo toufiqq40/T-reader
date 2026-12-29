@@ -47,6 +47,13 @@ class PdfRenderEngine(
     // Stored once so it stays readable after the renderer is closed
     val pageCount: Int = renderer.pageCount
 
+    /**
+     * Optional overlay (embedded annotation/form appearances) composited over the platform
+     * render. Called inside the render lock on [Dispatchers.IO]; the returned bitmap is
+     * recycled by the engine. Return null for pages with nothing to overlay.
+     */
+    var annotationOverlayProvider: (suspend (Int, Int, Int) -> Bitmap?)? = null
+
     private val mutex = Mutex()
     private val aspectCache = ConcurrentHashMap<Int, Float>()
     @Volatile private var closed = false
@@ -117,6 +124,23 @@ class PdfRenderEngine(
                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).drawColor(Color.WHITE)
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                annotationOverlayProvider?.let { provider ->
+                    try {
+                        val overlay = provider(pageIndex, width, height)
+                        if (overlay != null) {
+                            if (overlay.width != width || overlay.height != height) {
+                                val scaled = Bitmap.createScaledBitmap(overlay, width, height, true)
+                                Canvas(bitmap).drawBitmap(scaled, 0f, 0f, null)
+                                scaled.recycle()
+                            } else {
+                                Canvas(bitmap).drawBitmap(overlay, 0f, 0f, null)
+                            }
+                            overlay.recycle()
+                        }
+                    } catch (_: Exception) {
+                        // Overlays are decorative beside the page itself; never fail a render.
+                    }
+                }
                 // Cache under the requested width (even if the pixel cap shrank the bitmap,
                 // so repeat requests hit) and record it so getBestCachedBitmap need not
                 // snapshot() the whole cache on every bind.

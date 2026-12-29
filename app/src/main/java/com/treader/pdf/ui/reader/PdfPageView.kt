@@ -63,6 +63,19 @@ class PdfPageView @JvmOverloads constructor(
     private var lastFingerY = 0f
     private var pendingLongPressDrag = false
     private var loupeActive = false
+    // Cross-page selection: true when this page's slice belongs to a multi-page selection.
+    // Handle grabs then go straight to the host (activity) drag, which owns the finger
+    // across pages; the local drag below only runs for single-page selections.
+    private var selectionGlobal = false
+    private var showStartHandle = true
+    private var showEndHandle = true
+    // Loupe driven externally by the host during a cross-page handle drag (page-normalized).
+    private var externalLoupeActive = false
+    private var externalLoupeNx = 0f
+    private var externalLoupeNy = 0f
+    // Edge-crossing latch during a local handle drag: null = inside, true = past the bottom
+    // edge (next page), false = past the top edge (previous page).
+    private var crossedEdgeForward: Boolean? = null
 
     // ---- Cached drawing geometry -------------------------------------------------------------
     // onDraw used to rebuild union Paths (Path.op) and parse colours for every highlight on
@@ -148,6 +161,16 @@ class PdfPageView @JvmOverloads constructor(
     var onSelectionRangeChanged: ((start: Int, end: Int) -> Unit)? = null
     /** Fired when a selection handle grab starts/stops, so the host can hide/show its popup. */
     var onSelectionDragStateChanged: ((dragging: Boolean) -> Unit)? = null
+    /** Live (isStart, fixedIdx, index) while a local handle drag moves within this page. */
+    var onHandleDragPoint: ((isStart: Boolean, fixedIdx: Int, index: Int) -> Unit)? = null
+    /**
+     * The finger target left this page's bounds during a local drag: the host should take
+     * over the gesture and continue the selection on the neighbouring page. [forward] means
+     * past the bottom edge (next page); grab offsets are page-normalized.
+     */
+    var onHandleCrossedEdge: ((forward: Boolean, isStart: Boolean, fixedIdx: Int, index: Int, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit)? = null
+    /** A handle of a multi-page selection was grabbed; the host owns this drag. */
+    var onGlobalHandleGrabbed: ((isStart: Boolean, grabNormX: Float, grabNormY: Float, rawX: Float, rawY: Float) -> Unit)? = null
     var onCommentPlaced: ((nx: Float, ny: Float) -> Unit)? = null
     var onCommentMoved: ((AnnotationEntity, nx: Float, ny: Float) -> Unit)? = null
     var onPendingNoteMoved: ((nx: Float, ny: Float) -> Unit)? = null
@@ -242,7 +265,10 @@ class PdfPageView @JvmOverloads constructor(
         words: List<WordToken>,
         selectedRange: Pair<Int, Int>?,
         pendingNote: Pair<Float, Float>? = null,
-        highlightGroupsOverride: List<List<AnnotationEntity>>? = null
+        highlightGroupsOverride: List<List<AnnotationEntity>>? = null,
+        showStartHandle: Boolean = true,
+        showEndHandle: Boolean = true,
+        selectionGlobal: Boolean = false
     ) {
         val nextAspect = if (bmp != null && bmp.width > 0) {
             bmp.height.toFloat() / bmp.width.toFloat()
@@ -275,6 +301,9 @@ class PdfPageView @JvmOverloads constructor(
             selEndIdx = -1
         }
         pendingNotePoint = pendingNote
+        this.showStartHandle = showStartHandle
+        this.showEndHandle = showEndHandle
+        this.selectionGlobal = selectionGlobal
 
         pathsDirty = true
         rebuildSelectionCache()
@@ -285,6 +314,40 @@ class PdfPageView @JvmOverloads constructor(
             beginHandleDragFromFinger()
         }
         if (aspectChanged) requestLayout()
+        invalidate()
+    }
+
+    /**
+     * Updates only the selection slice (no bitmap/annotation rebind) so the host can follow a
+     * cross-page handle drag frame by frame without cancelling page renders.
+     */
+    fun updateSelectionSlice(
+        words: List<WordToken>,
+        range: Pair<Int, Int>?,
+        showStart: Boolean,
+        showEnd: Boolean,
+        global: Boolean
+    ) {
+        pageWords = words
+        showStartHandle = showStart
+        showEndHandle = showEnd
+        selectionGlobal = global
+        if (range != null && words.isNotEmpty()) {
+            selStartIdx = range.first.coerceIn(0, words.lastIndex)
+            selEndIdx = range.second.coerceIn(selStartIdx, words.lastIndex)
+        } else {
+            selStartIdx = -1
+            selEndIdx = -1
+        }
+        rebuildSelectionCache()
+        invalidate()
+    }
+
+    /** Shows/hides the externally driven loupe (cross-page drags are owned by the host). */
+    fun setExternalLoupe(nx: Float, ny: Float, active: Boolean) {
+        externalLoupeActive = active
+        externalLoupeNx = nx
+        externalLoupeNy = ny
         invalidate()
     }
 
@@ -428,8 +491,10 @@ class PdfPageView @JvmOverloads constructor(
         // Handles anchor to the edge WORD's own box, not the joined line box: the joined box
         // is stretched halfway into the next line, which made the caret bars visibly taller
         // than the selected text (and taller still next to formulas with mixed symbol sizes).
-        startWordViewRect = TextSelection.handleWordRect(pageWords, start)?.let { toView(it) }
-        endWordViewRect = TextSelection.handleWordRect(pageWords, end)?.let { toView(it) }
+        // Intermediate pages of a multi-page selection show the band but no handles: the two
+        // grips live only on the pages holding the selection's endpoints.
+        startWordViewRect = if (showStartHandle) TextSelection.handleWordRect(pageWords, start)?.let { toView(it) } else null
+        endWordViewRect = if (showEndHandle) TextSelection.handleWordRect(pageWords, end)?.let { toView(it) } else null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -502,7 +567,7 @@ class PdfPageView @JvmOverloads constructor(
         }
 
         // Acrobat-style magnifier loupe while a handle is being dragged (only once moving)
-        if (draggingHandle && loupeActive) drawLoupe(canvas)
+        if ((draggingHandle && loupeActive) || externalLoupeActive) drawLoupe(canvas)
 
         // Pending comment icon (draggable anywhere before saving!)
         pendingNotePoint?.let { (nx, ny) ->
@@ -606,6 +671,43 @@ class PdfPageView @JvmOverloads constructor(
         return minOf(hypot(dx, dy), hypot(x - edgeX, y - wordView.bottom))
     }
 
+    /**
+     * Multi-page selection: a grab on whichever handle this page shows goes straight to the
+     * host, which owns the finger across pages. Returns true when a handle was grabbed; the
+     * caller then deliberately does NOT consume the DOWN so the RecyclerView/host receives
+     * the stream.
+     */
+    private fun tryGlobalHandleGrab(event: MotionEvent): Boolean {
+        if (selStartIdx < 0 || width <= 0) return false
+        val threshold = dp(26f) / zoomScale().coerceAtLeast(1f)
+        var bestIsStart = true
+        var bestDist = Float.MAX_VALUE
+        var bestRect: RectF? = null
+        startWordViewRect?.let { r ->
+            val d = handleDistance(event.x, event.y, r, true)
+            if (d < bestDist) { bestDist = d; bestIsStart = true; bestRect = r }
+        }
+        endWordViewRect?.let { r ->
+            val d = handleDistance(event.x, event.y, r, false)
+            if (d < bestDist) { bestDist = d; bestIsStart = false; bestRect = r }
+        }
+        val rect = bestRect ?: return false
+        if (bestDist > threshold) return false
+        val grabDxPx = event.x - (if (bestIsStart) rect.left else rect.right)
+        val grabDyPx = event.y - rect.centerY()
+        // Cancel the pending long-press timer: this view will not see the rest of the stream.
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        longPressDetector.onTouchEvent(cancel)
+        cancel.recycle()
+        onGlobalHandleGrabbed?.invoke(
+            bestIsStart,
+            grabDxPx / width.coerceAtLeast(1),
+            grabDyPx / height.coerceAtLeast(1),
+            event.rawX, event.rawY
+        )
+        return true
+    }
+
     private fun startHandleDrag(event: MotionEvent): Boolean {
         val startRect = startWordViewRect ?: return false
         val endRect = endWordViewRect ?: return false
@@ -621,6 +723,7 @@ class PdfPageView @JvmOverloads constructor(
         grabDy = event.y - edgeRect.centerY()
         fixedIdx = if (isStart) selEndIdx else selStartIdx
         draggingHandle = true
+        crossedEdgeForward = null
         loupeActive = false
         loupeAnchorX = if (isStart) edgeRect.left else edgeRect.right
         loupeAnchorY = edgeRect.centerY()
@@ -645,6 +748,7 @@ class PdfPageView @JvmOverloads constructor(
         grabDy = lastFingerY - edgeRect.centerY()
         fixedIdx = if (isStart) selEndIdx else selStartIdx
         draggingHandle = true
+        crossedEdgeForward = null
         loupeActive = false
         loupeAnchorX = caretX
         loupeAnchorY = edgeRect.centerY()
@@ -670,6 +774,25 @@ class PdfPageView @JvmOverloads constructor(
             invalidate()
             return
         }
+        // Finger target beyond this page's top/bottom edge: tell the host so it can take over
+        // the drag and continue the selection on the neighbouring page (cross-page drag).
+        // Checked before the unchanged-range return: at the edge the word stops changing,
+        // which is exactly when the crossing must fire (latched, so it fires once per exit).
+        val beyond = when {
+            targetY > height + dp(28f) -> true
+            targetY < -dp(28f) -> false
+            else -> null
+        }
+        if (beyond != null && beyond != crossedEdgeForward) {
+            crossedEdgeForward = beyond
+            onHandleCrossedEdge?.invoke(
+                beyond, draggingIsStart, fixedIdx, index,
+                grabDx / width.coerceAtLeast(1), grabDy / height.coerceAtLeast(1),
+                event.rawX, event.rawY
+            )
+        } else if (beyond == null) {
+            crossedEdgeForward = null
+        }
         val start = minOf(index, fixedIdx)
         val end = maxOf(index, fixedIdx)
         if (start == selStartIdx && end == selEndIdx) {
@@ -682,6 +805,7 @@ class PdfPageView @JvmOverloads constructor(
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
         onSelectionRangeChanged?.invoke(start, end)
+        onHandleDragPoint?.invoke(draggingIsStart, fixedIdx, index)
         emitSelection()
     }
 
@@ -697,8 +821,10 @@ class PdfPageView @JvmOverloads constructor(
         val loupeH = dp(74f) / zoom
         val margin = dp(6f) / zoom
         val offset = dp(30f) / zoom
-        val anchorX = loupeAnchorX.coerceIn(0f, width.toFloat())
-        val anchorY = loupeAnchorY.coerceIn(0f, height.toFloat())
+        val anchorX = (if (externalLoupeActive) externalLoupeNx * width.coerceAtLeast(1) else loupeAnchorX)
+            .coerceIn(0f, width.toFloat())
+        val anchorY = (if (externalLoupeActive) externalLoupeNy * height.coerceAtLeast(1) else loupeAnchorY)
+            .coerceIn(0f, height.toFloat())
         val cx = anchorX.coerceIn(
             loupeW / 2f + margin,
             (width - loupeW / 2f - margin).coerceAtLeast(loupeW / 2f + margin)
@@ -752,6 +878,7 @@ class PdfPageView @JvmOverloads constructor(
         cancel.recycle()
         val wasDraggingHandle = draggingHandle
         draggingHandle = false
+        crossedEdgeForward = null
         loupeActive = false
         fingerDown = false
         gestureLongPressed = false
@@ -865,6 +992,11 @@ class PdfPageView @JvmOverloads constructor(
         }
 
         // 1. Selection handles
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && selectionGlobal && tryGlobalHandleGrab(event)) {
+            // Host owns this drag across pages; do not consume the DOWN so the RecyclerView
+            // (and the activity's drag listener) receives the stream.
+            return false
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN && startHandleDrag(event)) {
             parent?.requestDisallowInterceptTouchEvent(true)
             return true
@@ -874,6 +1006,7 @@ class PdfPageView @JvmOverloads constructor(
                 MotionEvent.ACTION_MOVE -> dragHandle(event)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     draggingHandle = false
+                    crossedEdgeForward = null
                     loupeActive = false
                     gestureLongPressed = false
                     parent?.requestDisallowInterceptTouchEvent(false)

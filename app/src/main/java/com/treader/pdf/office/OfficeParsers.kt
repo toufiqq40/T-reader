@@ -165,7 +165,22 @@ object OfficeParsers {
     private data class OfficeTheme(
         val colors: Map<String, String> = emptyMap(),
         val majorFont: String? = null,
-        val minorFont: String? = null
+        val minorFont: String? = null,
+        val fillStyles: List<StyleFillTemplate> = emptyList(),
+        val lineStyles: List<StyleLineTemplate> = emptyList()
+    )
+
+    /**
+     * A theme format-scheme fill. A solid hex (or gradient stop) of "PHCLR" means
+     * "substitute with the shape style reference's colour", with [phMods] applied on top.
+     */
+    private data class StyleFillTemplate(val fill: PptxFill?, val phMods: List<Pair<String, Float>>)
+
+    private data class StyleLineTemplate(
+        val colorHex: String?, // null/"PHCLR" = take the reference colour (with phMods)
+        val widthPt: Float,
+        val dash: List<Float>,
+        val phMods: List<Pair<String, Float>>
     )
 
     private fun defaultSchemeColors(): Map<String, String> = mapOf(
@@ -203,8 +218,168 @@ object OfficeParsers {
                 ?.kid("latin")?.attr("typeface")
             val minor = root.descendants("minorFont").firstOrNull()
                 ?.kid("latin")?.attr("typeface")
-            OfficeTheme(colors, major, minor)
+            val forStyles = OfficeTheme(colors, major, minor)
+            val fillStyles = ArrayList<StyleFillTemplate>()
+            root.descendants("fillStyleLst").firstOrNull()?.kidsAll()?.forEach { entry ->
+                fillStyles.add(styleFillTemplate(entry, forStyles))
+            }
+            val lineStyles = ArrayList<StyleLineTemplate>()
+            root.descendants("lnStyleLst").firstOrNull()?.kidsAll()?.forEach { entry ->
+                lineStyles.add(styleLineTemplate(entry, forStyles))
+            }
+            OfficeTheme(colors, major, minor, fillStyles, lineStyles)
         }.getOrDefault(OfficeTheme(defaultSchemeColors()))
+    }
+
+    private fun colorModsOf(colorEl: Element?): List<Pair<String, Float>> {
+        if (colorEl == null) return emptyList()
+        val out = ArrayList<Pair<String, Float>>()
+        for (kid in colorEl.kidsAll()) {
+            val v = kid.attr("val")?.toFloatOrNull()?.div(100000f) ?: continue
+            when (kid.localName) {
+                "tint", "shade", "lumMod", "lumOff" -> out.add(kid.localName to v)
+            }
+        }
+        return out
+    }
+
+    private fun applyColorMods(hex: String, mods: List<Pair<String, Float>>): String {
+        var rgb = hexToRgb(hex) ?: return hex
+        for ((name, v) in mods) {
+            val cur = rgb
+            rgb = when (name) {
+                "tint" -> FloatArray(3) { i -> cur[i] + (1f - cur[i]) * v }
+                "shade" -> FloatArray(3) { i -> cur[i] * v }
+                "lumMod" -> FloatArray(3) { i -> cur[i] * v }
+                "lumOff" -> FloatArray(3) { i -> cur[i] + v }
+                else -> cur
+            }
+        }
+        return rgbToHex(rgb)
+    }
+
+    /** Preset dash patterns (a:prstDash) in units of the line width. */
+    private fun dashPatternFor(name: String?, widthPt: Float): List<Float> {
+        val w = widthPt.coerceAtLeast(0.75f)
+        fun m(vararg parts: Float): List<Float> = parts.map { it * w }
+        return when (name) {
+            "dash" -> m(3f, 3f)
+            "dot" -> m(1f, 2f)
+            "lgDash" -> m(6f, 3f)
+            "dashDot" -> m(3f, 2f, 1f, 2f)
+            "lgDashDot" -> m(6f, 2f, 1f, 2f)
+            "sysDash" -> m(3f, 1f)
+            "sysDot" -> m(1f, 1f)
+            "sysDashDot" -> m(3f, 1f, 1f, 1f)
+            else -> emptyList()
+        }
+    }
+
+    private fun styleFillTemplate(entry: Element, theme: OfficeTheme): StyleFillTemplate {
+        entry.kid("solidFill")?.let { solid ->
+            val scheme = solid.kid("schemeClr")
+            if (scheme?.attr("val") == "phClr") {
+                return StyleFillTemplate(PptxFill.Solid("PHCLR"), colorModsOf(scheme))
+            }
+            solidFillColor(solid, theme)?.let { return StyleFillTemplate(PptxFill.Solid(it), emptyList()) }
+        }
+        entry.kid("gradFill")?.let { grad ->
+            val stops = ArrayList<Pair<Float, String>>()
+            var phMods: List<Pair<String, Float>> = emptyList()
+            val gsKids = grad.kid("gsLst")?.kids("gs") ?: emptyList()
+            gsKids.forEachIndexed { index, gs ->
+                val pos = gs.attr("pos")?.toFloatOrNull()?.div(100000f)
+                    ?: if (gsKids.size > 1) index / (gsKids.size - 1).toFloat() else 0f
+                val solid = gs.kid("solidFill")
+                val scheme = solid?.kid("schemeClr")
+                val hex = if (scheme?.attr("val") == "phClr") {
+                    phMods = colorModsOf(scheme)
+                    "PHCLR"
+                } else {
+                    solidFillColor(solid ?: gs, theme) ?: "808080"
+                }
+                stops.add(pos.coerceIn(0f, 1f) to hex)
+            }
+            if (stops.isNotEmpty()) {
+                val angle = grad.kid("lin")?.attr("ang")?.toFloatOrNull()?.div(60000f) ?: 0f
+                return StyleFillTemplate(PptxFill.Gradient(stops.sortedBy { it.first }, angle), phMods)
+            }
+        }
+        entry.kid("pattFill")?.let { patt ->
+            solidFillColor(patt.descendant("solidFill"), theme)?.let {
+                return StyleFillTemplate(PptxFill.Solid(it), emptyList())
+            }
+        }
+        if (entry.kid("noFill") != null) return StyleFillTemplate(PptxFill.None, emptyList())
+        return StyleFillTemplate(null, emptyList())
+    }
+
+    private fun styleLineTemplate(entry: Element, theme: OfficeTheme): StyleLineTemplate {
+        val width = entry.attr("w")?.toFloatOrNull()?.div(12700f) ?: 0.75f
+        val solid = entry.kid("solidFill")
+        val scheme = solid?.kid("schemeClr")
+        val dash = dashPatternFor(entry.kid("prstDash")?.attr("val"), width)
+        return if (scheme?.attr("val") == "phClr") {
+            StyleLineTemplate("PHCLR", width, dash, colorModsOf(scheme))
+        } else {
+            StyleLineTemplate(solidFillColor(solid, theme), width, dash, emptyList())
+        }
+    }
+
+    private fun substitutePhFill(template: StyleFillTemplate, phHex: String?): PptxFill? {
+        val fill = template.fill ?: return phHex?.let { PptxFill.Solid(it) }
+        val resolved = applyColorMods(phHex ?: "808080", template.phMods)
+        return when (fill) {
+            is PptxFill.Solid -> if (fill.hex == "PHCLR") PptxFill.Solid(resolved) else fill
+            is PptxFill.Gradient -> PptxFill.Gradient(
+                fill.stops.map { (pos, hex) -> pos to if (hex == "PHCLR") resolved else hex },
+                fill.angleDeg
+            )
+            else -> fill
+        }
+    }
+
+    /**
+     * Resolves a shape's <a:style> fill/line references (theme format scheme) — most themed
+     * shapes carry their paint only there, so without this they render invisible. Returns
+     * (fill, line colour to width to dash); callers fall back to these when spPr has none.
+     */
+    private fun resolveStyleRefs(
+        shapeEl: Element,
+        theme: OfficeTheme?
+    ): Pair<PptxFill?, Triple<String?, Float, List<Float>>> {
+        val none = null to Triple<String?, Float, List<Float>>(null, 0f, emptyList())
+        if (theme == null) return none
+        val style = shapeEl.kid("style") ?: shapeEl.descendant("style") ?: return none
+        var fill: PptxFill? = null
+        style.kid("fillRef")?.let { ref ->
+            val idx = ref.attr("idx")?.toIntOrNull() ?: 0
+            if (idx == 0) {
+                fill = PptxFill.None
+            } else {
+                val phHex = ref.kid("schemeClr")?.let { resolveColorEl(it, theme) }
+                val tpl = theme.fillStyles.getOrNull(idx - 1)
+                fill = if (tpl != null) substitutePhFill(tpl, phHex) else phHex?.let { PptxFill.Solid(it) }
+            }
+        }
+        var line = Triple<String?, Float, List<Float>>(null, 0f, emptyList())
+        style.kid("lnRef")?.let { ref ->
+            val idx = ref.attr("idx")?.toIntOrNull() ?: 0
+            if (idx > 0) {
+                val phHex = ref.kid("schemeClr")?.let { resolveColorEl(it, theme) }
+                val tpl = theme.lineStyles.getOrNull(idx - 1)
+                if (tpl != null) {
+                    val color = when (tpl.colorHex) {
+                        "PHCLR" -> applyColorMods(phHex ?: "808080", tpl.phMods)
+                        else -> tpl.colorHex ?: phHex
+                    }
+                    line = Triple(color, tpl.widthPt, tpl.dash)
+                } else if (phHex != null) {
+                    line = Triple(phHex, 0.75f, emptyList())
+                }
+            }
+        }
+        return fill to line
     }
 
     /** Resolves a DrawingML colour element (srgbClr / sysClr / schemeClr / scrgbClr) to RRGGBB. */
@@ -310,12 +485,14 @@ object OfficeParsers {
         return null
     }
 
-    private fun parseLine(parent: Element, theme: OfficeTheme?): Pair<String?, Float> {
-        val ln = parent.kid("ln") ?: return null to 0f
+    private fun parseLine(parent: Element, theme: OfficeTheme?): Triple<String?, Float, List<Float>> {
+        val ln = parent.kid("ln") ?: return Triple(null, 0f, emptyList())
+        if (ln.kid("noFill") != null) return Triple(null, 0f, emptyList())
         val color = solidFillColor(ln.kid("solidFill"), theme)
         val width = ln.attr("w")?.toFloatOrNull()?.div(12700f)
             ?: if (color != null) 0.75f else 0f
-        return color to width
+        val dash = dashPatternFor(ln.kid("prstDash")?.attr("val"), width)
+        return Triple(color, width, dash)
     }
 
     private fun parseGeometry(parent: Element): Pair<String, List<PathSeg>> {
@@ -454,7 +631,7 @@ object OfficeParsers {
         val styleNames: Map<String, String>,
         val styles: Map<String, DocxStyleInfo>,
         val defaults: DocxParaDefaults,
-        val numbering: Map<Pair<String, String>, String>,
+        val numbering: Map<Pair<String, String>, Pair<String, String>>,
         val footnotes: Map<String, String> = emptyMap()
     )
 
@@ -634,24 +811,28 @@ object OfficeParsers {
         return Triple(names, infos, defaults)
     }
 
-    private fun parseDocxNumberingFull(bytes: ByteArray?): Map<Pair<String, String>, String> {
+    private fun parseDocxNumberingFull(bytes: ByteArray?): Map<Pair<String, String>, Pair<String, String>> {
         if (bytes == null) return emptyMap()
         val root = runCatching { parseXml(bytes).documentElement }.getOrNull() ?: return emptyMap()
-        val abstractFmt = HashMap<Pair<String, String>, String>()
+        // (numFmt, suffix after the last %n placeholder in lvlText, e.g. "." or ")")
+        val abstractFmt = HashMap<Pair<String, String>, Pair<String, String>>()
         for (abs in root.kids("abstractNum")) {
             val absId = abs.attr("w:abstractNumId") ?: continue
             for (lvl in abs.kids("lvl")) {
                 val ilvl = lvl.attr("w:ilvl") ?: "0"
                 val fmt = lvl.kid("numFmt")?.attr("w:val") ?: continue
-                abstractFmt[absId to ilvl] = fmt
+                val lvlText = lvl.kid("lvlText")?.attr("w:val").orEmpty()
+                val tail = lvlText.substringAfterLast('%', "").trimStart('1', '2', '3', '4', '5', '6', '7', '8', '9')
+                val suffix = tail.ifEmpty { "." }
+                abstractFmt[absId to ilvl] = fmt to suffix
             }
         }
-        val out = HashMap<Pair<String, String>, String>()
+        val out = HashMap<Pair<String, String>, Pair<String, String>>()
         for (num in root.kids("num")) {
             val numId = num.attr("w:numId") ?: continue
             val absId = num.kid("abstractNumId")?.attr("w:val") ?: continue
-            for ((key, fmt) in abstractFmt) {
-                if (key.first == absId) out[numId to key.second] = fmt
+            for ((key, value) in abstractFmt) {
+                if (key.first == absId) out[numId to key.second] = value
             }
         }
         return out
@@ -852,14 +1033,18 @@ object OfficeParsers {
                                 italic = rPr?.attr("i") == "1",
                                 sizePt = rPr?.attr("sz")?.toFloatOrNull()?.div(100f) ?: 0f,
                                 colorHex = fill,
+                                underline = rPr?.attr("u") != null && rPr?.attr("u") != "none",
                                 strike = rPr?.attr("strike") != null && rPr.attr("strike") != "noStrike",
-                                fontFamily = fontFamilyForType(rPr?.kid("latin")?.attr("typeface"))
+                                fontFamily = fontFamilyForType(rPr?.kid("latin")?.attr("typeface")),
+                                charSpacingPt = rPr?.attr("spc")?.toFloatOrNull()?.div(100f) ?: 0f
                             )
                         )
                     }
                     "br" -> runs.add(StyleRun("\n"))
                     "fld" -> child.kid("t")?.textContent.orEmpty()
                         .takeIf { it.isNotEmpty() }?.let { runs.add(StyleRun(it)) }
+                    "oMath", "m" -> collectMathText(child)
+                        .takeIf { it.isNotBlank() }?.let { runs.add(StyleRun(it, italic = true)) }
                 }
             }
             if (runs.isNotEmpty()) {
@@ -867,6 +1052,38 @@ object OfficeParsers {
             }
         }
         return out
+    }
+
+    /** Anchored drawings (wp:anchor with square/tight wrap) float beside the text: 1=left, 2=right. */
+    private fun docxFloatSide(el: Element): Int {
+        val anchor = el.descendant("anchor") ?: return 0
+        val wraps = anchor.kidsAll().any {
+            it.localName == "wrapSquare" || it.localName == "wrapTight" || it.localName == "wrapThrough"
+        }
+        if (!wraps) return 0
+        val posH = anchor.kid("positionH")
+        return when (posH?.kid("align")?.textContent?.trim()) {
+            "left" -> 1
+            "right" -> 2
+            "center" -> 0
+            else -> {
+                val off = posH?.kid("posOffset")?.textContent?.trim()?.toDoubleOrNull()?.let(::emuToPt)
+                when {
+                    off == null -> 0
+                    off < 72f -> 1
+                    off > 360f -> 2
+                    else -> 0
+                }
+            }
+        }
+    }
+
+    /** DrawingML source crop (a:srcRect) as [left, top, right, bottom] fractions, or null. */
+    private fun docxCropOf(el: Element): FloatArray? {
+        val srcRect = el.descendants("srcRect").firstOrNull() ?: return null
+        fun part(name: String): Float =
+            srcRect.attr(name)?.toFloatOrNull()?.div(100000f)?.coerceIn(0f, 0.95f) ?: 0f
+        return floatArrayOf(part("l"), part("t"), part("r"), part("b"))
     }
 
     private fun parseDocxDrawing(
@@ -878,6 +1095,8 @@ object OfficeParsers {
         val ext = drawingExtentPt(el)
         val widthPt = ext?.first
         val heightPt = ext?.second
+        val floatSide = docxFloatSide(el)
+        val crop = docxCropOf(el)
         fun resolveMedia(rid: String): String? = rels[rid]?.let { resolvePath(baseDir, it) }
 
         // SmartArt diagram (data part referenced from the drawingML).
@@ -929,12 +1148,20 @@ object OfficeParsers {
             }
             if (paras.isNotEmpty()) {
                 val spPr = el.descendant("spPr")
-                val fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
-                val (lineHex, lineW) = spPr?.let { parseLine(it, ctx.theme) } ?: (null to 0f)
+                var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
+                var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
+                    ?: Triple(null, 0f, emptyList<String>())
+                if (fill == null || lineHex == null) {
+                    val (styleFill, styleLine) = resolveStyleRefs(el, ctx.theme)
+                    if (fill == null) fill = styleFill
+                    if (lineHex == null) {
+                        lineHex = styleLine.first; lineW = styleLine.second; lineDash = styleLine.third
+                    }
+                }
                 val (geometry, pathSegs) = spPr?.let { parseGeometry(it) } ?: ("rect" to emptyList())
                 return listOf(
                     DocSegment.ShapeBlock(
-                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras)
+                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide)
                     )
                 )
             }
@@ -945,12 +1172,20 @@ object OfficeParsers {
             val paras = txBodies.flatMap { parseDrawingTextParagraphs(it, ctx.theme) }
             if (paras.isNotEmpty()) {
                 val spPr = el.descendant("spPr")
-                val fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
-                val (lineHex, lineW) = spPr?.let { parseLine(it, ctx.theme) } ?: (null to 0f)
+                var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) ?: "" } }
+                var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
+                    ?: Triple(null, 0f, emptyList<String>())
+                if (fill == null || lineHex == null) {
+                    val (styleFill, styleLine) = resolveStyleRefs(el, ctx.theme)
+                    if (fill == null) fill = styleFill
+                    if (lineHex == null) {
+                        lineHex = styleLine.first; lineW = styleLine.second; lineDash = styleLine.third
+                    }
+                }
                 val (geometry, pathSegs) = spPr?.let { parseGeometry(it) } ?: ("rect" to emptyList())
                 return listOf(
                     DocSegment.ShapeBlock(
-                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras)
+                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide)
                     )
                 )
             }
@@ -960,7 +1195,13 @@ object OfficeParsers {
             ?: el.descendants("imagedata").firstOrNull()?.attr("r:id")
         if (imageRel != null) {
             resolveMedia(imageRel)?.let { path ->
-                return listOf(DocSegment.Image(DocBlock.Image(path, widthPt, heightPt)))
+                val img = DocBlock.Image(
+                    path, widthPt, heightPt,
+                    cropL = crop?.get(0) ?: 0f, cropT = crop?.get(1) ?: 0f,
+                    cropR = crop?.get(2) ?: 0f, cropB = crop?.get(3) ?: 0f,
+                    floatSide = floatSide
+                )
+                return listOf(DocSegment.Image(img))
             }
         }
         // Fallback: any text inside the drawing.
@@ -1031,14 +1272,28 @@ object OfficeParsers {
 
         var bullet = false
         var numbered = false
+        var numFormat: String? = null
+        var numSuffix = "."
         var listLevel = 0
         val numPr = pPr?.kid("numPr")
         val numId = numPr?.kid("numId")?.attr("w:val") ?: styleDef.numId
         val ilvl = numPr?.kid("ilvl")?.attr("w:val") ?: styleDef.ilvl ?: "0"
         listLevel = ilvl.toIntOrNull() ?: 0
         if (numId != null) {
-            val fmt = ctx.numbering[numId to ilvl]
-            if (fmt == "bullet") bullet = true else if (fmt != null) numbered = true
+            val info = ctx.numbering[numId to ilvl]
+            if (info?.first == "bullet") {
+                bullet = true
+            } else if (info != null) {
+                numbered = true
+                numFormat = when (info.first) {
+                    "lowerLetter" -> "lowerLetter"
+                    "upperLetter" -> "upperLetter"
+                    "lowerRoman" -> "lowerRoman"
+                    "upperRoman" -> "upperRoman"
+                    else -> "decimal"
+                }
+                numSuffix = info.second
+            }
         }
         if (styleId.contains("ListBullet", true) || styleName.contains("list bullet", true)) bullet = true
         if (styleId.contains("ListNumber", true) || styleName.contains("list number", true) || styleName.contains("list paragraph", true)) {
@@ -1063,7 +1318,9 @@ object OfficeParsers {
                             numbered = numbered,
                             level = listLevel,
                             leftIndentPt = leftIndent,
-                            footnotes = pendingNotes.toList()
+                            footnotes = pendingNotes.toList(),
+                            numFormat = numFormat,
+                            numSuffix = numSuffix
                         )
                     )
                 )
@@ -1098,9 +1355,19 @@ object OfficeParsers {
                     }
                     "hyperlink", "smartTag", "sdt", "sdtContent", "ins" -> walkInline(child)
                     "AlternateContent" -> {
-                        val fallback = child.kid("Fallback")
-                        if (fallback != null) walkInline(fallback)
-                        else child.kid("Choice")?.let(::walkInline)
+                        // Exactly one branch may render. Prefer the Choice (DrawingML shapes,
+                        // equations) when it holds content we understand; the Fallback is the
+                        // same content in legacy VML/picture form.
+                        val choice = child.kid("Choice")
+                        val choiceUsable = choice != null && (
+                            choice.descendants("drawing").isNotEmpty() ||
+                                choice.descendants("pict").isNotEmpty() ||
+                                choice.descendants("oMath").isNotEmpty())
+                        when {
+                            choiceUsable -> walkInline(choice!!)
+                            child.kid("Fallback") != null -> walkInline(child.kid("Fallback")!!)
+                            choice != null -> walkInline(choice)
+                        }
                     }
                     "drawing", "pict" -> {
                         flush()
@@ -1172,7 +1439,8 @@ object OfficeParsers {
             colorHex = base.colorHex,
             underline = base.underline ?: false,
             strike = base.strike ?: false,
-            fontFamily = base.fontFamily
+            fontFamily = base.fontFamily,
+            charSpacingPt = rPr?.kid("spacing")?.attr("w:val")?.toFloatOrNull()?.div(20f) ?: 0f
         )
         return DocxRunParsed.Text(run)
     }
@@ -1226,6 +1494,20 @@ object OfficeParsers {
     ): DocBlock.Table? {
         val weights = tbl.kid("tblGrid")?.kids("gridCol")
             ?.mapNotNull { it.attr("w:w")?.toFloatOrNull() } ?: emptyList()
+
+        fun borderOf(container: Element?): Pair<String?, Float> {
+            if (container == null) return null to 0f
+            for (side in listOf("top", "left", "bottom", "right", "insideH", "insideV")) {
+                val b = container.kid(side) ?: continue
+                val v = b.attr("w:val")
+                if (v == "nil" || v == "none") continue
+                val color = b.attr("w:color")?.takeIf { it.length == 6 && hexToRgb(it) != null }
+                val w = b.attr("w:sz")?.toFloatOrNull()?.div(8f) ?: 0.5f
+                if (color != null || w > 0f) return color to w
+            }
+            return null to 0f
+        }
+        val (tblBorderHex, tblBorderW) = borderOf(tbl.kid("tblPr")?.kid("tblBorders"))
         val rows = ArrayList<List<DocTableCell>>()
         for (tr in tbl.kids("tr")) {
             val cells = ArrayList<DocTableCell>()
@@ -1253,7 +1535,14 @@ object OfficeParsers {
                         }
                     }
                 }
-                cells.add(DocTableCell(paragraphs, images, fill, gridSpan, covered))
+                val (cellBorderHex, cellBorderW) = borderOf(tcPr?.kid("tcBorders"))
+                cells.add(
+                    DocTableCell(
+                        paragraphs, images, fill, gridSpan, covered,
+                        borderHex = cellBorderHex ?: tblBorderHex,
+                        borderWidthPt = if (cellBorderHex != null) cellBorderW else tblBorderW
+                    )
+                )
             }
             if (cells.isNotEmpty()) rows.add(cells)
         }
@@ -1610,7 +1899,8 @@ object OfficeParsers {
         out: MutableList<PptxItem>,
         baseDir: String,
         transform: GroupTransform,
-        decorative: Boolean
+        decorative: Boolean,
+        inheritedFill: PptxFill? = null
     ) {
         fun resolveMedia(rid: String): String? =
             rels[rid]?.let { resolvePath(baseDir, it) }
@@ -1624,8 +1914,17 @@ object OfficeParsers {
                         ?: ph?.let { placeholders[phKey(it)]?.rect }
                         ?: continue
                     val rect = transform.map(rawRect)
-                    val fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) } }
-                    val (lineHex, lineW) = spPr?.let { parseLine(it, ctx.theme) } ?: (null to 0f)
+                    var fill = spPr?.let { parseFill(it, ctx.theme) { resolveMedia(it) } }
+                    var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
+                        ?: Triple(null, 0f, emptyList<String>())
+                    if (fill == null || lineHex == null) {
+                        val (styleFill, styleLine) = resolveStyleRefs(child, ctx.theme)
+                        if (fill == null) fill = styleFill
+                        if (lineHex == null) {
+                            lineHex = styleLine.first; lineW = styleLine.second; lineDash = styleLine.third
+                        }
+                    }
+                    if (fill == null) fill = inheritedFill
                     val (geometry, pathSegs) = spPr?.let { parseGeometry(it) }
                         ?: ("rect" to emptyList())
                     if (child.descendant("oleObj") != null) {
@@ -1665,6 +1964,7 @@ object OfficeParsers {
                         pathSegs.isNotEmpty() || geometry != "rect"
                     if (paragraphs.isEmpty() && !hasVisual) continue
                     val bodyPr = txBody?.kid("bodyPr")
+                    val overflowText = bodyPr?.attr("wrap") == "none" || bodyPr?.kid("spAutoSize") != null
                     fun inset(name: String, defaultPt: Float): Float =
                         bodyPr?.attr(name)?.toDoubleOrNull()?.let(::emuToPt) ?: defaultPt
                     val anchor = when (bodyPr?.attr("anchor")) {
@@ -1687,7 +1987,9 @@ object OfficeParsers {
                             pathSegs = pathSegs,
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
-                            flipV = rect.flipV
+                            flipV = rect.flipV,
+                            lineDash = lineDash,
+                            overflowText = overflowText
                         )
                     )
                 }
@@ -1697,10 +1999,15 @@ object OfficeParsers {
                     val embed = child.descendants("blip").firstOrNull()?.attr("r:embed")
                     if (embed != null) {
                         val target = rels[embed] ?: continue
+                        val srcRect = child.kid("spPr")?.kid("blipFill")?.kid("srcRect")
+                        fun cropPart(name: String): Float =
+                            srcRect?.attr(name)?.toFloatOrNull()?.div(100000f)?.coerceIn(0f, 0.95f) ?: 0f
                         out.add(
                             PptxItem.Image(
                                 rect.x, rect.y, rect.w, rect.h, resolvePath(baseDir, target),
-                                rect.rotDeg, rect.flipH, rect.flipV
+                                rect.rotDeg, rect.flipH, rect.flipV,
+                                cropL = cropPart("l"), cropT = cropPart("t"),
+                                cropR = cropPart("r"), cropB = cropPart("b")
                             )
                         )
                     } else if (child.descendant("mediaFile") != null) {
@@ -1737,25 +2044,51 @@ object OfficeParsers {
                     val tbl = child.descendant("tbl") ?: continue
                     val colWidths = tbl.kid("tblGrid")?.kids("gridCol")
                         ?.mapNotNull { it.attr("w")?.toDoubleOrNull()?.let(::emuToPt) } ?: emptyList()
+                    val tblPr = tbl.kid("tblPr")
+                    val firstRow = tblPr?.attr("firstRow") == "1"
+                    val bandRow = tblPr?.attr("bandRow") == "1"
+                    val accent1 = ctx.theme?.colors?.get("accent1") ?: "4472C4"
                     val rows = ArrayList<List<PptxTableCell>>()
                     val rowHeights = ArrayList<Float>()
-                    for (tr in tbl.kids("tr")) {
+                    for ((rowIndex, tr) in tbl.kids("tr").withIndex()) {
                         tr.attr("h")?.toDoubleOrNull()?.let(::emuToPt)?.let(rowHeights::add)
                         val cells = ArrayList<PptxTableCell>()
                         for (tc in tr.kids("tc")) {
                             val tcPr = tc.kid("tcPr")
-                            val fillHex = tcPr?.kid("solidFill")?.let { solidFillColor(it, ctx.theme) }
+                            var fillHex = tcPr?.kid("solidFill")?.let { solidFillColor(it, ctx.theme) }
+                            if (fillHex == null) {
+                                fillHex = when {
+                                    firstRow && rowIndex == 0 ->
+                                        applyColorMods(accent1, listOf("shade" to 0.72f))
+                                    bandRow && rowIndex % 2 == 1 ->
+                                        applyColorMods(accent1, listOf("tint" to 0.82f))
+                                    else -> null
+                                }
+                            }
                             val tx = tc.kid("txBody")
-                            val paragraphs = tx?.let {
+                            var paragraphs = tx?.let {
                                 parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f)
                             } ?: emptyList()
+                            if (firstRow && rowIndex == 0 && fillHex != null) {
+                                // Default table-style headers are white bold unless a run says otherwise.
+                                paragraphs = paragraphs.map { para ->
+                                    para.copy(runs = para.runs.map { run ->
+                                        if (run.colorHex == null) run.copy(colorHex = "FFFFFF", bold = true) else run
+                                    })
+                                }
+                            }
                             cells.add(
                                 PptxTableCell(
                                     paragraphs = paragraphs,
                                     fillHex = fillHex,
                                     gridSpan = tc.attr("gridSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                     rowSpan = tc.attr("rowSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
-                                    covered = tc.attr("hMerge") == "1" || tc.attr("vMerge") == "1"
+                                    covered = tc.attr("hMerge") == "1" || tc.attr("vMerge") == "1",
+                                    vAnchor = when (tcPr?.attr("anchor")) {
+                                        "ctr" -> 1
+                                        "b" -> 2
+                                        else -> 0
+                                    }
                                 )
                             )
                         }
@@ -1769,7 +2102,14 @@ object OfficeParsers {
                     val rawRect = xfrmRect(child) ?: continue
                     val rect = transform.map(rawRect)
                     val spPr = child.kid("spPr")
-                    var (lineHex, lineW) = spPr?.let { parseLine(it, ctx.theme) } ?: (null to 0f)
+                    var (lineHex, lineW, lineDash) = spPr?.let { parseLine(it, ctx.theme) }
+                        ?: Triple(null, 0f, emptyList<String>())
+                    if (lineHex == null) {
+                        val (_, styleLine) = resolveStyleRefs(child, ctx.theme)
+                        if (styleLine.first != null) {
+                            lineHex = styleLine.first; lineW = styleLine.second; lineDash = styleLine.third
+                        }
+                    }
                     if (lineHex == null) { lineHex = "404040"; lineW = 1f }
                     val txBody = child.kid("txBody")
                     val paragraphs = txBody?.let {
@@ -1788,29 +2128,37 @@ object OfficeParsers {
                             pathSegs = emptyList(),
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
-                            flipV = rect.flipV
+                            flipV = rect.flipV,
+                            lineDash = lineDash
                         )
                     )
                 }
                 "grpSp" -> {
                     val local = groupTransformOf(child)
+                    val grpFill = child.kid("spPr")
+                        ?.let { parseFill(it, ctx.theme) { resolveMedia(it) } } ?: inheritedFill
                     appendPptxShapes(
                         child, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                        baseDir, transform.compose(local), decorative
+                        baseDir, transform.compose(local), decorative, grpFill
                     )
                 }
                 "AlternateContent" -> {
-                    val fallback = child.kid("Fallback")
-                    if (fallback != null) {
+                    // The Fallback carries PowerPoint's own rendered shapes/picture for this
+                    // content (SmartArt, equations, SVG), so draw it first; the Choice is
+                    // newer markup we may only half-understand. Fall through to the Choice
+                    // when the Fallback produced nothing.
+                    val before = out.size
+                    child.kid("Fallback")?.let { fallback ->
                         appendPptxShapes(
                             fallback, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                            baseDir, transform, decorative
+                            baseDir, transform, decorative, inheritedFill
                         )
-                    } else {
+                    }
+                    if (out.size == before) {
                         child.kid("Choice")?.let { choice ->
                             appendPptxShapes(
                                 choice, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                                baseDir, transform, decorative
+                                baseDir, transform, decorative, inheritedFill
                             )
                         }
                     }
@@ -1874,6 +2222,18 @@ object OfficeParsers {
             pPr?.kid("buChar") != null -> false
             else -> def.numbered ?: false
         }
+        val (numFormat, numSuffix) = when (pPr?.kid("buAutoNum")?.attr("type")) {
+            "alphaLc" -> "lowerLetter" to "."
+            "alphaUc" -> "upperLetter" to "."
+            "romanLc" -> "lowerRoman" to "."
+            "romanUc" -> "upperRoman" to "."
+            "arabicParenR" -> "decimal" to ")"
+            "alphaLcParenR" -> "lowerLetter" to ")"
+            "alphaUcParenR" -> "upperLetter" to ")"
+            "romanLcParenR" -> "lowerRoman" to ")"
+            "romanUcParenR" -> "upperRoman" to ")"
+            else -> "decimal" to "."
+        }
         val spaceBefore = pPr?.kid("spcBef")?.kid("spcPt")?.attr("val")?.toFloatOrNull()
             ?.div(100f) ?: def.spaceBeforePt ?: 0f
         val spaceAfter = pPr?.kid("spcAft")?.kid("spcPt")?.attr("val")?.toFloatOrNull()
@@ -1882,50 +2242,68 @@ object OfficeParsers {
         val endSz = p.descendant("endParaRPr")?.attr("sz")?.toFloatOrNull()?.div(100f) ?: 0f
 
         val runs = ArrayList<StyleRun>()
-        for (child in p.kidsAll()) {
-            when (child.localName) {
-                "r" -> {
-                    val rPr = child.kid("rPr")
-                    val text = child.kid("t")?.textContent.orEmpty()
-                    if (text.isEmpty()) continue
-                    val size = (rPr?.attr("sz")?.toFloatOrNull()?.div(100f)
-                        ?: def.sizePt ?: endSz) * fontScale
-                    val bold = when (rPr?.attr("b")) {
-                        "1" -> true
-                        "0" -> false
-                        else -> def.bold ?: false
-                    }
-                    val italic = when (rPr?.attr("i")) {
-                        "1" -> true
-                        "0" -> false
-                        else -> def.italic ?: false
-                    }
-                    val fill = rPr?.kid("solidFill")?.let { solidFillColor(it, theme) }
-                        ?: def.colorHex
-                    runs.add(
-                        StyleRun(
-                            text = text,
-                            bold = bold,
-                            italic = italic,
-                            sizePt = size,
-                            colorHex = fill,
-                            strike = rPr?.attr("strike") != null && rPr?.attr("strike") != "noStrike",
-                            fontFamily = fontFamilyForType(rPr?.kid("latin")?.attr("typeface"))
+        fun walkRuns(container: Element) {
+            for (child in container.kidsAll()) {
+                when (child.localName) {
+                    "r" -> {
+                        val rPr = child.kid("rPr")
+                        val text = child.kid("t")?.textContent.orEmpty()
+                        if (text.isEmpty()) continue
+                        val size = (rPr?.attr("sz")?.toFloatOrNull()?.div(100f)
+                            ?: def.sizePt ?: endSz) * fontScale
+                        val bold = when (rPr?.attr("b")) {
+                            "1" -> true
+                            "0" -> false
+                            else -> def.bold ?: false
+                        }
+                        val italic = when (rPr?.attr("i")) {
+                            "1" -> true
+                            "0" -> false
+                            else -> def.italic ?: false
+                        }
+                        val fill = rPr?.kid("solidFill")?.let { solidFillColor(it, theme) }
+                            ?: def.colorHex
+                        runs.add(
+                            StyleRun(
+                                text = text,
+                                bold = bold,
+                                italic = italic,
+                                sizePt = size,
+                                colorHex = fill,
+                                strike = rPr?.attr("strike") != null && rPr?.attr("strike") != "noStrike",
+                                fontFamily = fontFamilyForType(rPr?.kid("latin")?.attr("typeface")),
+                                charSpacingPt = rPr?.attr("spc")?.toFloatOrNull()?.div(100f) ?: 0f
+                            )
                         )
-                    )
-                }
-                "fld" -> {
-                    val type = child.attr("type")
-                    val placeholder = when (type) {
-                        "slidenum" -> slideNumber.toString()
-                        "datetime" -> ""
-                        else -> child.kid("t")?.textContent.orEmpty()
                     }
-                    if (placeholder.isNotEmpty()) runs.add(StyleRun(placeholder))
+                    "fld" -> {
+                        val type = child.attr("type")
+                        val placeholder = when (type) {
+                            "slidenum" -> slideNumber.toString()
+                            "datetime" -> ""
+                            else -> child.kid("t")?.textContent.orEmpty()
+                        }
+                        if (placeholder.isNotEmpty()) runs.add(StyleRun(placeholder))
+                    }
+                    "br" -> runs.add(StyleRun("\n"))
+                    // Equations stored as Office Math (a14:m / m:oMath) inside the paragraph.
+                    "oMath", "m" -> {
+                        val text = collectMathText(child)
+                        if (text.isNotBlank()) runs.add(StyleRun(text, italic = true))
+                    }
+                    "AlternateContent" -> {
+                        val choice = child.kid("Choice")
+                        val target = if (choice != null && choice.descendants("oMath").isNotEmpty()) {
+                            choice
+                        } else {
+                            child.kid("Fallback") ?: choice
+                        }
+                        target?.let(::walkRuns)
+                    }
                 }
-                "br" -> runs.add(StyleRun("\n"))
             }
         }
+        walkRuns(p)
         return DocParagraph(
             runs = runs,
             headingLevel = headingLevel,
@@ -1936,7 +2314,9 @@ object OfficeParsers {
             bullet = bullet,
             numbered = numbered,
             level = level,
-            leftIndentPt = leftIndent
+            leftIndentPt = leftIndent,
+            numFormat = if (numbered) numFormat else null,
+            numSuffix = numSuffix
         )
     }
 }

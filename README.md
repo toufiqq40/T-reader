@@ -1,6 +1,15 @@
-# T-reader (v1.9.5)
+# T-reader (v1.9.6)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
+
+# T-reader (v1.9.6)
+
+## What's New in v1.9.6
+- **Selection handles travel across pages:** drag either marker past the top or bottom of its page and the selection keeps extending onto the next/previous page — the view auto-scrolls while you hold at the edge, the magnifier follows the moving handle, and the far handle stays put (like Acrobat). Copy/Highlight/Note now work on selections spanning several pages.
+- **PPTX renders completely:** theme style fills/outlines (fillRef/lnRef) so shapes no longer show up invisible, rotated/flipped/cropped pictures honour their transforms, table first-row/banding styles and vertical cell anchors are applied, equations (Office Math) show their text, connectors keep their dashes, auto-fit/overflow text boxes no longer wrap or shrink wrongly, and `a:b` list styles (a., i., IV., …) print correctly.
+- **DOCX renders completely:** floating pictures/text-boxes wrap surrounding text instead of pushing it down, cropped images crop, dashed shape outlines draw dashed, Word character spacing and list formats (a)/i./IV. with per-level counters, real tcBorders/tblBorders colours and widths on tables, and footnotes/endnotes now sit at the foot of the page with the separator rule (body text reserves room for them) instead of trailing inline.
+- **PDF annotations now show:** embedded annotation and form-field appearances (sticky notes' icons/text, highlights, stamps, filled form fields) are rendered by PDFBox and composited over the fast platform page render — only for pages that actually carry appearances, so plain PDFs stay exactly as fast as before.
+
 
 ## What's New in v1.6
 - **Selection handles that fit the text:** The two blue caret bars now span exactly the height of the edge word being dragged (word boxes use real font ascent/descent), instead of stretching halfway into the neighbouring line.
