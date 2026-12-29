@@ -3,6 +3,7 @@ package com.treader.pdf.pdf
 import android.content.Context
 import android.graphics.RectF
 import android.net.Uri
+import com.treader.pdf.TLog
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -428,7 +429,8 @@ class PdfTextEngine(
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     PdfTextEngine(PDDocument.load(stream, MemoryUsageSetting.setupMixed(32L * 1024 * 1024)))
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                TLog.w("PdfTextEngine", "open failed", e)
                 null
             } catch (_: OutOfMemoryError) {
                 null

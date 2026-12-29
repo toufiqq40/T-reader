@@ -2,6 +2,7 @@ package com.treader.pdf.pdf
 
 import android.content.Context
 import android.net.Uri
+import com.treader.pdf.TLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.FileInputStream
@@ -55,7 +56,8 @@ object FileHasher {
                             if (size > SAMPLE_SIZE * 2L) updateSample((size / 2L) - (SAMPLE_SIZE / 2L))
                             if (size > SAMPLE_SIZE.toLong()) updateSample((size - SAMPLE_SIZE).coerceAtLeast(0L))
                         }
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        TLog.w("FileHasher", "channel sampling failed; stream fallback", e)
                         // The channel path may have partially updated the digest; restart
                         // cleanly so the fallback fingerprint matches the primary path.
                         digest.reset()

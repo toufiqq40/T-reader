@@ -246,8 +246,8 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
 
     private fun cosColorInt(base: COSBase?): Int? {
         val arr = base as? COSArray ?: return null
-        val comps = ArrayList<Float>(arr.size)
-        for (i in 0 until arr.size) {
+        val comps = ArrayList<Float>(arr.size())
+        for (i in 0 until arr.size()) {
             val n = arr.get(i) as? COSNumber ?: return null
             comps.add(n.toFloat())
         }

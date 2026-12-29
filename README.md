@@ -1,6 +1,14 @@
-# T-reader (v1.9.9)
+# T-reader (v1.9.10)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
+
+## What's New in v1.9.10
+- **Indexing resumes where you left it:** the first-open word index now checkpoints its progress to disk (and flushes on close), so closing a half-indexed file and reopening it continues from the saved percentage instead of restarting at 0% — search and selection already work on the indexed pages while it finishes. Indexing only ever runs while the file is open; nothing runs in the background.
+- **Faster first open:** for native PDFs the file fingerprint now computes in parallel while the renderer opens (the first page no longer waits on the hash), and neighbouring pages prefetch into the bitmap cache so flings land on ready pages.
+- **PDFs show everything:** annotations saved without appearance streams (highlights, underlines, strikeouts, squiggles, squares/circles/lines, sticky notes, ink, free text, carets, polygons, sound/attachment icons, link borders, form fields) are now synthesised and drawn, rubber stamps render as labelled stamps, and modern compressed PDFs no longer slip past the annotation scan. Ligature glyphs (fi/fl/ff/…) are expanded so typeset text is searchable and copies as plain letters.
+- **DOCX shows everything:** reviewer comments (markers in the text + a Comments appendix), clickable external hyperlinks, internal links to bookmarks (Word TOC entries and cross-references jump correctly), page background colour, different-first-page headers/footers, and ruby phonetic text.
+- **PPTX slide-jump links** (agenda/TOC slides) now navigate to the target slide instead of producing dead links.
+- **Diagnostics:** failure paths that used to swallow errors silently now log in debug builds (release stays silent).
 
 ## What's New in v1.9.9
 - **Full audit & cleanup:** dead code and unused resources removed (unused drawables, an unused ConstraintLayout dependency, and unreachable helper/DAO/repository methods), keeping the codebase lean.

@@ -28,6 +28,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
+import com.treader.pdf.TLog
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
@@ -497,6 +498,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
+        TLog.e("Reader", "open failed: $message")
         if (renderEngine !== opened) opened?.close()
         binding.loadingOverlay.visibility = View.GONE
         Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
