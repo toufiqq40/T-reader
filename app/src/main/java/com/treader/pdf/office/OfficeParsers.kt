@@ -486,11 +486,13 @@ object OfficeParsers {
                 var rgb = base
                 colorEl.attr("w:tint")?.toFloatOrNull()?.let { raw ->
                     val t = normalizePercent(raw)
-                    rgb = FloatArray(3) { i -> rgb[i] + (1f - rgb[i]) * t }
+                    val cur = rgb
+                    rgb = FloatArray(3) { i -> cur[i] + (1f - cur[i]) * t }
                 }
                 colorEl.attr("w:shade")?.toFloatOrNull()?.let { raw ->
                     val s = normalizePercent(raw)
-                    rgb = FloatArray(3) { i -> rgb[i] * s }
+                    val cur = rgb
+                    rgb = FloatArray(3) { i -> cur[i] * s }
                 }
                 color = rgbToHex(rgb)
             }

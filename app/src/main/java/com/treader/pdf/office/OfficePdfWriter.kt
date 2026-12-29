@@ -408,7 +408,7 @@ object OfficePdfWriter {
                     val copy = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(copy)
                     canvas.drawColor(Color.WHITE)
-                    canvas.drawBitmap(bmp, 0f, 0f)
+                    canvas.drawBitmap(bmp, 0f, 0f, null)
                     copy
                 } else {
                     bmp
