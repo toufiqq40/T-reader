@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +14,8 @@ android {
         applicationId = "com.treader.pdf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "1.9.9"
+        versionCode = 23
+        versionName = "1.9.10"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -82,4 +84,10 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+// Surface full assertion messages in CI console output (the default format only
+// shows exception type + location, hiding expected/actual values).
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    testLogging.exceptionFormat = TestExceptionFormat.FULL
 }

@@ -3,6 +3,7 @@ package com.treader.pdf.office
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.treader.pdf.TLog
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import kotlinx.coroutines.Dispatchers
@@ -108,7 +109,8 @@ object OfficeConverter {
                 document.save(output)
             }
             isValidPdf(output)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            TLog.w("OfficeConverter", "conversion failed", e)
             false
         } catch (_: OutOfMemoryError) {
             false

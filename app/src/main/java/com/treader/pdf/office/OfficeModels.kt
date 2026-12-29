@@ -45,10 +45,22 @@ data class DocParagraph(
     /** Numbering format ("decimal", "lowerLetter", "upperRoman", …); null for non-lists. */
     val numFormat: String? = null,
     /** Suffix after the number ("." or ")"). */
-    val numSuffix: String = "."
+    val numSuffix: String = ".",
+    /** DOCX comment ids whose ranges overlap this paragraph, in order. */
+    val commentIds: List<String> = emptyList(),
+    /** Bookmark names (w:bookmarkStart) beginning in this paragraph (link destinations). */
+    val bookmarks: List<String> = emptyList()
 ) {
     val plainText: String get() = runs.joinToString("") { it.text }
 }
+
+/** A Word reviewer comment (word/comments.xml), anchored by ranges in the body. */
+data class DocComment(
+    val id: String,
+    val author: String = "",
+    val date: String = "",
+    val text: String
+)
 
 /** A vector path segment in normalized 0..1 shape coordinates (top-left origin). */
 sealed interface PathSeg {
@@ -179,7 +191,14 @@ data class DocxModel(
     val headerBlocks: List<DocBlock> = emptyList(),
     val footerBlocks: List<DocBlock> = emptyList(),
     val headerDistancePt: Float = 36f,
-    val footerDistancePt: Float = 36f
+    val footerDistancePt: Float = 36f,
+    /** Different-first-page header/footer (w:type="first" references under titlePg). */
+    val firstHeaderBlocks: List<DocBlock> = emptyList(),
+    val firstFooterBlocks: List<DocBlock> = emptyList(),
+    /** Reviewer comments; rendered as a "Comments" appendix (Word's print behaviour). */
+    val comments: List<DocComment> = emptyList(),
+    /** w:background colour (RRGGBB) painted behind every page, if the document sets one. */
+    val backgroundHex: String? = null
 )
 
 sealed interface PptxItem {

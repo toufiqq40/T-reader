@@ -2,6 +2,7 @@ package com.treader.pdf.data.backup
 
 import android.content.Context
 import android.net.Uri
+import com.treader.pdf.TLog
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.data.db.PdfDocumentEntity
@@ -97,11 +98,14 @@ object BackupManager {
                 .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }.toMutableMap()
 
             var insertedDocs = 0
+            var skippedMalformed = 0
             val docsArr = root.optJSONArray("documents") ?: JSONArray()
             for (i in 0 until docsArr.length()) {
-                val o = docsArr.optJSONObject(i) ?: continue
+                val o = docsArr.optJSONObject(i)
+                if (o == null) { skippedMalformed++; continue }
                 val hash = o.optString("fileHash")
-                if (hash.isBlank() || hash in knownHashes) continue
+                if (hash.isBlank()) { skippedMalformed++; continue }
+                if (hash in knownHashes) continue
                 repo.upsertDocumentRaw(
                     PdfDocumentEntity(
                         fileHash = hash,
@@ -122,10 +126,12 @@ object BackupManager {
             val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
             val bookmarksToInsert = mutableListOf<BookmarkEntity>()
             for (i in 0 until bmArr.length()) {
-                val o = bmArr.optJSONObject(i) ?: continue
+                val o = bmArr.optJSONObject(i)
+                if (o == null) { skippedMalformed++; continue }
                 val hash = o.optString("fileHash")
                 val page = o.optInt("pageIndex", -1)
-                if (hash.isBlank() || page < 0 || hash !in knownHashes) continue
+                if (hash.isBlank() || page < 0) { skippedMalformed++; continue }
+                if (hash !in knownHashes) continue
                 val pages = bookmarkPages.getOrPut(hash) { mutableSetOf() }
                 if (page in pages) continue
                 pages.add(page)
@@ -143,15 +149,17 @@ object BackupManager {
             val anArr = root.optJSONArray("annotations") ?: JSONArray()
             val annotationsToInsert = mutableListOf<AnnotationEntity>()
             for (i in 0 until anArr.length()) {
-                val o = anArr.optJSONObject(i) ?: continue
+                val o = anArr.optJSONObject(i)
+                if (o == null) { skippedMalformed++; continue }
                 val hash = o.optString("fileHash")
                 val page = o.optInt("pageIndex", -1)
-                if (hash.isBlank() || page < 0 || hash !in knownHashes) continue
+                if (hash.isBlank() || page < 0) { skippedMalformed++; continue }
+                if (hash !in knownHashes) continue
                 val lD = o.optDouble("left", Double.NaN)
                 val tD = o.optDouble("top", Double.NaN)
                 val rD = o.optDouble("right", Double.NaN)
                 val bD = o.optDouble("bottom", Double.NaN)
-                if (lD.isNaN() || tD.isNaN() || rD.isNaN() || bD.isNaN()) continue
+                if (lD.isNaN() || tD.isNaN() || rD.isNaN() || bD.isNaN()) { skippedMalformed++; continue }
                 val l = lD.toFloat()
                 val t = tD.toFloat()
                 val r = rD.toFloat()
@@ -181,6 +189,9 @@ object BackupManager {
             }
             if (annotationsToInsert.isNotEmpty()) repo.insertAnnotations(annotationsToInsert)
 
+            if (skippedMalformed > 0) {
+                TLog.w("Backup", "import skipped $skippedMalformed malformed entries")
+            }
             BackupResult(insertedDocs, bookmarksToInsert.size, annotationsToInsert.size)
         }
 }

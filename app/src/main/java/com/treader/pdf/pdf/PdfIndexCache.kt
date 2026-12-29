@@ -12,7 +12,11 @@ data class CachedPdfIndex(
     val pageCount: Int,
     val tocTree: List<TocNode>,
     val links: Map<Int, List<PageLink>>,
-    val wordsByPage: Map<Int, List<WordToken>>
+    val wordsByPage: Map<Int, List<WordToken>>,
+    /** Highest page index included in words/links; pageCount-1 when the build finished.
+     *  Older cache files (written before resumable indexing) have no field and are
+     *  complete by construction, hence the default in load(). */
+    val indexedThrough: Int
 )
 
 object PdfIndexCache {
@@ -67,7 +71,8 @@ object PdfIndexCache {
                 }
                 wordsMap[pageIdx] = list
             }
-            CachedPdfIndex(pageCount, toc, parseLinks(root.optJSONObject("links")), wordsMap)
+            CachedPdfIndex(pageCount, toc, parseLinks(root.optJSONObject("links")), wordsMap,
+                root.optInt("indexedThrough", pageCount - 1))
         } catch (_: Exception) {
             null
         } catch (_: OutOfMemoryError) {
@@ -81,11 +86,13 @@ object PdfIndexCache {
         pageCount: Int,
         tocTree: List<TocNode>,
         wordsByPage: Map<Int, List<WordToken>>,
-        links: Map<Int, List<PageLink>>
+        links: Map<Int, List<PageLink>>,
+        indexedThrough: Int = Int.MAX_VALUE
     ) = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject()
             root.put("pageCount", pageCount)
+            root.put("indexedThrough", indexedThrough.coerceAtMost(pageCount - 1))
             root.put("toc", serializeTocArray(tocTree))
             val wordsObj = JSONObject()
             for ((pageIdx, words) in wordsByPage) {

@@ -140,6 +140,27 @@ class PdfPageAdapter(
         notifyDataSetChanged()
     }
 
+    /** Warms the bitmap cache for pages near [page] so flings land on ready pages
+     *  instead of waiting on a fresh render. Attached pages are already rendering. */
+    fun prefetchAround(page: Int, radius: Int = 2) {
+        for (d in -radius..radius) {
+            val p = page + d
+            if (p !in 0 until itemCount) continue
+            if (attachedHolders.any { it.bindingAdapterPosition == p }) continue
+            if (engine.getBestCachedBitmap(p, lastBucketWidth) != null) continue
+            scope.launch {
+                try {
+                    engine.renderPage(p, lastBucketWidth)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                } catch (_: OutOfMemoryError) {
+                    engine.evictAll()
+                }
+            }
+        }
+    }
+
     private fun targetWidthFor(measuredPageWidth: Int, scale: Float = zoomFactor): Int {
         val base = measuredPageWidth.takeIf { it > 0 } ?: baseWidth
         return RenderSizing.widthFor(base, scale, PdfRenderEngine.MAX_RENDER_WIDTH)

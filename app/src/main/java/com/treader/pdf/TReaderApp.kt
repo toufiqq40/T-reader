@@ -15,6 +15,7 @@ class TReaderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        TLog.enabled = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         preferences = AppPreferences(this)
         preferences.applyTheme()
         val db = TReaderDatabase.getInstance(this)

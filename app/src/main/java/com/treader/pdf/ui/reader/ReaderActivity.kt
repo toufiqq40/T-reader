@@ -28,6 +28,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
+import com.treader.pdf.TLog
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
@@ -46,6 +47,7 @@ import com.treader.pdf.ui.animation.applyPressSpring
 import com.treader.pdf.ui.animation.requestHighRefreshRate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -71,8 +73,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var isStarred: Boolean = false
 
     private var renderEngine: PdfRenderEngine? = null
-    private var textEngine: PdfTextEngine? = null
+    @Volatile private var textEngine: PdfTextEngine? = null
     private var annotationRenderer: PdfAnnotationRenderer? = null
+
+    // Background indexing state. The build only ever runs while this file is open:
+    // onPause flushes a checkpoint and cancels it, onResume continues from there.
+    // Closing/reopening the file resumes from the saved percentage, not from zero.
+    private var indexJob: Job? = null
+    private var indexHash: String = ""
+    private var indexEngine: PdfTextEngine? = null
+    private var indexComplete = true
+    private var indexSavedAt = 0L
     private var pageAdapter: PdfPageAdapter? = null
 
     private var currentPage = 0
@@ -203,6 +214,46 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val savedPage = currentPage
             lifecycleScope.launch(NonCancellable) { repo.saveProgress(fileHash, savedPage) }
         }
+        // Pause indexing with the file: flush a checkpoint now so reopening resumes near
+        // this percentage. Nothing indexes in the background while the file is closed.
+        indexJob?.cancel()
+        indexJob = null
+        val building = indexEngine
+        if (building != null && !indexComplete && indexHash.isNotEmpty()) {
+            val snapHash = indexHash
+            val snapToc = tocTree
+            lifecycleScope.launch(NonCancellable) {
+                runCatching {
+                    PdfIndexCache.save(
+                        this@ReaderActivity, snapHash, building.pageCount, snapToc,
+                        building.wordsSnapshot(), building.allLinks(), building.indexedThrough
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val te = indexEngine
+        if (!indexComplete && te != null && indexHash.isNotEmpty() && indexHash == fileHash &&
+            indexJob?.isActive != true
+        ) {
+            val hash = indexHash
+            indexJob = lifecycleScope.launch {
+                try {
+                    continueIndexing(te, hash)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    binding.indexProgressGroup.visibility = View.GONE
+                    indexComplete = true
+                } catch (_: OutOfMemoryError) {
+                    binding.indexProgressGroup.visibility = View.GONE
+                    indexComplete = true
+                }
+            }
+        }
     }
 
     private fun toggleBars() {
@@ -246,6 +297,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     /** Drops everything belonging to the previously open document. */
     private fun releaseDocument() {
         loadJob?.cancel()
+        indexJob?.cancel()
+        indexJob = null
+        indexEngine = null
+        indexHash = ""
+        indexComplete = true
         supportFragmentManager.fragments.filterIsInstance<DialogFragment>()
             .forEach { it.dismissAllowingStateLoss() }
         if (pageAdapter != null) {
@@ -279,11 +335,16 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         loadJob = lifecycleScope.launch {
             var opened: PdfRenderEngine? = null
             try {
-                val (hash, size) = FileHasher.computeFingerprint(this@ReaderActivity, uri)
                 val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
+                // Fingerprinting a large file from a slow provider can take a moment.
+                // Native PDFs don't need the hash to open, so the renderer starts now and
+                // the hash finishes underneath; Office files need it up front (it names
+                // the cached conversion), so those await it before converting.
+                val hashDeferred = async { FileHasher.computeFingerprint(this@ReaderActivity, uri) }
                 val effectiveUri = if (officeKind == null) {
                     uri
                 } else {
+                    val (hash, _) = hashDeferred.await()
                     val converted = OfficeConverter.ensureConvertedPdf(
                         this@ReaderActivity, uri, hash, officeKind
                     ) ?: error("Could not open this document")
@@ -303,6 +364,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     } catch (_: Exception) {
                     }
                 }
+                val (hash, size) = hashDeferred.await()
                 fileHash = hash
 
                 val displayName = resolveDisplayName(uri)
@@ -389,6 +451,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
                 currentPage = doc.lastPage.coerceIn(0, (engine.pageCount - 1).coerceAtLeast(0))
                 binding.rvPages.scrollToPosition(currentPage)
+                adapter.prefetchAround(currentPage)
                 binding.tvPagePill.post {
                     updatePagePillPosition(currentPage, false)
                     showPagePill()
@@ -410,15 +473,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 launch { PdfRenderEngine.renderThumbnailIfNeeded(this@ReaderActivity, effectiveUri, hash) }
 
                 // Load persistent cached index instantly OR index once in background with circular % ring!
-                launch {
+                indexJob = lifecycleScope.launch {
                     try {
                         loadOrBuildIndex(effectiveUri, hash)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {
                         binding.indexProgressGroup.visibility = View.GONE
+                        indexComplete = true
                     } catch (_: OutOfMemoryError) {
                         binding.indexProgressGroup.visibility = View.GONE
+                        indexComplete = true
                     }
                 }
             } catch (e: CancellationException) {
@@ -433,6 +498,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
+        TLog.e("Reader", "open failed: $message")
         if (renderEngine !== opened) opened?.close()
         binding.loadingOverlay.visibility = View.GONE
         Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
@@ -441,44 +507,77 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private suspend fun loadOrBuildIndex(uri: Uri, hash: String) {
         val cached = PdfIndexCache.load(this, hash)
-        if (cached != null) {
+        if (cached != null && cached.pageCount > 0 &&
+            cached.indexedThrough >= cached.pageCount - 1
+        ) {
             tocTree = cached.tocTree
             textEngine = PdfTextEngine.fromCache(cached)
+            indexComplete = true
             binding.indexProgressGroup.visibility = View.GONE
             return
         }
 
-        // First time opening this PDF: show circular % ring in top bar while indexing once
-        binding.progressIndexCircle.progress = 0
-        binding.tvIndexPercent.text = "0%"
-        binding.indexProgressGroup.alpha = 1f
-        binding.indexProgressGroup.visibility = View.VISIBLE
-
+        // No cache yet, or only a partial one from a session closed mid-index: reopen the
+        // document, seed it with whatever was already indexed (search/selection work on
+        // those pages immediately), then continue building from the saved percentage.
         val te = PdfTextEngine.open(this, uri)
         if (te == null) {
             binding.indexProgressGroup.visibility = View.GONE
+            indexComplete = true
             return
         }
+        if (cached != null) {
+            te.preload(cached.wordsByPage, cached.links, cached.indexedThrough)
+        }
         textEngine = te
-
-        // A broken outline must not stop text indexing
-        val toc = try {
+        indexEngine = te
+        indexHash = hash
+        indexComplete = false
+        tocTree = if (cached != null && cached.tocTree.isNotEmpty()) cached.tocTree else try {
             te.extractTocTree()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             emptyList()
         }
-        tocTree = toc
+        continueIndexing(te, hash)
+    }
 
-        val wordsMap = te.buildFullIndex { pct ->
+    /** Builds (or resumes) the search index on [te], checkpointing progress to disk so
+     *  closing the file mid-build resumes at this percentage next time. Runs only while
+     *  the activity is alive; onPause cancels it, onResume relaunches it. */
+    private suspend fun continueIndexing(te: PdfTextEngine, hash: String) {
+        val total = te.pageCount
+        val resumePct = if (total > 0) {
+            (((te.indexedThrough + 1).toFloat() / total) * 100f).toInt().coerceIn(0, 100)
+        } else 0
+        binding.progressIndexCircle.progress = resumePct
+        binding.tvIndexPercent.text = "$resumePct%"
+        binding.indexProgressGroup.alpha = 1f
+        binding.indexProgressGroup.visibility = View.VISIBLE
+
+        val toc = tocTree
+        val wordsMap = te.buildFullIndex(
+            startPage = te.indexedThrough + 1,
+            onCheckpoint = { through ->
+                val now = System.currentTimeMillis()
+                if (now - indexSavedAt >= 2000L) {
+                    indexSavedAt = now
+                    PdfIndexCache.save(
+                        this, hash, total, toc,
+                        te.wordsSnapshot(), te.allLinks(), through
+                    )
+                }
+            }
+        ) { pct ->
             runOnUiThread {
                 binding.progressIndexCircle.progress = pct
                 binding.tvIndexPercent.text = "$pct%"
             }
         }
-        PdfIndexCache.save(this, hash, te.pageCount, toc, wordsMap, te.allLinks())
-
+        PdfIndexCache.save(this, hash, total, toc, wordsMap, te.allLinks(), total - 1)
+        indexComplete = true
+        if (indexEngine === te) indexEngine = null
         binding.indexProgressGroup.animate()
             .alpha(0f)
             .setDuration(250L)
@@ -514,6 +613,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) pageAdapter?.prefetchAround(currentPage)
                 if (newState != RecyclerView.SCROLL_STATE_IDLE) pokePagePill()
                 if (newState == RecyclerView.SCROLL_STATE_IDLE && !isDraggingPagePill) schedulePagePillHide()
             }
