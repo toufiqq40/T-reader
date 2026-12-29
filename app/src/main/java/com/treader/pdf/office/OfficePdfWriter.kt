@@ -43,6 +43,32 @@ class OfficePdfWriter {
     private val fontResolver: FontResolver get() = checkNotNull(fonts) { "Writer is not active" }
 
     fun writeDocx(document: PDDocument, model: DocxModel) {
+        if (!model.hasNumPages()) {
+            writeDocxOnce(document, model)
+            return
+        }
+
+        // NUMPAGES affects wrapping, so it cannot be filled in after the first layout.
+        // Measure with temporary documents until the displayed total and actual count agree.
+        var totalPages = 1
+        repeat(6) {
+            val prepared = model.withNumPages(totalPages)
+            val measured = PDDocument().use { temporary ->
+                writeDocxOnce(temporary, prepared)
+                temporary.numberOfPages
+            }
+            if (measured == totalPages) {
+                writeDocxOnce(document, prepared)
+                return
+            }
+            totalPages = measured
+        }
+        // Digit widths are normally stable after one iteration. Keep the conversion bounded
+        // even for a pathological document whose wrapping oscillates between page counts.
+        writeDocxOnce(document, model.withNumPages(totalPages))
+    }
+
+    private fun writeDocxOnce(document: PDDocument, model: DocxModel) {
         fonts = FontResolver(document)
         try {
             DocxLayout(document, model).write()
@@ -50,6 +76,53 @@ class OfficePdfWriter {
             fonts = null
         }
     }
+
+    private fun paragraphHasNumPages(paragraph: DocParagraph): Boolean =
+        paragraph.runs.any { "{NUMPAGES}" in it.text }
+
+    private fun blockHasNumPages(block: DocBlock): Boolean = when (block) {
+        is DocBlock.Para -> paragraphHasNumPages(block.paragraph)
+        is DocBlock.Table -> block.rows.any { row ->
+            row.any { cell -> cell.paragraphs.any(::paragraphHasNumPages) }
+        }
+        is DocBlock.Shape -> block.paragraphs.any(::paragraphHasNumPages)
+        else -> false
+    }
+
+    private fun modelHasNumPages(model: DocxModel): Boolean =
+        model.blocks.any(::blockHasNumPages) ||
+            model.headerBlocks.any(::blockHasNumPages) ||
+            model.footerBlocks.any(::blockHasNumPages)
+
+    private fun DocxModel.hasNumPages(): Boolean = modelHasNumPages(this)
+
+    private fun paragraphWithNumPages(paragraph: DocParagraph, total: Int): DocParagraph =
+        paragraph.copy(
+            runs = paragraph.runs.map { run ->
+                run.copy(text = run.text.replace("{NUMPAGES}", total.toString()))
+            }
+        )
+
+    private fun blockWithNumPages(block: DocBlock, total: Int): DocBlock = when (block) {
+        is DocBlock.Para -> block.copy(paragraph = paragraphWithNumPages(block.paragraph, total))
+        is DocBlock.Table -> block.copy(
+            rows = block.rows.map { row ->
+                row.map { cell ->
+                    cell.copy(paragraphs = cell.paragraphs.map { paragraphWithNumPages(it, total) })
+                }
+            }
+        )
+        is DocBlock.Shape -> block.copy(
+            paragraphs = block.paragraphs.map { paragraphWithNumPages(it, total) }
+        )
+        else -> block
+    }
+
+    private fun DocxModel.withNumPages(total: Int): DocxModel = copy(
+        blocks = blocks.map { blockWithNumPages(it, total) },
+        headerBlocks = headerBlocks.map { blockWithNumPages(it, total) },
+        footerBlocks = footerBlocks.map { blockWithNumPages(it, total) }
+    )
 
     fun writePptx(document: PDDocument, model: PptxModel) {
         fonts = FontResolver(document)

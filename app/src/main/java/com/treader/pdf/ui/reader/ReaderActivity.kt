@@ -23,7 +23,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
-import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
@@ -173,7 +172,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         if (fileHash.isNotEmpty()) {
             val savedHash = fileHash
             val savedPage = currentPage
-            lifecycleScope.launch { repo.saveProgress(savedHash, savedPage) }
+            app.progressScope.launch { repo.saveProgress(savedHash, savedPage) }
         }
     }
 

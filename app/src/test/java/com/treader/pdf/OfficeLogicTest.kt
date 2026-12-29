@@ -71,7 +71,8 @@ class OfficeLogicTest {
         assertTrue(cell.covered)
         assertEquals(1, cell.vAnchor)
         assertEquals("FF0000", cell.fillHex)
-        assertEquals(36f, table.colWidthsPt.single(), 0.01f)
+        assertEquals(2, table.colWidthsPt.size)
+        table.colWidthsPt.forEach { assertEquals(36f, it, 0.01f) }
         assertEquals(18f, table.rowHeightsPt.single(), 0.01f)
     }
 
