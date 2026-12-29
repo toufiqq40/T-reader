@@ -17,7 +17,11 @@ data class StyleRun(
     /** "serif" / "mono" / null for sans (mapped to the nearest PDF standard font). */
     val fontFamily: String? = null,
     /** Extra character tracking in points (DrawingML spc / Word spacing). */
-    val charSpacingPt: Float = 0f
+    val charSpacingPt: Float = 0f,
+    /** External hyperlink target (a:hlinkClick), if this run is a link. */
+    val linkUrl: String? = null,
+    /** Text has an outer-shadow effect (WordArt/text effect); rendered as a grey offset copy. */
+    val shadow: Boolean = false
 )
 
 data class DocParagraph(
@@ -63,7 +67,15 @@ sealed interface PathSeg {
 sealed interface PptxFill {
     data class Solid(val hex: String) : PptxFill
     /** Stops are (position 0..1, RRGGBB hex); angle in degrees (0 = left→right, 90 = top→bottom). */
-    data class Gradient(val stops: List<Pair<Float, String>>, val angleDeg: Float = 0f) : PptxFill
+    data class Gradient(
+        val stops: List<Pair<Float, String>>,
+        val angleDeg: Float = 0f,
+        /** True for radial/path gradients (centre = first stop), false for linear. */
+        val radial: Boolean = false
+    ) : PptxFill
+
+    /** Pattern fill: [hex] is the foreground colour, [bgHex] the background, [preset] the a:pattFill preset. */
+    data class Pattern(val hex: String, val bgHex: String, val preset: String = "") : PptxFill
     data class Picture(val mediaPath: String) : PptxFill
     data object None : PptxFill
 }
@@ -128,7 +140,9 @@ sealed interface DocBlock {
         val paragraphs: List<DocParagraph> = emptyList(),
         val lineDash: List<Float> = emptyList(),
         /** Anchored floating shape: 0 = in-flow block, 1 = float left, 2 = float right. */
-        val floatSide: Int = 0
+        val floatSide: Int = 0,
+        /** Shape carries an outer-shadow effect (a:effectLst/a:outerShdw). */
+        val hasShadow: Boolean = false
     ) : DocBlock
 
     data class ChartBlock(
@@ -186,7 +200,11 @@ sealed interface PptxItem {
         val flipV: Boolean = false,
         val lineDash: List<Float> = emptyList(),
         /** wrap="none" or spAutoSize: PowerPoint lets this text overflow the box unshrunk. */
-        val overflowText: Boolean = false
+        val overflowText: Boolean = false,
+        /** Shape carries an outer-shadow effect (a:effectLst/a:outerShdw). */
+        val hasShadow: Boolean = false,
+        /** Vertical text direction (bodyPr vert): 0 = horizontal, 1 = top-to-bottom, 2 = bottom-to-top. */
+        val vertText: Int = 0
     ) : PptxItem
 
     data class Image(
@@ -236,7 +254,34 @@ data class PptxTableCell(
     val vAnchor: Int = 0
 )
 
-data class PptxSlide(val background: PptxFill? = null, val items: List<PptxItem>) {
+/** A clickable region on a slide (shape hyperlink), in slide points from the top-left. */
+data class PptxLink(
+    val xPt: Float, val yPt: Float, val wPt: Float, val hPt: Float,
+    val url: String
+)
+
+/** A slide comment (ppt/comments), positioned where the author placed it. */
+data class PptxComment(
+    val text: String,
+    val xPt: Float = 0f,
+    val yPt: Float = 0f,
+    val author: String = ""
+)
+
+data class PptxSlide(
+    val background: PptxFill? = null,
+    val items: List<PptxItem>,
+    /** Speaker notes (notesSlide body placeholder), flowed onto notes pages after the slide. */
+    val notes: List<DocParagraph> = emptyList(),
+    /** Reviewer comments attached to this slide. */
+    val comments: List<PptxComment> = emptyList(),
+    /** Shape-level hyperlinks (clickable regions) on this slide. */
+    val links: List<PptxLink> = emptyList(),
+    /** Slide is marked hidden (p:sld show="0"). Still rendered: everything the file contains is shown. */
+    val hidden: Boolean = false,
+    /** Title-placeholder text, when the slide has one (used for the PDF outline/bookmarks). */
+    val title: String? = null
+) {
     /** Solid background colour if any (used for default text colour decisions). */
     val backgroundHex: String? get() = (background as? PptxFill.Solid)?.hex
 }
@@ -245,7 +290,9 @@ data class PptxModel(
     val pageWidthPt: Float,
     val pageHeightPt: Float,
     val slides: List<PptxSlide>,
-    val media: Map<String, ByteArray>
+    val media: Map<String, ByteArray>,
+    /** Section names (p14:sectionLst) in deck order. */
+    val sections: List<String> = emptyList()
 )
 
 /**

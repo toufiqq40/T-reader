@@ -302,7 +302,8 @@ object OfficeParsers {
             }
             if (stops.isNotEmpty()) {
                 val angle = grad.kid("lin")?.attr("ang")?.toFloatOrNull()?.div(60000f) ?: 0f
-                return StyleFillTemplate(PptxFill.Gradient(stops.sortedBy { it.first }, angle), phMods)
+                val radial = grad.kid("path") != null
+                return StyleFillTemplate(PptxFill.Gradient(stops.sortedBy { it.first }, angle, radial), phMods)
             }
         }
         entry.kid("pattFill")?.let { patt ->
@@ -333,7 +334,8 @@ object OfficeParsers {
             is PptxFill.Solid -> if (fill.hex == "PHCLR") PptxFill.Solid(resolved) else fill
             is PptxFill.Gradient -> PptxFill.Gradient(
                 fill.stops.map { (pos, hex) -> pos to if (hex == "PHCLR") resolved else hex },
-                fill.angleDeg
+                fill.angleDeg,
+                fill.radial
             )
             else -> fill
         }
@@ -471,7 +473,8 @@ object OfficeParsers {
             }
             if (stops.isNotEmpty()) {
                 val angle = grad.kid("lin")?.attr("ang")?.toFloatOrNull()?.div(60000f) ?: 0f
-                return PptxFill.Gradient(stops.sortedBy { it.first }, angle)
+                val radial = grad.kid("path") != null
+                return PptxFill.Gradient(stops.sortedBy { it.first }, angle, radial)
             }
         }
         parent.kid("blipFill")?.let { blipFill ->
@@ -479,7 +482,12 @@ object OfficeParsers {
             if (embed != null) resolveMedia(embed)?.let { return PptxFill.Picture(it) }
         }
         parent.kid("pattFill")?.let { patt ->
-            solidFillColor(patt.descendant("solidFill"), theme)?.let { return PptxFill.Solid(it) }
+            val fg = solidFillColor(patt.kid("fgClr"), theme)
+                ?: solidFillColor(patt.descendant("solidFill"), theme)
+            if (fg != null) {
+                val bg = solidFillColor(patt.kid("bgClr"), theme) ?: "FFFFFF"
+                return PptxFill.Pattern(fg, bg, patt.attr("prst") ?: "")
+            }
         }
         if (parent.kid("noFill") != null) return PptxFill.None
         return null
@@ -493,6 +501,20 @@ object OfficeParsers {
             ?: if (color != null) 0.75f else 0f
         val dash = dashPatternFor(ln.kid("prstDash")?.attr("val"), width)
         return Triple(color, width, dash)
+    }
+
+    /** True when the element's effect list carries an outer/inner shadow (a:effectLst). */
+    private fun hasShadowEffect(parent: Element?): Boolean {
+        if (parent == null) return false
+        val effectLst = parent.kid("effectLst") ?: parent.descendant("effectLst") ?: return false
+        return effectLst.kid("outerShdw") != null || effectLst.kid("innerShdw") != null
+    }
+
+    /** External hyperlink target of an a:hlinkClick child (run/shape properties), resolved via rels. */
+    private fun hlinkTarget(el: Element?, rels: Map<String, String>): String? {
+        val click = el?.kid("hlinkClick") ?: return null
+        val rid = click.attr("r:id") ?: return null
+        return rels[rid]
     }
 
     private fun parseGeometry(parent: Element): Pair<String, List<PathSeg>> {
@@ -585,12 +607,39 @@ object OfficeParsers {
         if (bytes == null) return emptyList()
         return runCatching {
             val root = parseXml(bytes).documentElement
-            root.descendants("pt").mapNotNull { pt ->
-                pt.descendants("t")
+            val textById = LinkedHashMap<String, String>()
+            for (pt in root.descendants("pt")) {
+                val id = pt.attr("modelId") ?: continue
+                val text = pt.descendants("t")
                     .joinToString("") { it.textContent.orEmpty() }
                     .trim()
-                    .takeIf { it.isNotBlank() && it.length <= 300 }
+                if (text.isEmpty() || text.length > 300) continue
+                textById[id] = text
             }
+            if (textById.isEmpty()) return@runCatching emptyList()
+            // dgm:cxn type="parOf" edges (parent -> child) give the SmartArt hierarchy.
+            val children = HashMap<String, MutableList<String>>()
+            val hasParent = HashSet<String>()
+            for (cxn in root.descendants("cxn")) {
+                if (cxn.attr("type") != "parOf") continue
+                val src = cxn.attr("srcModelId") ?: continue
+                val dst = cxn.attr("destModelId") ?: continue
+                if (src in textById && dst in textById) {
+                    children.getOrPut(src) { ArrayList() }.add(dst)
+                    hasParent.add(dst)
+                }
+            }
+            val out = ArrayList<String>()
+            val visited = HashSet<String>()
+            fun dfs(id: String, depth: Int) {
+                if (!visited.add(id)) return
+                val text = textById[id] ?: return
+                out.add("\u2014 ".repeat(depth) + text)
+                children[id]?.forEach { dfs(it, depth + 1) }
+            }
+            textById.keys.filter { it !in hasParent }.forEach { dfs(it, 0) }
+            textById.keys.forEach { if (it !in visited) dfs(it, 0) }
+            out
         }.getOrDefault(emptyList())
     }
 
@@ -1161,7 +1210,7 @@ object OfficeParsers {
                 val (geometry, pathSegs) = spPr?.let { parseGeometry(it) } ?: ("rect" to emptyList())
                 return listOf(
                     DocSegment.ShapeBlock(
-                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide)
+                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide, hasShadow = hasShadowEffect(spPr))
                     )
                 )
             }
@@ -1185,7 +1234,7 @@ object OfficeParsers {
                 val (geometry, pathSegs) = spPr?.let { parseGeometry(it) } ?: ("rect" to emptyList())
                 return listOf(
                     DocSegment.ShapeBlock(
-                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide)
+                        DocBlock.Shape(widthPt, heightPt, geometry, pathSegs, fill, lineHex, lineW, paras, lineDash, floatSide, hasShadow = hasShadowEffect(spPr))
                     )
                 )
             }
@@ -1665,7 +1714,9 @@ object OfficeParsers {
             parsePptxSlide(path, index + 1, ctx)
         }
         val media = entries.filterKeys { it.startsWith("ppt/media/") }
-        return PptxModel(pageW, pageH, slides, media)
+        val sections = pres.documentElement.descendants("section")
+            .mapNotNull { it.attr("name")?.takeIf { name -> name.isNotBlank() } }
+        return PptxModel(pageW, pageH, slides, media, sections)
     }
 
     private fun slideNumberOf(path: String): Int =
@@ -1762,6 +1813,8 @@ object OfficeParsers {
         val masterCache: MutableMap<String, MasterInfo> = HashMap()
     )
 
+    private val FOOTER_PH_TYPES = setOf("dt", "ftr", "slidNum")
+
     private fun phKey(ph: Element): String {
         val type = ph.attr("type") ?: "body"
         val idx = ph.attr("idx") ?: ""
@@ -1803,7 +1856,7 @@ object OfficeParsers {
         val items = ArrayList<PptxItem>()
         root.descendants("spTree").firstOrNull()?.let { spTree ->
             appendPptxShapes(
-                spTree, rels, ctx, slideNumber, emptyMap(), emptyMap(), items,
+                spTree, rels, ctx, 0, emptyMap(), emptyMap(), items,
                 dir, GroupTransform(), decorative = true
             )
         }
@@ -1836,8 +1889,8 @@ object OfficeParsers {
         val items = ArrayList<PptxItem>()
         root.descendants("spTree").firstOrNull()?.let { spTree ->
             appendPptxShapes(
-                spTree, rels, ctx, slideNumber, emptyMap(), emptyMap(), items,
-                dir, GroupTransform(), decorative = true
+                spTree, rels, ctx, 0, emptyMap(), emptyMap(), items,
+                dir, GroupTransform(), decorative = true, layoutLayer = true
             )
         }
         var info = LayoutInfo(
@@ -1877,16 +1930,88 @@ object OfficeParsers {
         val items = ArrayList<PptxItem>()
         masterInfo?.items?.let(items::addAll)
         layoutInfo?.items?.let(items::addAll)
+        val links = ArrayList<PptxLink>()
         val spTree = root.descendants("spTree").firstOrNull()
         if (spTree != null) {
             appendPptxShapes(
                 spTree, rels, ctx, slideNumber,
                 layoutInfo?.placeholders ?: emptyMap(),
                 masterInfo?.defaultsByType ?: emptyMap(),
-                items, dir, GroupTransform(), decorative = false
+                items, dir, GroupTransform(), decorative = false, links = links
             )
         }
-        return PptxSlide(background, items)
+        val title = items.filterIsInstance<PptxItem.Text>()
+            .firstOrNull { item -> item.paragraphs.any { it.headingLevel == 9 } }
+            ?.paragraphs?.firstOrNull { it.headingLevel == 9 }
+            ?.plainText?.trim()?.takeIf { it.isNotBlank() }
+        return PptxSlide(
+            background = background,
+            items = items,
+            notes = parseNotesSlide(rels, dir, ctx, slideNumber),
+            comments = parseSlideComments(rels, dir, ctx),
+            links = links,
+            hidden = root.attr("show") == "0",
+            title = title
+        )
+    }
+
+    /** Speaker notes: the body placeholder of the linked notesSlide part. */
+    private fun parseNotesSlide(
+        rels: Map<String, String>,
+        dir: String,
+        ctx: PptxCtx,
+        slideNumber: Int
+    ): List<DocParagraph> {
+        val notesTarget = rels.values.firstOrNull { it.contains("notesSlide") } ?: return emptyList()
+        val path = resolvePath(dir, notesTarget)
+        val bytes = ctx.entries[path] ?: return emptyList()
+        val root = runCatching { parseXml(bytes).documentElement }.getOrNull() ?: return emptyList()
+        val notesRels = relsForPart(path, ctx.entries)
+        for (sp in root.descendants("sp")) {
+            val ph = sp.descendant("ph") ?: continue
+            val type = ph.attr("type") ?: "body"
+            if (type == "sldImg" || type == "sldNum") continue
+            val txBody = sp.kid("txBody") ?: continue
+            val paras = parsePptxParagraphs(txBody, slideNumber, 0, emptyMap(), ctx.theme, 1f, notesRels)
+            if (paras.isNotEmpty()) return paras
+        }
+        return emptyList()
+    }
+
+    /** Reviewer comments (ppt/comments) linked from this slide, with authors when present. */
+    private fun parseSlideComments(
+        rels: Map<String, String>,
+        dir: String,
+        ctx: PptxCtx
+    ): List<PptxComment> {
+        val authors = parseCommentAuthors(ctx.entries)
+        val out = ArrayList<PptxComment>()
+        for (target in rels.values) {
+            if (!target.contains("comment")) continue
+            val bytes = ctx.entries[resolvePath(dir, target)] ?: continue
+            val root = runCatching { parseXml(bytes).documentElement }.getOrNull() ?: continue
+            for (cm in root.descendants("cm")) {
+                val text = cm.kid("text")?.textContent?.trim().orEmpty()
+                if (text.isEmpty()) continue
+                val pos = cm.kid("pos")
+                val x = pos?.attr("x")?.toDoubleOrNull()?.let(::emuToPt) ?: 0f
+                val y = pos?.attr("y")?.toDoubleOrNull()?.let(::emuToPt) ?: 0f
+                out.add(PptxComment(text, x, y, authors[cm.attr("authorId")] ?: ""))
+            }
+        }
+        return out
+    }
+
+    /** ppt/commentAuthors.xml: authorId on a comment is the 0-based index into authorLst. */
+    private fun parseCommentAuthors(entries: Map<String, ByteArray>): Map<String, String> {
+        val bytes = entries.entries.firstOrNull { it.key.contains("commentAuthors") }?.value
+            ?: return emptyMap()
+        val root = runCatching { parseXml(bytes).documentElement }.getOrNull() ?: return emptyMap()
+        val out = HashMap<String, String>()
+        root.descendants("author").forEachIndexed { index, author ->
+            author.attr("name")?.let { out[index.toString()] = it }
+        }
+        return out
     }
 
     private fun appendPptxShapes(
@@ -1900,7 +2025,9 @@ object OfficeParsers {
         baseDir: String,
         transform: GroupTransform,
         decorative: Boolean,
-        inheritedFill: PptxFill? = null
+        inheritedFill: PptxFill? = null,
+        links: MutableList<PptxLink>? = null,
+        layoutLayer: Boolean = false
     ) {
         fun resolveMedia(rid: String): String? =
             rels[rid]?.let { resolvePath(baseDir, it) }
@@ -1908,7 +2035,11 @@ object OfficeParsers {
             when (child.localName) {
                 "sp" -> {
                     val ph = child.descendant("ph")
-                    if (decorative && ph != null) continue
+                    // Decorative (master/layout) placeholders don't render on slides, except
+                    // the standard footer placeholders that layouts carry for every slide.
+                    if (decorative && ph != null &&
+                        !(layoutLayer && (ph.attr("type") ?: "body") in FOOTER_PH_TYPES)
+                    ) continue
                     val spPr = child.kid("spPr")
                     val rawRect = xfrmRect(child)
                         ?: ph?.let { placeholders[phKey(it)]?.rect }
@@ -1927,6 +2058,14 @@ object OfficeParsers {
                     if (fill == null) fill = inheritedFill
                     val (geometry, pathSegs) = spPr?.let { parseGeometry(it) }
                         ?: ("rect" to emptyList())
+                    val shapeShadow = hasShadowEffect(spPr)
+                    val linkSink = links
+                    if (linkSink != null && !decorative) {
+                        val url = hlinkTarget(child.descendants("cNvPr").firstOrNull(), rels)
+                        if (url != null) {
+                            linkSink.add(PptxLink(rect.x, rect.y, rect.w, rect.h, url))
+                        }
+                    }
                     if (child.descendant("oleObj") != null) {
                         val pic = fill as? PptxFill.Picture
                         if (pic != null) {
@@ -1958,7 +2097,7 @@ object OfficeParsers {
                     val fontScale = txBody?.kid("bodyPr")?.kid("normAutofit")
                         ?.attr("fontScale")?.toFloatOrNull()?.div(100000f) ?: 1f
                     val paragraphs = txBody?.let {
-                        parsePptxParagraphs(it, slideNumber, headingLevel, defaults, ctx.theme, fontScale)
+                        parsePptxParagraphs(it, slideNumber, headingLevel, defaults, ctx.theme, fontScale, rels)
                     } ?: emptyList()
                     val hasVisual = fill != null || lineHex != null ||
                         pathSegs.isNotEmpty() || geometry != "rect"
@@ -1989,13 +2128,26 @@ object OfficeParsers {
                             flipH = rect.flipH,
                             flipV = rect.flipV,
                             lineDash = lineDash,
-                            overflowText = overflowText
+                            overflowText = overflowText,
+                            hasShadow = shapeShadow,
+                            vertText = when (bodyPr?.attr("vert")) {
+                                "vert", "eaVert", "wordArtVert" -> 1
+                                "vert270" -> 2
+                                else -> 0
+                            }
                         )
                     )
                 }
                 "pic" -> {
                     val rawRect = xfrmRect(child) ?: continue
                     val rect = transform.map(rawRect)
+                    val picLinkSink = links
+                    if (picLinkSink != null && !decorative) {
+                        val url = hlinkTarget(child.descendants("cNvPr").firstOrNull(), rels)
+                        if (url != null) {
+                            picLinkSink.add(PptxLink(rect.x, rect.y, rect.w, rect.h, url))
+                        }
+                    }
                     val embed = child.descendants("blip").firstOrNull()?.attr("r:embed")
                     if (embed != null) {
                         val target = rels[embed] ?: continue
@@ -2017,6 +2169,13 @@ object OfficeParsers {
                 "graphicFrame" -> {
                     val rawRect = xfrmRect(child) ?: continue
                     val rect = transform.map(rawRect)
+                    val frameLinkSink = links
+                    if (frameLinkSink != null && !decorative) {
+                        val url = hlinkTarget(child.descendants("cNvPr").firstOrNull(), rels)
+                        if (url != null) {
+                            frameLinkSink.add(PptxLink(rect.x, rect.y, rect.w, rect.h, url))
+                        }
+                    }
                     val chartEl = child.descendant("chart")
                     if (chartEl != null) {
                         val rid = chartEl.attr("r:id")
@@ -2067,7 +2226,7 @@ object OfficeParsers {
                             }
                             val tx = tc.kid("txBody")
                             var paragraphs = tx?.let {
-                                parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f)
+                                parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f, rels)
                             } ?: emptyList()
                             if (firstRow && rowIndex == 0 && fillHex != null) {
                                 // Default table-style headers are white bold unless a run says otherwise.
@@ -2113,7 +2272,7 @@ object OfficeParsers {
                     if (lineHex == null) { lineHex = "404040"; lineW = 1f }
                     val txBody = child.kid("txBody")
                     val paragraphs = txBody?.let {
-                        parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f)
+                        parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f, rels)
                     } ?: emptyList()
                     out.add(
                         PptxItem.Text(
@@ -2129,7 +2288,8 @@ object OfficeParsers {
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
                             flipV = rect.flipV,
-                            lineDash = lineDash
+                            lineDash = lineDash,
+                            hasShadow = hasShadowEffect(spPr)
                         )
                     )
                 }
@@ -2139,7 +2299,7 @@ object OfficeParsers {
                         ?.let { parseFill(it, ctx.theme) { resolveMedia(it) } } ?: inheritedFill
                     appendPptxShapes(
                         child, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                        baseDir, transform.compose(local), decorative, grpFill
+                        baseDir, transform.compose(local), decorative, grpFill, links, layoutLayer
                     )
                 }
                 "AlternateContent" -> {
@@ -2151,14 +2311,14 @@ object OfficeParsers {
                     child.kid("Fallback")?.let { fallback ->
                         appendPptxShapes(
                             fallback, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                            baseDir, transform, decorative, inheritedFill
+                            baseDir, transform, decorative, inheritedFill, links, layoutLayer
                         )
                     }
                     if (out.size == before) {
                         child.kid("Choice")?.let { choice ->
                             appendPptxShapes(
                                 choice, rels, ctx, slideNumber, placeholders, masterDefaults, out,
-                                baseDir, transform, decorative, inheritedFill
+                                baseDir, transform, decorative, inheritedFill, links, layoutLayer
                             )
                         }
                     }
@@ -2181,11 +2341,12 @@ object OfficeParsers {
         headingLevel: Int,
         defaults: Map<Int, ParaDefaults>,
         theme: OfficeTheme,
-        fontScale: Float
+        fontScale: Float,
+        rels: Map<String, String> = emptyMap()
     ): List<DocParagraph> {
         val out = ArrayList<DocParagraph>()
         for (p in txBody.kids("p")) {
-            out.add(parsePptxParagraph(p, slideNumber, headingLevel, defaults, theme, fontScale))
+            out.add(parsePptxParagraph(p, slideNumber, headingLevel, defaults, theme, fontScale, rels))
         }
         return out.filter { it.runs.isNotEmpty() }
     }
@@ -2196,7 +2357,8 @@ object OfficeParsers {
         headingLevel: Int,
         defaults: Map<Int, ParaDefaults>,
         theme: OfficeTheme,
-        fontScale: Float
+        fontScale: Float,
+        rels: Map<String, String> = emptyMap()
     ): DocParagraph {
         val pPr = p.kid("pPr")
         val level = pPr?.attr("lvl")?.toIntOrNull() ?: 0
@@ -2249,6 +2411,7 @@ object OfficeParsers {
                         val rPr = child.kid("rPr")
                         val text = child.kid("t")?.textContent.orEmpty()
                         if (text.isEmpty()) continue
+                        val linkUrl = hlinkTarget(rPr, rels)
                         val size = (rPr?.attr("sz")?.toFloatOrNull()?.div(100f)
                             ?: def.sizePt ?: endSz) * fontScale
                         val bold = when (rPr?.attr("b")) {
@@ -2263,6 +2426,7 @@ object OfficeParsers {
                         }
                         val fill = rPr?.kid("solidFill")?.let { solidFillColor(it, theme) }
                             ?: def.colorHex
+                            ?: linkUrl?.let { theme.colors["hlink"] }
                         runs.add(
                             StyleRun(
                                 text = text,
@@ -2272,15 +2436,22 @@ object OfficeParsers {
                                 colorHex = fill,
                                 strike = rPr?.attr("strike") != null && rPr?.attr("strike") != "noStrike",
                                 fontFamily = fontFamilyForType(rPr?.kid("latin")?.attr("typeface")),
-                                charSpacingPt = rPr?.attr("spc")?.toFloatOrNull()?.div(100f) ?: 0f
+                                charSpacingPt = rPr?.attr("spc")?.toFloatOrNull()?.div(100f) ?: 0f,
+                                underline = linkUrl != null ||
+                                    (rPr?.attr("u") != null && rPr?.attr("u") != "none"),
+                                linkUrl = linkUrl,
+                                shadow = hasShadowEffect(rPr)
                             )
                         )
                     }
                     "fld" -> {
                         val type = child.attr("type")
                         val placeholder = when (type) {
-                            "slidenum" -> slideNumber.toString()
-                            "datetime" -> ""
+                            // Master/layout copies are parsed once with slideNumber 0; the
+                            // writer substitutes {SLIDENUM} with each slide's real number.
+                            "slidenum" -> if (slideNumber > 0) slideNumber.toString()
+                                else child.kid("t")?.textContent?.takeIf { it.isNotBlank() } ?: "{SLIDENUM}"
+                            "datetime" -> child.kid("t")?.textContent.orEmpty()
                             else -> child.kid("t")?.textContent.orEmpty()
                         }
                         if (placeholder.isNotEmpty()) runs.add(StyleRun(placeholder))

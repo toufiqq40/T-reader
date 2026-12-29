@@ -40,6 +40,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var pendingConvertDoc: PdfDocumentEntity? = null
+
+    // "Convert to PDF": user picks the destination, we convert (using the cached PDF
+    // when available) and stream the result into it.
+    private val convertPdfLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        val doc = pendingConvertDoc
+        pendingConvertDoc = null
+        if (uri == null || doc == null || doc.lastUri.isBlank()) return@registerForActivityResult
+        val sourceUri = Uri.parse(doc.lastUri)
+        lifecycleScope.launch {
+            Toast.makeText(this@MainActivity, "Converting\u2026", Toast.LENGTH_SHORT).show()
+            val kind = OfficeConverter.kindOf(this@MainActivity, sourceUri)
+            val converted = kind?.let {
+                OfficeConverter.ensureConvertedPdf(this@MainActivity, sourceUri, doc.fileHash, it)
+            }
+            val ok = converted != null && withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        converted.inputStream().use { input -> input.copyTo(out) }
+                    } ?: return@runCatching false
+                    true
+                }.getOrDefault(false)
+            }
+            Toast.makeText(
+                this@MainActivity,
+                if (ok) "PDF saved" else "Conversion failed",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -54,11 +87,16 @@ class MainActivity : AppCompatActivity() {
                     menu.add(0, 1, 0, "Open")
                     menu.add(0, 2, 1, if (doc.isStarred) "Unstar" else "Add to Starred")
                     menu.add(0, 3, 2, "Remove from Recents")
+                    val lowerName = doc.displayName.lowercase()
+                    if (lowerName.endsWith(".docx") || lowerName.endsWith(".pptx")) {
+                        menu.add(0, 4, 3, "Convert to PDF")
+                    }
                     setOnMenuItemClickListener { item ->
                         when (item.itemId) {
                             1 -> openRecentDocument(doc)
                             2 -> lifecycleScope.launch { repo.setStarred(doc.fileHash, !doc.isStarred) }
                             3 -> lifecycleScope.launch { repo.hideFromRecents(doc.fileHash) }
+                            4 -> startConvertToPdf(doc)
                         }
                         true
                     }
@@ -152,6 +190,12 @@ class MainActivity : AppCompatActivity() {
             if (canRead) launchReader(uri)
             else Toast.makeText(this@MainActivity, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun startConvertToPdf(doc: PdfDocumentEntity) {
+        pendingConvertDoc = doc
+        val base = doc.displayName.substringBeforeLast('.', doc.displayName)
+        convertPdfLauncher.launch("$base.pdf")
     }
 
     private fun launchReader(uri: Uri) {

@@ -11,6 +11,8 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
@@ -38,55 +40,255 @@ object OfficePdfWriter {
     }
 
     fun writePptx(document: PDDocument, model: PptxModel) {
-        val pages = ArrayList<PDPage>()
+        val slidePages = ArrayList<PDPage>()
         val imageCache = HashMap<String, PDImageXObject>()
-        for (slide in model.slides) {
+        val outlineEntries = ArrayList<OutlineEntry>()
+        model.slides.forEachIndexed { index, slide ->
+            val slideNumber = index + 1
+            val bgRgb = when (val bg = slide.background) {
+                is PptxFill.Solid -> hexRgb(bg.hex)
+                is PptxFill.Gradient -> colorAtStops(bg.stops, 0.5f)
+                is PptxFill.Pattern -> hexRgb(bg.bgHex)
+                else -> null
+            }
+            val defaultColor =
+                if (bgRgb != null && luminance(bgRgb) < 0.4f) WHITE else BLACK
             val page = PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt))
             document.addPage(page)
-            pages.add(page)
+            slidePages.add(page)
             val cs = PDPageContentStream(document, page)
             try {
                 drawSlideBackground(cs, document, model, slide, imageCache)
-                val bgRgb = when (val bg = slide.background) {
-                    is PptxFill.Solid -> hexRgb(bg.hex)
-                    is PptxFill.Gradient -> colorAtStops(bg.stops, 0.5f)
-                    else -> null
-                }
-                val defaultColor =
-                    if (bgRgb != null && luminance(bgRgb) < 0.4f) WHITE else BLACK
-                for (item in slide.items) {
-                    when (item) {
-                        is PptxItem.Text -> drawPptxTextBox(cs, document, model, imageCache, item, defaultColor)
-                        is PptxItem.Image -> {
-                            val bytes = model.media[item.mediaPath] ?: continue
-                            drawImagePlaced(
-                                cs, document, bytes, item.mediaPath, imageCache,
-                                item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
-                                item.rotationDeg, item.flipH, item.flipV,
-                                item.cropL, item.cropT, item.cropR, item.cropB
-                            )
-                        }
-                        is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor)
-                        is PptxItem.Chart -> drawChart(
-                            cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
-                            model.pageHeightPt, defaultColor
-                        )
-                        is PptxItem.Diagram -> drawDiagram(
-                            cs, item.xPt, item.yPt, item.wPt, item.hPt,
-                            model.pageHeightPt, item.items
-                        )
-                        is PptxItem.Placeholder -> drawPlaceholderBox(
-                            cs, item.xPt, item.yPt, item.wPt, item.hPt,
-                            model.pageHeightPt, item.label
-                        )
-                    }
+                val runLinks = drawSlideItems(
+                    cs, document, model, slide, imageCache, defaultColor, slideNumber
+                )
+                for (link in slide.links) addLinkAnnotation(page, model.pageHeightPt, link)
+                for (link in runLinks) addLinkAnnotation(page, model.pageHeightPt, link)
+                drawSlideComments(cs, model, slide)
+                val title = slide.title
+                if (!title.isNullOrBlank()) {
+                    outlineEntries.add(
+                        OutlineEntry(1, title.take(80), index, model.pageHeightPt)
+                    )
                 }
             } finally {
                 cs.close()
             }
+            // Speaker-notes pages (with a slide thumbnail) follow their slide.
+            drawNotesPages(document, model, slide, imageCache, defaultColor, slideNumber)
         }
-        if (pages.isEmpty()) {
+        if (slidePages.isEmpty()) {
             document.addPage(PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt)))
+        }
+        if (outlineEntries.isNotEmpty() && slidePages.isNotEmpty()) {
+            try {
+                val outline = PDDocumentOutline()
+                for (entry in outlineEntries) {
+                    val page = slidePages.getOrNull(entry.page) ?: continue
+                    val item = PDOutlineItem()
+                    item.title = entry.title.ifBlank { "Slide" }
+                    val dest = PDPageXYZDestination()
+                    dest.page = page
+                    dest.left = 0
+                    dest.top = entry.yBottom.toInt()
+                    dest.zoom = -1f
+                    item.destination = dest
+                    runCatching { item.openNode() }
+                    outline.addLast(item)
+                }
+                document.documentCatalog.documentOutline = outline
+            } catch (_: Exception) {
+                // Bookmarks are a nicety; never fail conversion over them.
+            }
+        }
+    }
+
+    /** Draws every item of a slide; returns link rectangles from text runs. */
+    private fun drawSlideItems(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        model: PptxModel,
+        slide: PptxSlide,
+        imageCache: MutableMap<String, PDImageXObject>,
+        defaultColor: FloatArray,
+        slideNumber: Int
+    ): List<PptxLink> {
+        val runLinks = ArrayList<PptxLink>()
+        for (item in slide.items) {
+            when (item) {
+                is PptxItem.Text -> runLinks.addAll(
+                    drawPptxTextBox(cs, document, model, imageCache, item, defaultColor, slideNumber)
+                )
+                is PptxItem.Image -> {
+                    val bytes = model.media[item.mediaPath] ?: continue
+                    drawImagePlaced(
+                        cs, document, bytes, item.mediaPath, imageCache,
+                        item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
+                        item.rotationDeg, item.flipH, item.flipV,
+                        item.cropL, item.cropT, item.cropR, item.cropB
+                    )
+                }
+                is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor)
+                is PptxItem.Chart -> drawChart(
+                    cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
+                    model.pageHeightPt, defaultColor
+                )
+                is PptxItem.Diagram -> drawDiagram(
+                    cs, item.xPt, item.yPt, item.wPt, item.hPt,
+                    model.pageHeightPt, item.items
+                )
+                is PptxItem.Placeholder -> drawPlaceholderBox(
+                    cs, item.xPt, item.yPt, item.wPt, item.hPt,
+                    model.pageHeightPt, item.label
+                )
+            }
+        }
+        return runLinks
+    }
+
+    private fun addLinkAnnotation(page: PDPage, pageHeight: Float, link: PptxLink) {
+        runCatching {
+            val annot = PDAnnotationLink()
+            annot.rectangle = PDRectangle(
+                link.xPt,
+                pageHeight - (link.yPt + link.hPt),
+                link.wPt.coerceAtLeast(1f),
+                link.hPt.coerceAtLeast(1f)
+            )
+            val action = PDActionURI()
+            action.uri = link.url
+            annot.action = action
+            page.annotations.add(annot)
+        }
+    }
+
+    /** Comment markers at their slide positions, plus a numbered legend along the slide foot. */
+    private fun drawSlideComments(cs: PDPageContentStream, model: PptxModel, slide: PptxSlide) {
+        if (slide.comments.isEmpty()) return
+        val pageW = model.pageWidthPt
+        val pageH = model.pageHeightPt
+        val gray = floatArrayOf(0.35f, 0.35f, 0.35f)
+        slide.comments.forEachIndexed { idx, comment ->
+            if (comment.xPt > 0f && comment.yPt > 0f &&
+                comment.xPt <= pageW && comment.yPt <= pageH
+            ) {
+                drawCircleFill(
+                    cs, comment.xPt, pageH - comment.yPt, 7f,
+                    floatArrayOf(1f, 0.92f, 0.45f)
+                )
+                drawTextAt(
+                    cs, (idx + 1).toString(), comment.xPt - 7f, pageH - comment.yPt - 3f,
+                    8f, true, BLACK, align = 1, width = 14f
+                )
+            }
+        }
+        val availW = (pageW - 36f).coerceAtLeast(50f)
+        val lines = slide.comments.flatMapIndexed { idx, comment ->
+            val who = if (comment.author.isBlank()) "" else " \u2014 ${comment.author}"
+            val para = DocParagraph(
+                runs = listOf(
+                    StyleRun("${idx + 1}. ${comment.text}$who", italic = true, sizePt = 9f)
+                )
+            )
+            buildLines(para, availW, 9f, false)
+        }
+        var yTop = (pageH - 48f - lines.sumOf { it.height.toDouble() }.toFloat())
+            .coerceAtLeast(pageH * 0.55f)
+        for (line in lines) {
+            renderLine(
+                cs, line,
+                leftX = 18f,
+                availWidth = availW,
+                baselineFromBottom = pageH - (yTop + line.maxSize * 0.8f),
+                align = 0,
+                defaultColor = gray
+            )
+            yTop += line.height
+        }
+    }
+
+    /**
+     * Speaker-notes pages after their slide: a scaled slide thumbnail on top (like
+     * PowerPoint's notes page), then the notes text flowed over as many pages as needed.
+     */
+    private fun drawNotesPages(
+        document: PDDocument,
+        model: PptxModel,
+        slide: PptxSlide,
+        imageCache: MutableMap<String, PDImageXObject>,
+        defaultColor: FloatArray,
+        slideNumber: Int
+    ) {
+        if (slide.notes.isEmpty()) return
+        val pageW = model.pageWidthPt
+        val pageH = model.pageHeightPt
+        var openCs: PDPageContentStream? = null
+        try {
+            var page = PDPage(PDRectangle(pageW, pageH))
+            document.addPage(page)
+            var stream = PDPageContentStream(document, page)
+            openCs = stream
+            stream.setNonStrokingColor(1f, 1f, 1f)
+            stream.addRect(0f, 0f, pageW, pageH)
+            stream.fill()
+            val thumbW = (pageW - 72f).coerceAtLeast(50f)
+            val thumbH = pageH * 0.44f
+            val scale = minOf(
+                thumbW / model.pageWidthPt.coerceAtLeast(1f),
+                thumbH / model.pageHeightPt.coerceAtLeast(1f)
+            )
+            val scaledW = model.pageWidthPt * scale
+            val scaledH = model.pageHeightPt * scale
+            val tx = (pageW - scaledW) / 2f
+            val topY = 36f
+            val bottomY = pageH - (topY + scaledH)
+            // The thumbnail is drawn in slide coordinates under a scaling transform.
+            stream.saveGraphicsState()
+            stream.concatenate(Matrix(scale, 0f, 0f, scale, tx, bottomY))
+            drawSlideBackground(stream, document, model, slide, imageCache)
+            drawSlideItems(stream, document, model, slide, imageCache, defaultColor, slideNumber)
+            stream.restoreGraphicsState()
+            stream.setStrokingColor(0.6f, 0.6f, 0.6f)
+            stream.setLineWidth(0.7f)
+            stream.addRect(tx, bottomY, scaledW, scaledH)
+            stream.closePath()
+            stream.stroke()
+
+            var yTop = topY + scaledH + 18f
+            drawTextAt(stream, "Notes", 36f, pageH - (yTop + 10f), 13f, true, BLACK)
+            yTop += 22f
+            val availW = (pageW - 72f).coerceAtLeast(50f)
+            for (para in slide.notes) {
+                val lines = buildLines(para, availW, 12f, false)
+                val paraH = lines.sumOf { it.height.toDouble() }.toFloat() +
+                    para.spaceBeforePt + para.spaceAfterPt
+                if (yTop + paraH > pageH - 36f) {
+                    stream.close()
+                    page = PDPage(PDRectangle(pageW, pageH))
+                    document.addPage(page)
+                    stream = PDPageContentStream(document, page)
+                    openCs = stream
+                    stream.setNonStrokingColor(1f, 1f, 1f)
+                    stream.addRect(0f, 0f, pageW, pageH)
+                    stream.fill()
+                    yTop = 36f
+                }
+                yTop += para.spaceBeforePt
+                for (line in lines) {
+                    renderLine(
+                        stream, line,
+                        leftX = 36f,
+                        availWidth = availW,
+                        baselineFromBottom = pageH - (yTop + line.maxSize * 0.8f),
+                        align = para.align,
+                        defaultColor = BLACK
+                    )
+                    yTop += line.height
+                }
+                yTop += para.spaceAfterPt
+            }
+        } finally {
+            openCs?.close()
         }
     }
 
@@ -345,40 +547,54 @@ object OfficePdfWriter {
             if (spaces > 0) justifyExtra = leftover / spaces
         }
 
-        cs.beginText()
-        cs.newLineAtOffset(startX, baselineFromBottom)
-        var first = true
-        var prevAdvance = 0f
-        var curFont: PDType1Font? = null
-        var curSize = -1f
-        var curSpacing = -1f
-        var curColorKey: String? = null
-        for (i in line.toks.indices) {
-            val tok = line.toks[i]
-            if (tok.newline || tok.text.isEmpty()) continue
-            val advance = line.widths[i] + if (tok.space) justifyExtra else 0f
-            if (!first) cs.newLineAtOffset(prevAdvance, 0f)
-            first = false
-            val font = fontFor(tok.bold, tok.run.italic, tok.family)
-            if (font !== curFont || tok.size != curSize) {
-                cs.setFont(font, tok.size)
-                curFont = font
-                curSize = tok.size
+        fun drawTextPass(dx: Float, dy: Float, shadowPass: Boolean) {
+            cs.beginText()
+            cs.newLineAtOffset(startX + dx, baselineFromBottom + dy)
+            var firstDrawn = true
+            var lastDrawnX = 0f
+            var cumX = 0f
+            var curFont: PDType1Font? = null
+            var curSize = -1f
+            var curSpacing = -1f
+            var curColorKey: String? = null
+            if (shadowPass) cs.setNonStrokingColor(0.45f, 0.45f, 0.45f)
+            for (i in line.toks.indices) {
+                val tok = line.toks[i]
+                val advance = line.widths[i] + if (tok.space) justifyExtra else 0f
+                val drawThis = !tok.newline && tok.text.isNotEmpty() &&
+                    (!shadowPass || tok.run.shadow)
+                if (drawThis) {
+                    if (!firstDrawn) cs.newLineAtOffset(cumX - lastDrawnX, 0f)
+                    firstDrawn = false
+                    lastDrawnX = cumX
+                    val font = fontFor(tok.bold, tok.run.italic, tok.family)
+                    if (font !== curFont || tok.size != curSize) {
+                        cs.setFont(font, tok.size)
+                        curFont = font
+                        curSize = tok.size
+                    }
+                    if (tok.run.charSpacingPt != curSpacing) {
+                        cs.setCharacterSpacing(tok.run.charSpacingPt)
+                        curSpacing = tok.run.charSpacingPt
+                    }
+                    if (!shadowPass) {
+                        val colorKey = tok.run.colorHex ?: ""
+                        if (colorKey != curColorKey) {
+                            val rgb = resolveColor(tok.run, defaultColor)
+                            cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                            curColorKey = colorKey
+                        }
+                    }
+                    cs.showText(tok.text)
+                }
+                cumX += advance
             }
-            if (tok.run.charSpacingPt != curSpacing) {
-                cs.setCharacterSpacing(tok.run.charSpacingPt)
-                curSpacing = tok.run.charSpacingPt
-            }
-            val colorKey = tok.run.colorHex ?: ""
-            if (colorKey != curColorKey) {
-                val rgb = resolveColor(tok.run, defaultColor)
-                cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
-                curColorKey = colorKey
-            }
-            cs.showText(tok.text)
-            prevAdvance = advance
+            cs.endText()
         }
-        cs.endText()
+
+        // Runs with a shadow effect get a grey offset copy underneath (text shading).
+        if (line.toks.any { it.run.shadow }) drawTextPass(1.2f, -1.2f, true)
+        drawTextPass(0f, 0f, false)
 
         // Underlines, drawn as rules just below the baseline
         var x = startX
@@ -610,9 +826,26 @@ object OfficePdfWriter {
         yTop: Float,
         w: Float,
         h: Float,
-        pageHeight: Float
+        pageHeight: Float,
+        radial: Boolean = false
     ) {
         if (stops.isEmpty() || w <= 0f || h <= 0f) return
+        if (radial) {
+            // Concentric bands: centre takes the first stop, the rim the last.
+            cs.saveGraphicsState()
+            cs.addRect(x, pageHeight - (yTop + h), w, h)
+            cs.clip()
+            val cx = x + w / 2f
+            val cyBottom = pageHeight - (yTop + h / 2f)
+            val maxR = kotlin.math.hypot(w / 2f, h / 2f)
+            val bands = 32
+            for (i in bands downTo 1) {
+                val rgb = colorAtStops(stops, 1f - (i - 0.5f) / bands)
+                drawCircleFill(cs, cx, cyBottom, maxR * i / bands, rgb)
+            }
+            cs.restoreGraphicsState()
+            return
+        }
         val norm = ((angleDeg % 360f) + 360f) % 360f
         val alongX = kotlin.math.abs(kotlin.math.cos(Math.toRadians(norm.toDouble())))
             .toFloat() >= kotlin.math.abs(kotlin.math.sin(Math.toRadians(norm.toDouble()))).toFloat()
@@ -628,6 +861,55 @@ object OfficePdfWriter {
             }
             cs.fill()
         }
+    }
+
+    /** Paints a pattern fill (background colour + foreground hatch) inside a rect; caller clips. */
+    private fun fillPatternRect(
+        cs: PDPageContentStream,
+        fill: PptxFill.Pattern,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float
+    ) {
+        if (w <= 0f || h <= 0f) return
+        val bg = hexRgb(fill.bgHex) ?: WHITE
+        cs.setNonStrokingColor(bg[0], bg[1], bg[2])
+        cs.addRect(x, pageHeight - (yTop + h), w, h)
+        cs.fill()
+        val fg = hexRgb(fill.hex) ?: BLACK
+        cs.setStrokingColor(fg[0], fg[1], fg[2])
+        cs.setLineWidth(1f)
+        val preset = fill.preset.lowercase()
+        val step = 7f
+        when {
+            "horz" in preset -> {
+                var yy = yTop
+                while (yy <= yTop + h) {
+                    cs.moveTo(x, pageHeight - yy)
+                    cs.lineTo(x + w, pageHeight - yy)
+                    yy += step
+                }
+            }
+            "vert" in preset -> {
+                var xx = x
+                while (xx <= x + w) {
+                    cs.moveTo(xx, pageHeight - yTop)
+                    cs.lineTo(xx, pageHeight - (yTop + h))
+                    xx += step
+                }
+            }
+            else -> {
+                var o = -h
+                while (o <= w) {
+                    cs.moveTo(x + o, pageHeight - yTop)
+                    cs.lineTo(x + o + h, pageHeight - (yTop + h))
+                    o += step
+                }
+            }
+        }
+        cs.stroke()
     }
 
     private fun drawSlideBackground(
@@ -656,6 +938,9 @@ object OfficePdfWriter {
                     0f, 0f, model.pageWidthPt, model.pageHeightPt, model.pageHeightPt
                 )
             }
+            is PptxFill.Pattern -> fillPatternRect(
+                cs, bg, 0f, 0f, model.pageWidthPt, model.pageHeightPt, model.pageHeightPt
+            )
         }
     }
 
@@ -825,12 +1110,20 @@ object OfficePdfWriter {
         rotationDeg: Float = 0f,
         flipH: Boolean = false,
         flipV: Boolean = false,
-        lineDash: List<Float> = emptyList()
+        lineDash: List<Float> = emptyList(),
+        hasShadow: Boolean = false
     ) {
         if (w <= 0f && h <= 0f) return
         val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry)
         val isLine = geometry == "line"
+        fun traceShadow() {
+            if (!hasShadow || isLine) return
+            traceSegments(cs, segs, x + 3f, yTop + 3f, w, h, pageHeight, flipH, flipV, rotationDeg)
+            cs.setNonStrokingColor(0.55f, 0.55f, 0.55f)
+            cs.fill()
+        }
         if (!isLine && fill is PptxFill.Picture) {
+            traceShadow()
             val bytes = media[fill.mediaPath]
             if (bytes != null && w > 0f && h > 0f) {
                 drawImagePlaced(
@@ -839,15 +1132,30 @@ object OfficePdfWriter {
                 )
             }
         } else if (!isLine) {
-            val rgb: FloatArray? = when (fill) {
-                is PptxFill.Solid -> hexRgb(fill.hex)
-                is PptxFill.Gradient -> colorAtStops(fill.stops, 0.5f)
-                else -> null
-            }
-            if (rgb != null) {
-                traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
-                cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
-                cs.fill()
+            when (fill) {
+                is PptxFill.Solid -> hexRgb(fill.hex)?.let { rgb ->
+                    traceShadow()
+                    traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                    cs.fill()
+                }
+                is PptxFill.Gradient -> {
+                    traceShadow()
+                    cs.saveGraphicsState()
+                    traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+                    cs.clip()
+                    drawGradientRect(cs, fill.stops, fill.angleDeg, x, yTop, w, h, pageHeight, fill.radial)
+                    cs.restoreGraphicsState()
+                }
+                is PptxFill.Pattern -> {
+                    traceShadow()
+                    cs.saveGraphicsState()
+                    traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+                    cs.clip()
+                    fillPatternRect(cs, fill, x, yTop, w, h, pageHeight)
+                    cs.restoreGraphicsState()
+                }
+                else -> Unit
             }
         }
         if (lineHex != null) {
@@ -1833,7 +2141,8 @@ object OfficePdfWriter {
                 block.fill, block.lineHex, block.lineWidthPt,
                 block.geometry, block.pathSegs,
                 x, cursorTop, w, h, model.pageHeightPt,
-                lineDash = block.lineDash
+                lineDash = block.lineDash,
+                hasShadow = block.hasShadow
             )
             if (floating) {
                 if (block.floatSide == 1) floatLeftW = w + 10f else floatRightW = w + 10f
@@ -1930,86 +2239,174 @@ object OfficePdfWriter {
         model: PptxModel,
         imageCache: MutableMap<String, PDImageXObject>,
         item: PptxItem.Text,
-        defaultColor: FloatArray
-    ) {
-        val availW = (item.wPt - item.insetLeftPt - item.insetRightPt).coerceAtLeast(20f)
-        val availH = (item.hPt - item.insetTopPt * 2f).coerceAtLeast(10f)
-        if (item.fill != null || item.lineHex != null || item.geometry != "rect" || item.pathSegs.isNotEmpty()) {
-            drawShapeFill(
-                cs, document, model.media, imageCache,
-                item.fill, item.lineHex, item.lineWidthPt,
-                item.geometry, item.pathSegs,
-                item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
-                item.rotationDeg, item.flipH, item.flipV, lineDash = item.lineDash
-            )
-        }
+        defaultColor: FloatArray,
+        slideNumber: Int = 1
+    ): List<PptxLink> {
+        // Footer placeholders inherited from master/layout carry this token for the
+        // slide number; substitute the number of the slide being drawn.
+        val paragraphs =
+            if (item.paragraphs.any { para -> para.runs.any { "{SLIDENUM}" in it.text } }) {
+                item.paragraphs.map { para ->
+                    para.copy(runs = para.runs.map { run ->
+                        if ("{SLIDENUM}" in run.text) {
+                            run.copy(text = run.text.replace("{SLIDENUM}", slideNumber.toString()))
+                        } else {
+                            run
+                        }
+                    })
+                }
+            } else {
+                item.paragraphs
+            }
 
-        fun buildAll(scale: Float): List<List<Line>> = item.paragraphs.map { para ->
-            val indent = effIndent(para)
-            val (size, bold) = pptxDefaults(para)
-            // wrap="none"/spAutoSize: PowerPoint doesn't wrap at the box width.
-            val width = if (item.overflowText) 100000f else availW - indent
-            buildLines(para, width, size, bold, scale)
-        }
-
-        fun totalHeight(all: List<List<Line>>): Float =
-            item.paragraphs.zip(all).sumOf { (para, lines) ->
-                (para.spaceBeforePt + para.spaceAfterPt +
-                    lines.sumOf { it.height.toDouble() }).toDouble()
-            }.toFloat()
-
-        var allLines = buildAll(1f)
-        var total = totalHeight(allLines)
-        if (!item.overflowText && total > availH && total > 0f) {
-            // Shrink the whole box's type so the slide content stays on-slide
-            val scale = (availH / total).coerceAtLeast(0.4f)
-            allLines = buildAll(scale)
-            total = totalHeight(allLines)
-        }
-
-        val anchorOffset = when (item.verticalAnchor) {
-            1 -> ((availH - total) / 2f).coerceAtLeast(0f)
-            2 -> (availH - total).coerceAtLeast(0f)
+        // Rotated shapes and vertical text: lay the text out in the shape's own frame,
+        // then rotate the whole frame about the shape centre (as PowerPoint does).
+        // Screen-clockwise rotation is negative in PDF coordinates (y-axis points up).
+        val vertDeg = when (item.vertText) {
+            1 -> 90f
+            2 -> -90f
             else -> 0f
         }
-        var cy = item.yPt + item.insetTopPt + anchorOffset
-        var counter = 0
-        for ((paraIndex, para) in item.paragraphs.withIndex()) {
-            val lines = allLines.getOrElse(paraIndex) { emptyList() }
-            val indent = effIndent(para)
-            val (defaultSize, _) = pptxDefaults(para)
-            val label = when {
-                para.bullet -> "•"
-                para.numbered -> {
-                    counter++
-                    formatListNumber(counter, para.numFormat, para.numSuffix)
-                }
-                else -> null
-            }
-            if (!para.numbered) counter = 0
-            cy += para.spaceBeforePt
-            for ((lineIndex, line) in lines.withIndex()) {
-                val baselineTop = cy + line.maxSize * 0.8f
-                renderLine(
-                    cs, line,
-                    leftX = item.xPt + item.insetLeftPt + indent,
-                    availWidth = availW - indent,
-                    baselineFromBottom = model.pageHeightPt - baselineTop,
-                    align = para.align,
-                    defaultColor = defaultColor
+        val normRot = ((item.rotationDeg + vertDeg) % 360f + 360f) % 360f
+        val doRotate = normRot > 0.01f && normRot < 359.99f
+        val swapDims = item.vertText != 0
+        val cxPt = item.xPt + item.wPt / 2f
+        val cyTopPt = item.yPt + item.hPt / 2f
+        val bx = if (swapDims) cxPt - item.hPt / 2f else item.xPt
+        val by = if (swapDims) cyTopPt - item.wPt / 2f else item.yPt
+        val bw = if (swapDims) item.hPt else item.wPt
+        val bh = if (swapDims) item.wPt else item.hPt
+
+        val runLinks = ArrayList<PptxLink>()
+        if (doRotate) {
+            cs.saveGraphicsState()
+            val theta = Math.toRadians(-normRot.toDouble())
+            val c = cos(theta).toFloat()
+            val sn = sin(theta).toFloat()
+            val cxB = cxPt
+            val cyB = model.pageHeightPt - cyTopPt
+            cs.concatenate(
+                Matrix(c, sn, -sn, c, cxB - (c * cxB - sn * cyB), cyB - (sn * cxB + c * cyB))
+            )
+        }
+        try {
+            val availW = (bw - item.insetLeftPt - item.insetRightPt).coerceAtLeast(20f)
+            val availH = (bh - item.insetTopPt * 2f).coerceAtLeast(10f)
+            if (item.fill != null || item.lineHex != null || item.geometry != "rect" || item.pathSegs.isNotEmpty()) {
+                drawShapeFill(
+                    cs, document, model.media, imageCache,
+                    item.fill, item.lineHex, item.lineWidthPt,
+                    item.geometry, item.pathSegs,
+                    bx, by, bw, bh, model.pageHeightPt,
+                    0f, item.flipH, item.flipV, lineDash = item.lineDash,
+                    hasShadow = item.hasShadow
                 )
-                if (lineIndex == 0 && label != null) {
-                    drawLabel(
-                        cs, label,
-                        rightEdgeX = item.xPt + item.insetLeftPt + indent - 6f,
-                        baselineFromBottom = model.pageHeightPt - baselineTop,
-                        size = defaultSize,
-                        color = defaultColor
-                    )
-                }
-                cy += line.height
             }
-            cy += para.spaceAfterPt
+
+            fun buildAll(scale: Float): List<List<Line>> = paragraphs.map { para ->
+                val indent = effIndent(para)
+                val (size, bold) = pptxDefaults(para)
+                // wrap="none"/spAutoSize: PowerPoint doesn't wrap at the box width.
+                val width = if (item.overflowText) 100000f else availW - indent
+                buildLines(para, width, size, bold, scale)
+            }
+
+            fun totalHeight(all: List<List<Line>>): Float =
+                paragraphs.zip(all).sumOf { (para, lines) ->
+                    (para.spaceBeforePt + para.spaceAfterPt +
+                        lines.sumOf { it.height.toDouble() }).toDouble()
+                }.toFloat()
+
+            var allLines = buildAll(1f)
+            var total = totalHeight(allLines)
+            if (!item.overflowText && total > availH && total > 0f) {
+                // Shrink the whole box's type so the slide content stays on-slide
+                val scale = (availH / total).coerceAtLeast(0.4f)
+                allLines = buildAll(scale)
+                total = totalHeight(allLines)
+            }
+
+            val anchorOffset = when (item.verticalAnchor) {
+                1 -> ((availH - total) / 2f).coerceAtLeast(0f)
+                2 -> (availH - total).coerceAtLeast(0f)
+                else -> 0f
+            }
+            var cy = by + item.insetTopPt + anchorOffset
+            var counter = 0
+            for ((paraIndex, para) in paragraphs.withIndex()) {
+                val lines = allLines.getOrElse(paraIndex) { emptyList() }
+                val indent = effIndent(para)
+                val (defaultSize, _) = pptxDefaults(para)
+                val label = when {
+                    para.bullet -> "\u2022"
+                    para.numbered -> {
+                        counter++
+                        formatListNumber(counter, para.numFormat, para.numSuffix)
+                    }
+                    else -> null
+                }
+                if (!para.numbered) counter = 0
+                cy += para.spaceBeforePt
+                for ((lineIndex, line) in lines.withIndex()) {
+                    val baselineTop = cy + line.maxSize * 0.8f
+                    renderLine(
+                        cs, line,
+                        leftX = bx + item.insetLeftPt + indent,
+                        availWidth = availW - indent,
+                        baselineFromBottom = model.pageHeightPt - baselineTop,
+                        align = para.align,
+                        defaultColor = defaultColor
+                    )
+                    if (lineIndex == 0 && label != null) {
+                        drawLabel(
+                            cs, label,
+                            rightEdgeX = bx + item.insetLeftPt + indent - 6f,
+                            baselineFromBottom = model.pageHeightPt - baselineTop,
+                            size = defaultSize,
+                            color = defaultColor
+                        )
+                    }
+                    // Clickable rectangles for hyperlink runs (unrotated boxes only:
+                    // annotation rects are page-axis-aligned).
+                    if (!doRotate) {
+                        val lineAvail = availW - indent
+                        val leftoverX = (lineAvail - line.width).coerceAtLeast(0f)
+                        var txPen = bx + item.insetLeftPt + indent + when (para.align) {
+                            1 -> leftoverX / 2f
+                            2 -> leftoverX
+                            else -> 0f
+                        }
+                        var justifyX = 0f
+                        if (para.align == 3 && !line.lastInPara) {
+                            var spacesX = 0
+                            for (tokX in line.toks) {
+                                if (tokX.space) spacesX++
+                            }
+                            if (spacesX > 0) justifyX = leftoverX / spacesX
+                        }
+                        for (tiX in line.toks.indices) {
+                            val tokX = line.toks[tiX]
+                            val urlX = tokX.run.linkUrl
+                            if (urlX != null && !tokX.newline && tokX.text.isNotBlank()) {
+                                runLinks.add(
+                                    PptxLink(
+                                        txPen, cy,
+                                        line.widths[tiX].coerceAtLeast(1f),
+                                        line.height.coerceAtLeast(1f),
+                                        urlX
+                                    )
+                                )
+                            }
+                            txPen += line.widths[tiX] + if (tokX.space) justifyX else 0f
+                        }
+                    }
+                    cy += line.height
+                }
+                cy += para.spaceAfterPt
+            }
+            return runLinks
+        } finally {
+            if (doRotate) cs.restoreGraphicsState()
         }
     }
 
