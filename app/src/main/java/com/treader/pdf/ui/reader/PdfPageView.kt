@@ -623,7 +623,7 @@ class PdfPageView @JvmOverloads constructor(
             val tipX = anchorX.coerceIn(left + radius, left + loupeW - radius)
             val half = dp(8f) / zoom
             val tail = Path().apply {
-                moveTo(tipX, tailTipY)
+                moveTo(tipX, anchorY)
                 lineTo(cx - half, tailBaseY)
                 lineTo(cx + half, tailBaseY)
                 close()
