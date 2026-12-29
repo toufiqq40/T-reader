@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -49,6 +51,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.all {
+            testLogging {
+                // Surface full assertion messages in CI console output (default
+                // format only shows exception type + location, hiding expected/actual).
+                exceptionFormat = TestExceptionFormat.FULL
+            }
+        }
     }
 
     packaging {
