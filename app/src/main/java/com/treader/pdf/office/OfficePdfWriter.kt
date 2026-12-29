@@ -8,7 +8,7 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
-import com.tom_roush.pdfbox.pdmodel.font.PDFFont
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
@@ -32,7 +32,7 @@ import kotlin.math.sin
  */
 class OfficePdfWriter {
 
-    private const val LEADING = 1.18f
+    private val LEADING = 1.18f
     private val BLACK = floatArrayOf(0f, 0f, 0f)
     private val WHITE = floatArrayOf(1f, 1f, 1f)
     private val TOKEN_REGEX = Regex("\\n| +|\\S+")
@@ -118,7 +118,7 @@ class OfficePdfWriter {
         val bold: Boolean,
         val newline: Boolean = false,
         val family: String? = null,
-        val font: PDFFont
+        val font: PDFont
     ) {
         val space: Boolean get() = !newline && text.isNotEmpty() && text.isBlank()
     }
@@ -136,7 +136,7 @@ class OfficePdfWriter {
 
     // ------------------------------------------------------------------ fonts / measuring
 
-    private data class PreparedText(val font: PDFFont, val text: String)
+    private data class PreparedText(val font: PDFont, val text: String)
 
     /** Selects standard fonts when possible and embedded system Unicode fonts otherwise. */
     private class FontResolver(private val document: PDDocument) {
@@ -187,7 +187,7 @@ class OfficePdfWriter {
             }
         }
 
-        private fun canEncode(font: PDFFont, text: String): Boolean =
+        private fun canEncode(font: PDFont, text: String): Boolean =
             supports(font, text.codePoints().toArray())
 
         private fun findUnicodeFont(text: String, style: Style): PDType0Font? {
@@ -225,7 +225,7 @@ class OfficePdfWriter {
             return font
         }
 
-        private fun supports(font: PDFFont, points: IntArray): Boolean = try {
+        private fun supports(font: PDFont, points: IntArray): Boolean = try {
             for (point in points) {
                 if (point == '\n'.code || point == '\r'.code || point == '\t'.code) continue
                 font.encode(String(Character.toChars(point)))
@@ -278,7 +278,7 @@ class OfficePdfWriter {
         }
     }
 
-    private fun measureText(text: String, font: PDFFont, size: Float): Float =
+    private fun measureText(text: String, font: PDFont, size: Float): Float =
         try {
             font.getStringWidth(text) / 1000f * size
         } catch (_: Exception) {
@@ -496,7 +496,7 @@ class OfficePdfWriter {
 
         cs.beginText()
         var currentX = startX
-        var curFont: PDFFont? = null
+        var curFont: PDFont? = null
         var curSize = -1f
         var curSpacing = -1f
         var curColorKey: String? = null
@@ -1515,7 +1515,7 @@ class OfficePdfWriter {
         else -> 4f
     }
 
-    private class DocxLayout(
+    private inner class DocxLayout(
         private val document: PDDocument,
         private val model: DocxModel
     ) {
