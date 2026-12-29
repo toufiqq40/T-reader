@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectTab(starred: Boolean) {
+        if (showingStarredTab == starred) return
         showingStarredTab = starred
         binding.tvTabRecent.setTextColor(getColor(if (!starred) R.color.text_primary else R.color.text_secondary))
         binding.tvTabStarred.setTextColor(getColor(if (starred) R.color.text_primary else R.color.text_secondary))
