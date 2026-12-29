@@ -483,7 +483,7 @@ object OfficeParsers {
             }
             val base = baseHex?.let(::hexToRgb)
             if (base != null) {
-                var rgb = base
+                var rgb: FloatArray = base
                 colorEl.attr("w:tint")?.toFloatOrNull()?.let { raw ->
                     val t = normalizePercent(raw)
                     val cur = rgb
