@@ -43,6 +43,24 @@ data class SearchMatch(val pageIndex: Int, val rect: RectF, val snippet: String)
 /** Word token with full-height normalized bounds (0f..1f) for crisp highlighting & selection */
 data class WordToken(val text: String, val rect: RectF)
 
+/** Expands ligature glyphs (\uFB00-\uFB06) so search and copy treat them as plain letters. */
+internal fun normalizeLigatures(s: String): String {
+    if (s.none { it.code in 0xFB00..0xFB06 }) return s
+    val sb = StringBuilder(s.length + 4)
+    for (ch in s) {
+        when (ch) {
+            '\uFB00' -> sb.append("ff")
+            '\uFB01' -> sb.append("fi")
+            '\uFB02' -> sb.append("fl")
+            '\uFB03' -> sb.append("ffi")
+            '\uFB04' -> sb.append("ffl")
+            '\uFB05', '\uFB06' -> sb.append("st")
+            else -> sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
 class PdfTextEngine(
     private val document: PDDocument? = null,
     preloadedWords: Map<Int, List<WordToken>> = emptyMap(),
@@ -59,6 +77,17 @@ class PdfTextEngine(
 
     fun wordsIfReady(pageIndex: Int): List<WordToken> =
         synchronized(wordCache) { wordCache[pageIndex].orEmpty() }
+
+    /** Merges a previously saved partial index into this (document-backed) engine, so the
+     *  build can continue from [through] instead of redoing those pages. */
+    fun preload(words: Map<Int, List<WordToken>>, links: Map<Int, List<PageLink>>, through: Int) {
+        synchronized(wordCache) { wordCache.putAll(words) }
+        linkCache.putAll(links)
+        if (through > indexedThrough) indexedThrough = through
+    }
+
+    fun wordsSnapshot(): Map<Int, List<WordToken>> =
+        synchronized(wordCache) { HashMap(wordCache) }
 
     fun allLinks(): Map<Int, List<PageLink>> = HashMap(linkCache)
 
@@ -118,6 +147,11 @@ class PdfTextEngine(
         return index to top
     }
     private val wordCache = HashMap<Int, List<WordToken>>(preloadedWords)
+
+    /** Highest page index fully indexed (words + links), or -1 when nothing is indexed.
+     *  Persisted with the index cache so a session closed mid-build resumes there
+     *  instead of restarting from zero. */
+    @Volatile var indexedThrough: Int = preloadedWords.keys.maxOrNull() ?: -1
 
     val pageCount: Int = document?.numberOfPages ?: cachedPageCount
     @Volatile private var closed = false
@@ -181,7 +215,7 @@ class PdfTextEngine(
                     var box: RectF? = null
 
                     fun flushWord() {
-                        val w = sb.toString().trim()
+                        val w = normalizeLigatures(sb.toString().trim())
                         val b = box
                         if (w.isNotEmpty() && b != null && b.width() > 0f) {
                             val padded = RectF(
@@ -239,8 +273,17 @@ class PdfTextEngine(
         }
     }
 
-    /** Indexes every page once and emits progress percentages (0..100). */
-    suspend fun buildFullIndex(onProgress: suspend (Int) -> Unit): Map<Int, List<WordToken>> =
+    /**
+     * Indexes pages from [startPage] to the end, emitting progress percentages (0..100,
+     * always relative to the whole document so a resumed build starts at its saved %).
+     * [onCheckpoint] fires at most every ~2 s with the last completed page, letting the
+     * caller persist partial progress; [indexedThrough] is updated after every page.
+     */
+    suspend fun buildFullIndex(
+        startPage: Int = 0,
+        onCheckpoint: (suspend (Int) -> Unit)? = null,
+        onProgress: suspend (Int) -> Unit
+    ): Map<Int, List<WordToken>> =
         withContext(Dispatchers.IO) {
             val total = pageCount
             if (total <= 0) {
@@ -248,22 +291,32 @@ class PdfTextEngine(
                 return@withContext emptyMap()
             }
             var lastReported = -1
-            for (i in 0 until total) {
+            var lastCheckpointNs = 0L
+            for (i in startPage.coerceIn(0, total) until total) {
                 ensureActive()
                 getWordsForPage(i)
                 getLinksForPage(i)
+                indexedThrough = i
                 val pct = (((i + 1).toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                 if (pct != lastReported) {
                     lastReported = pct
                     onProgress(pct)
                 }
+                if (onCheckpoint != null) {
+                    val now = System.nanoTime()
+                    if (now - lastCheckpointNs >= 2_000_000_000L) {
+                        lastCheckpointNs = now
+                        onCheckpoint(i)
+                    }
+                }
             }
+            indexedThrough = total - 1
             synchronized(wordCache) { HashMap(wordCache) }
         }
 
     /** Fast word-cache search (works immediately from cached JSON without loading PDFBox!). */
     suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
-        val needle = query.trim().lowercase()
+        val needle = normalizeLigatures(query).trim().lowercase()
         if (needle.isEmpty()) return@withContext emptyList()
         val matches = mutableListOf<SearchMatch>()
         val total = pageCount
@@ -275,7 +328,7 @@ class PdfTextEngine(
             val ranges = ArrayList<Pair<Int, Int>>(words.size)
             for (w in words) {
                 val start = sb.length
-                sb.append(w.text)
+                sb.append(normalizeLigatures(w.text))
                 ranges.add(start to sb.length)
                 sb.append(' ')
             }
