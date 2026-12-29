@@ -16,6 +16,11 @@ import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ActivityMainBinding
 import com.treader.pdf.office.OfficeConverter
+import com.treader.pdf.ui.animation.SpringSpec
+import com.treader.pdf.ui.animation.applyPressSpring
+import com.treader.pdf.ui.animation.popIn
+import com.treader.pdf.ui.animation.requestHighRefreshRate
+import com.treader.pdf.ui.animation.spring
 import com.treader.pdf.ui.reader.ReaderActivity
 import com.treader.pdf.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
@@ -77,6 +82,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        requestHighRefreshRate()
+        binding.fabOpenPdf.applyPressSpring()
+        binding.btnSearchRecents.applyPressSpring()
+        binding.btnSettings.applyPressSpring()
 
         val repo = (application as TReaderApp).repository
 
@@ -118,7 +127,14 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnSearchRecents.setOnClickListener {
             val showing = binding.searchInputLayout.visibility == View.VISIBLE
-            binding.searchInputLayout.visibility = if (showing) View.GONE else View.VISIBLE
+            if (showing) {
+                binding.searchInputLayout.spring().popOutThenGone(0.94f)
+            } else {
+                binding.searchInputLayout.visibility = View.VISIBLE
+                binding.searchInputLayout.translationY = -14f * resources.displayMetrics.density
+                binding.searchInputLayout.spring()
+                    .translationYTo(0f, SpringSpec.DEFAULT_SPATIAL)
+            }
             if (showing) {
                 binding.etSearchRecents.text?.clear()
                 filterList("")
@@ -145,6 +161,8 @@ class MainActivity : AppCompatActivity() {
         binding.tvTabStarred.setTextColor(getColor(if (starred) R.color.text_primary else R.color.text_secondary))
         binding.indRecent.visibility = if (!starred) View.VISIBLE else View.INVISIBLE
         binding.indStarred.visibility = if (starred) View.VISIBLE else View.INVISIBLE
+        // The newly selected tab pops in with a springy settle.
+        (if (starred) binding.tabStarred else binding.tabRecent).popIn(0.9f)
         filterList(binding.etSearchRecents.text?.toString().orEmpty())
     }
 

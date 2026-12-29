@@ -40,6 +40,10 @@ import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
 import com.treader.pdf.pdf.TocNode
+import com.treader.pdf.ui.animation.SpringSpec
+import com.treader.pdf.ui.animation.ViewSpring
+import com.treader.pdf.ui.animation.applyPressSpring
+import com.treader.pdf.ui.animation.requestHighRefreshRate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -87,6 +91,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     // Go-to-page box instead of scrubbing (a drag beyond touch slop still scrubs).
     private var pillPeeking = false
     private var goDialog: AlertDialog? = null
+
+    // Chrome motion: bars/pill/find-bar/popup ride physics springs (vsync-driven,
+    // so they run at the panel's refresh rate — 120 Hz where available).
+    private lateinit var topBarSpring: ViewSpring
+    private lateinit var bottomBarSpring: ViewSpring
+    private lateinit var pillSpring: ViewSpring
+    private lateinit var findBarSpring: ViewSpring
+    private lateinit var selectionBarSpring: ViewSpring
+    private lateinit var paletteSpring: ViewSpring
+    private lateinit var hintSpring: ViewSpring
+    private lateinit var commentBarSpring: ViewSpring
     private var thumbStripAdapter: ThumbStripAdapter? = null
     private val thumbWidthPx = 220
     private val hidePagePillRunnable = Runnable { hidePagePill() }
@@ -147,6 +162,26 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onCreate(savedInstanceState)
         binding = ActivityReaderBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        requestHighRefreshRate()
+
+        topBarSpring = ViewSpring(binding.topBar)
+        bottomBarSpring = ViewSpring(binding.bottomBar)
+        pillSpring = ViewSpring(binding.tvPagePill)
+        findBarSpring = ViewSpring(binding.findBar)
+        selectionBarSpring = ViewSpring(binding.selectionActionBar)
+        paletteSpring = ViewSpring(binding.highlightPalette)
+        hintSpring = ViewSpring(binding.tvModeHint)
+        commentBarSpring = ViewSpring(binding.commentInputBar)
+
+        // Tactile press physics on every chrome button.
+        listOf(
+            binding.btnBack, binding.btnDarkMode, binding.btnFind, binding.btnFindClose,
+            binding.btnFindNext, binding.btnFindPrev, binding.btnShare, binding.btnMenu,
+            binding.toolComment, binding.toolHighlight, binding.toolBookmark, binding.toolToc,
+            binding.btnSelCopy, binding.btnSelHighlight, binding.btnSelNote,
+            binding.btnSelCopyIcon, binding.btnSelHighlightIcon, binding.btnSelNoteIcon,
+            binding.btnSelCloseIcon, binding.btnCommentCancel, binding.btnCommentSend
+        ).forEach { it.applyPressSpring() }
 
         readingMode = app.preferences.defaultReadingMode
         opacityPct = app.preferences.highlightOpacityPct
@@ -178,15 +213,19 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             binding.topBar.visibility = View.VISIBLE
             binding.bottomBar.visibility = View.VISIBLE
             showPagePill()
-            binding.topBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-            binding.bottomBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            topBarSpring.translationYTo(0f, SpringSpec.DEFAULT_SPATIAL)
+            topBarSpring.alphaTo(1f, SpringSpec.DEFAULT_EFFECTS)
+            bottomBarSpring.translationYTo(0f, SpringSpec.DEFAULT_SPATIAL)
+            bottomBarSpring.alphaTo(1f, SpringSpec.DEFAULT_EFFECTS)
         } else {
-            binding.topBar.animate().alpha(0f).translationY(-binding.topBar.height.toFloat()).setDuration(180L)
-                .withEndAction { if (!barsVisible) binding.topBar.visibility = View.GONE }
-                .start()
-            binding.bottomBar.animate().alpha(0f).translationY(binding.bottomBar.height.toFloat()).setDuration(180L)
-                .withEndAction { if (!barsVisible) binding.bottomBar.visibility = View.GONE }
-                .start()
+            topBarSpring.translationYTo(-binding.topBar.height.toFloat(), SpringSpec.DEFAULT_SPATIAL)
+            topBarSpring.alphaTo(0f, SpringSpec.DEFAULT_EFFECTS) {
+                if (!barsVisible) binding.topBar.visibility = View.GONE
+            }
+            bottomBarSpring.translationYTo(binding.bottomBar.height.toFloat(), SpringSpec.DEFAULT_SPATIAL)
+            bottomBarSpring.alphaTo(0f, SpringSpec.DEFAULT_EFFECTS) {
+                if (!barsVisible) binding.bottomBar.visibility = View.GONE
+            }
         }
     }
 
@@ -514,9 +553,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     // Show the full pill instantly in its "current / total" form
                     binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
                     pillPeeking = false
-                    v.animate().cancel()
-                    v.alpha = 1f
-                    v.translationX = 0f
+                    pillSpring.cancelAll()
+                    pillSpring.resetAlpha(1f)
+                    pillSpring.resetTranslationX(0f)
                     updatePagePillPosition(currentPage, true)
                     pillStartTranslationY = v.translationY
                     true
@@ -684,17 +723,29 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         // Find bar
         binding.btnFind.setOnClickListener {
             barsVisible = true
-            binding.topBar.visibility = View.GONE
+            topBarSpring.translationYTo(-binding.topBar.height.toFloat(), SpringSpec.DEFAULT_SPATIAL)
+            topBarSpring.alphaTo(0f, SpringSpec.DEFAULT_EFFECTS) {
+                binding.topBar.visibility = View.GONE
+            }
             binding.findBar.visibility = View.VISIBLE
+            val findShift = binding.findBar.height.toFloat()
+                .let { if (it == 0f) -54f * resources.displayMetrics.density else -it }
+            findBarSpring.resetTranslationY(findShift)
+            findBarSpring.resetAlpha(0f)
+            findBarSpring.translationYTo(0f, SpringSpec.DEFAULT_SPATIAL)
+            findBarSpring.alphaTo(1f, SpringSpec.DEFAULT_EFFECTS)
             binding.etFindQuery.requestFocus()
             showKeyboard(binding.etFindQuery)
         }
         binding.btnFindClose.setOnClickListener {
             hideKeyboard(binding.etFindQuery)
-            binding.findBar.visibility = View.GONE
+            findBarSpring.translationYTo(-binding.findBar.height.toFloat(), SpringSpec.DEFAULT_SPATIAL) {
+                binding.findBar.visibility = View.GONE
+            }
+            findBarSpring.alphaTo(0f, SpringSpec.DEFAULT_EFFECTS)
             binding.topBar.visibility = View.VISIBLE
-            binding.topBar.alpha = 1f
-            binding.topBar.translationY = 0f
+            topBarSpring.translationYTo(0f, SpringSpec.DEFAULT_SPATIAL)
+            topBarSpring.alphaTo(1f, SpringSpec.DEFAULT_EFFECTS)
             searchMatches = emptyList()
             currentMatchIdx = -1
             binding.tvMatchCount.text = ""
@@ -1027,7 +1078,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pillPeeking = false
         pill.visibility = View.VISIBLE
         pill.elevation = 6f * resources.displayMetrics.density
-        pill.animate().alpha(1f).translationX(0f).setDuration(180L).start()
+        pillSpring.translationXTo(0f, SpringSpec.DEFAULT_SPATIAL)
+        pillSpring.alphaTo(1f, SpringSpec.DEFAULT_EFFECTS)
         schedulePagePillHide()
     }
 
@@ -1044,9 +1096,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pillPeeking = true
         pill.elevation = 0f
         val peekShift = (pill.width * 0.55f).coerceAtLeast(0f)
-        pill.animate().alpha(0f).translationX(peekShift).setDuration(220L)
-            .withEndAction { if (pillPeeking) pill.visibility = View.INVISIBLE }
-            .start()
+        pillSpring.translationXTo(peekShift, SpringSpec.DEFAULT_SPATIAL)
+        pillSpring.alphaTo(0f, SpringSpec.DEFAULT_EFFECTS) {
+            if (pillPeeking) pill.visibility = View.INVISIBLE
+        }
     }
 
     // ---- Floating selection popup (anchored above the selected text, Acrobat-style) ----
@@ -1055,10 +1108,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         if (selectionDragInProgress || selPageIdx < 0 || selLineRects.isEmpty()) return
         binding.selectionActionBar.visibility = View.VISIBLE
         positionSelectionBar()
+        // Springy pop (posted so the layout pass above has set the pivot first).
+        binding.selectionActionBar.post { selectionBarSpring.popIn() }
     }
 
     private fun hideSelectionBar() {
-        binding.selectionActionBar.visibility = View.GONE
+        selectionBarSpring.popOutThenGone()
     }
 
     /**
@@ -1084,6 +1139,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         if (screen == null) {
             // Selection page scrolled off / recycled: hide until it is attached again
             // (the scroll listener repositions when it returns).
+            selectionBarSpring.cancelAll()
+            bar.scaleX = 1f
+            bar.scaleY = 1f
+            bar.alpha = 1f
             bar.visibility = View.GONE
             return
         }
@@ -1102,9 +1161,16 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val maxX = (binding.canvasContainer.width - bw - 8f * dp).coerceAtLeast(8f * dp)
         bar.translationX = (anchorRelX - bw / 2f).coerceIn(8f * dp, maxX)
         var y = anchorRelY - bh - 18f * dp
-        if (y < 8f * dp) y = anchorRelY + 30f * dp
+        var placedBelow = false
+        if (y < 8f * dp) {
+            y = anchorRelY + 30f * dp
+            placedBelow = true
+        }
         val maxY = (binding.canvasContainer.height - bh - 8f * dp).coerceAtLeast(8f * dp)
         bar.translationY = y.coerceIn(8f * dp, maxY)
+        // Pop pivot: bottom edge when floating above the text, top edge when below it.
+        bar.pivotX = bw / 2f
+        bar.pivotY = if (placedBelow) 0f else bh.toFloat()
     }
 
     private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
@@ -1126,7 +1192,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         if (highlightActive) {
             highlightActive = false
             pageAdapter?.highlightMode = false
-            binding.highlightPalette.visibility = View.GONE
+            paletteSpring.popOutThenGone()
             binding.ivToolHighlight.setColorFilter(getColor(R.color.text_primary))
             binding.tvToolHighlight.setTextColor(getColor(R.color.text_secondary))
         }
@@ -1136,7 +1202,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             binding.ivToolComment.setColorFilter(getColor(R.color.text_primary))
             binding.tvToolComment.setTextColor(getColor(R.color.text_secondary))
         }
-        binding.tvModeHint.visibility = View.GONE
+        hintSpring.popOutThenGone()
         binding.zoomLayout.interactionLocked = false
         clearActiveSelection()
     }
@@ -1154,6 +1220,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             pageAdapter?.highlightMode = true
             binding.zoomLayout.interactionLocked = true
             binding.highlightPalette.visibility = View.VISIBLE
+            paletteSpring.popIn()
             binding.ivToolHighlight.setColorFilter(getColor(R.color.accent_blue))
             binding.tvToolHighlight.setTextColor(getColor(R.color.accent_blue))
         }
@@ -1173,6 +1240,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             binding.zoomLayout.interactionLocked = true
             binding.tvModeHint.text = "Tap to place or drag the yellow bubble"
             binding.tvModeHint.visibility = View.VISIBLE
+            hintSpring.popIn(0.9f)
             binding.ivToolComment.setColorFilter(getColor(R.color.accent_blue))
             binding.tvToolComment.setTextColor(getColor(R.color.accent_blue))
         }
@@ -1185,8 +1253,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pageAdapter?.pendingNote = pendingCommentPos
         binding.tvModeHint.text = "Drag bubble to adjust position"
         binding.tvModeHint.visibility = View.VISIBLE
+        hintSpring.popIn(0.9f)
         binding.bottomBar.visibility = View.GONE
         binding.commentInputBar.visibility = View.VISIBLE
+        commentBarSpring.popIn(0.92f)
         if (!alreadyTyping) binding.etCommentInput.text?.clear()
         binding.etCommentInput.requestFocus()
         showKeyboard(binding.etCommentInput)
@@ -1223,7 +1293,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pendingCommentPos = null
         pendingSnippet = ""
         pageAdapter?.pendingNote = null
-        binding.commentInputBar.visibility = View.GONE
+        commentBarSpring.popOutThenGone()
         binding.bottomBar.visibility = View.VISIBLE
         binding.bottomBar.alpha = 1f; binding.bottomBar.translationY = 0f
     }

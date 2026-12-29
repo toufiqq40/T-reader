@@ -13,6 +13,8 @@ import androidx.lifecycle.lifecycleScope
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
+import com.treader.pdf.ui.animation.applyPressSpring
+import com.treader.pdf.ui.animation.requestHighRefreshRate
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +68,14 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        requestHighRefreshRate()
+
+        // Tactile press physics on every row.
+        listOf(
+            binding.btnBack, binding.rowSetDefault, binding.rowReadingMode,
+            binding.rowAppTheme, binding.rowExportBackup, binding.rowImportBackup,
+            binding.rowClearCache
+        ).forEach { it.applyPressSpring(0.98f) }
 
         binding.btnBack.setOnClickListener { finish() }
         refreshLabels()

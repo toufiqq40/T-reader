@@ -1,8 +1,15 @@
-# T-reader (v1.9.7)
+# T-reader (v1.9.8)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
-# T-reader (v1.9.7)
+# T-reader (v1.9.8)
+
+## What's New in v1.9.8
+- **Ultra-smooth physical motion everywhere (built for 120 Hz):** a hand-rolled spring engine (zero new dependencies) drives the UI from real vsync timestamps via Choreographer, so animations take exactly as many steps as your panel refreshes — 120 steps/s on 120 Hz screens, automatically. Springs use Material's physics tokens: spatial springs (ζ≈0.6–0.8) settle with a slight premium overshoot, alpha/effects springs are critically damped and never bounce. Everything is interruptible — grab a moving element mid-flight and it continues from its current velocity, no jumps.
+- **Reader chrome is springy:** top/bottom bars glide on springs instead of 180 ms tweens, the page pill slides and fades physically (and stays glued to your finger while scrubbing), the find bar springs in/out, the selection popup pops from its anchor edge, and the highlight palette / mode hint / comment bar pop in and shrink away. Every toolbar button has tactile press physics (springs down on touch, settles back on release).
+- **Double-tap zoom settles on springs** (near-critically damped, so the page never overshoots nauseatingly) and can be grabbed mid-zoom by a pinch.
+- **Home & settings feel alive:** recent-document rows press with a spring, the selected tab pops, the search bar springs open, the FAB and icon buttons are tactile, and every row in Settings and the reader menu sheet presses physically.
+- **Window & dialog motion:** activities rise+fade in (quicker fade out), and dialogs pop in with a springy overshoot scale — all while respecting the system "remove animations" accessibility setting (springs snap instantly when durations are disabled). Windows also request the panel's fastest refresh rate (120 Hz where available).
 
 ## What's New in v1.9.7
 - **PPTX support is now complete:** everything a .pptx file contains shows up in the converted PDF — speaker notes (as notes pages with a slide thumbnail after each slide), reviewer comments (numbered markers at their positions plus a legend on the slide), clickable hyperlinks (shape links and in-text links with the theme link colour/underline, emitted as real PDF link annotations), slide-number/date/footer placeholders inherited from the layout, hidden slides, section names, pattern fills (foreground/background hatch), radial gradients, shape and text shadows (outer-shadow effects), vertical text (`vert`/`eaVert`/`vert270`), rotated text boxes (text rotates with its shape), and SmartArt hierarchy (parent/child indentation from the diagram connections). Slide titles become PDF bookmarks. As always with no animations: transitions/timings are metadata, not visible content, and effects that have no static equivalent (glow, reflection, 3D extrusion, threaded comments, embedded media playback) degrade to their visible fallback frames.

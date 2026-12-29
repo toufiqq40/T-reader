@@ -12,8 +12,8 @@ android {
         applicationId = "com.treader.pdf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "1.9.7"
+        versionCode = 21
+        versionName = "1.9.8"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

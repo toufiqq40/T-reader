@@ -1,6 +1,5 @@
 package com.treader.pdf.ui.reader
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.util.AttributeSet
 import android.view.GestureDetector
@@ -8,8 +7,11 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
 import android.view.ScaleGestureDetector
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import com.treader.pdf.ui.animation.SpringAnimator
+import com.treader.pdf.ui.animation.SpringValue
+import com.treader.pdf.ui.animation.SpringSpec
+import com.treader.pdf.ui.animation.animationsDisabled
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -49,7 +51,20 @@ class ZoomLayout @JvmOverloads constructor(
 
     private var downX = 0f
     private var downY = 0f
-    private var zoomAnimator: ValueAnimator? = null
+
+    // Double-tap zoom settles on physics springs (Choreographer-driven, so it runs at
+    // the display's vsync rate — 120 steps/s on 120 Hz panels). Near-critically damped:
+    // a fast, premium settle with no nauseating overshoot of the page content.
+    private val zoomSpec = SpringSpec(320f, 0.9f)
+    private val zoomScaleSpring = SpringValue(1f, zoomSpec).apply {
+        positionEpsilon = 0.0012f
+        velocityEpsilon = 0.004f
+    }
+    private val zoomDxSpring = SpringValue(0f, zoomSpec)
+    private val zoomDySpring = SpringValue(0f, zoomSpec)
+    private var zoomScaleAnimator: SpringAnimator? = null
+    private var zoomDxAnimator: SpringAnimator? = null
+    private var zoomDyAnimator: SpringAnimator? = null
     private val settledRunnable = Runnable { onZoomSettled?.invoke(scaleFactor) }
 
     var interactionLocked: Boolean = false
@@ -66,7 +81,7 @@ class ZoomLayout @JvmOverloads constructor(
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                 if (interactionLocked) return false
-                zoomAnimator?.cancel()
+                cancelZoomAnimation()
                 removeCallbacks(settledRunnable)
                 isPinching = true
                 prevFocusX = detector.focusX
@@ -329,30 +344,64 @@ class ZoomLayout @JvmOverloads constructor(
         postDelayed(settledRunnable, 160L)
     }
 
+    /** Stops any running zoom spring and re-syncs the springs to the live transform. */
+    private fun cancelZoomAnimation() {
+        zoomScaleAnimator?.cancel()
+        zoomDxAnimator?.cancel()
+        zoomDyAnimator?.cancel()
+        zoomScaleSpring.snapTo(scaleFactor)
+        zoomDxSpring.snapTo(dx)
+        zoomDySpring.snapTo(dy)
+    }
+
     private fun animateZoomTo(targetScale: Float, targetDx: Float, targetDy: Float) {
         if (width <= 0 || height <= 0) return
-        zoomAnimator?.cancel()
         removeCallbacks(settledRunnable)
-        val startScale = scaleFactor
-        val startDx = dx
-        val startDy = dy
         val clampedDx = clampDx(targetDx, targetScale)
         val clampedDy = clampDy(targetDy, targetScale)
 
-        zoomAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 220L
-            interpolator = DecelerateInterpolator()
-            addUpdateListener { anim ->
-                val f = anim.animatedValue as Float
-                scaleFactor = startScale + (targetScale - startScale) * f
-                dx = startDx + (clampedDx - startDx) * f
-                dy = startDy + (clampedDy - startDy) * f
-                applyTransform()
-                onZoomChanged?.invoke(scaleFactor)
-                if (f >= 1f) scheduleZoomSettled()
-            }
-            start()
+        if (animationsDisabled(context)) {
+            cancelZoomAnimation()
+            scaleFactor = targetScale
+            dx = clampedDx
+            dy = clampedDy
+            applyTransform()
+            onZoomChanged?.invoke(scaleFactor)
+            scheduleZoomSettled()
+            return
         }
+
+        // Start each spring from the live transform (a pinch may have moved it since).
+        zoomScaleSpring.value = scaleFactor
+        zoomScaleSpring.velocity = 0f
+        zoomDxSpring.value = dx
+        zoomDxSpring.velocity = 0f
+        zoomDySpring.value = dy
+        zoomDySpring.velocity = 0f
+        zoomScaleAnimator?.cancel()
+        zoomDxAnimator?.cancel()
+        zoomDyAnimator?.cancel()
+
+        zoomScaleAnimator = SpringAnimator(
+            zoomScaleSpring,
+            { value ->
+                scaleFactor = value
+                applyTransform()
+                onZoomChanged?.invoke(value)
+            },
+            { scheduleZoomSettled() }
+        )
+        zoomScaleAnimator?.animateTo(targetScale)
+        zoomDxAnimator = SpringAnimator(zoomDxSpring, { value ->
+            dx = value
+            applyTransform()
+        })
+        zoomDxAnimator?.animateTo(clampedDx)
+        zoomDyAnimator = SpringAnimator(zoomDySpring, { value ->
+            dy = value
+            applyTransform()
+        })
+        zoomDyAnimator?.animateTo(clampedDy)
     }
 
     private fun maxOffsetX(scale: Float): Float = (width * (scale - 1f)).coerceAtLeast(0f) / 2f
