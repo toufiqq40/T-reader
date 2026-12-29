@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- easeOutBack-style cubic-bezier (y1 > 1 gives the springy overshoot settle)
+     used for dialog pops and other micro entrances. -->
+<pathInterpolator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:controlX1="0.34"
+    android:controlY1="1.4"
+    android:controlX2="0.64"
+    android:controlY2="1.0" />
