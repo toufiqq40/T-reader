@@ -1,6 +1,9 @@
 package com.treader.pdf.office
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -10,6 +13,9 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
+import java.io.ByteArrayOutputStream
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Typesets the parsed Office models into a real PDF with PDFBox. The output is
@@ -39,17 +45,17 @@ object OfficePdfWriter {
             pages.add(page)
             val cs = PDPageContentStream(document, page)
             try {
-                val bgRgb = slide.backgroundHex?.let(::hexRgb)
-                if (bgRgb != null) {
-                    cs.setNonStrokingColor(bgRgb[0], bgRgb[1], bgRgb[2])
-                    cs.addRect(0f, 0f, model.pageWidthPt, model.pageHeightPt)
-                    cs.fill()
+                drawSlideBackground(cs, document, model, slide, imageCache)
+                val bgRgb = when (val bg = slide.background) {
+                    is PptxFill.Solid -> hexRgb(bg.hex)
+                    is PptxFill.Gradient -> colorAtStops(bg.stops, 0.5f)
+                    else -> null
                 }
                 val defaultColor =
                     if (bgRgb != null && luminance(bgRgb) < 0.4f) WHITE else BLACK
                 for (item in slide.items) {
                     when (item) {
-                        is PptxItem.Text -> drawPptxTextBox(cs, model, item, defaultColor)
+                        is PptxItem.Text -> drawPptxTextBox(cs, document, model, imageCache, item, defaultColor)
                         is PptxItem.Image -> {
                             val bytes = model.media[item.mediaPath] ?: continue
                             val size = intrinsicPtSize(bytes) ?: continue
@@ -67,6 +73,18 @@ object OfficePdfWriter {
                             )
                         }
                         is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor)
+                        is PptxItem.Chart -> drawChart(
+                            cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
+                            model.pageHeightPt, defaultColor
+                        )
+                        is PptxItem.Diagram -> drawDiagram(
+                            cs, item.xPt, item.yPt, item.wPt, item.hPt,
+                            model.pageHeightPt, item.items
+                        )
+                        is PptxItem.Placeholder -> drawPlaceholderBox(
+                            cs, item.xPt, item.yPt, item.wPt, item.hPt,
+                            model.pageHeightPt, item.label
+                        )
                     }
                 }
             } finally {
@@ -85,7 +103,8 @@ object OfficePdfWriter {
         val run: StyleRun,
         val size: Float,
         val bold: Boolean,
-        val newline: Boolean = false
+        val newline: Boolean = false,
+        val family: String? = null
     ) {
         val space: Boolean get() = !newline && text.isNotEmpty() && text.isBlank()
     }
@@ -103,12 +122,27 @@ object OfficePdfWriter {
 
     // ------------------------------------------------------------------ fonts / measuring
 
-    private fun fontFor(bold: Boolean, italic: Boolean): PDType1Font = when {
-        bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
-        bold -> PDType1Font.HELVETICA_BOLD
-        italic -> PDType1Font.HELVETICA_OBLIQUE
-        else -> PDType1Font.HELVETICA
-    }
+    private fun fontFor(bold: Boolean, italic: Boolean, family: String? = null): PDType1Font =
+        when (family) {
+            "serif" -> when {
+                bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
+                bold -> PDType1Font.TIMES_BOLD
+                italic -> PDType1Font.TIMES_ITALIC
+                else -> PDType1Font.TIMES_ROMAN
+            }
+            "mono" -> when {
+                bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
+                bold -> PDType1Font.COURIER_BOLD
+                italic -> PDType1Font.COURIER_OBLIQUE
+                else -> PDType1Font.COURIER
+            }
+            else -> when {
+                bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                bold -> PDType1Font.HELVETICA_BOLD
+                italic -> PDType1Font.HELVETICA_OBLIQUE
+                else -> PDType1Font.HELVETICA
+            }
+        }
 
     private fun measureText(text: String, font: PDType1Font, size: Float): Float =
         try {
@@ -119,7 +153,7 @@ object OfficePdfWriter {
 
     private fun tokWidth(tok: Tok): Float =
         if (tok.newline || tok.text.isEmpty()) 0f
-        else measureText(tok.text, fontFor(tok.bold, tok.run.italic), tok.size)
+        else measureText(tok.text, fontFor(tok.bold, tok.run.italic, tok.family), tok.size)
 
     private fun hexRgb(hex: String?): FloatArray? {
         if (hex == null || hex.length != 6) return null
@@ -154,9 +188,9 @@ object OfficePdfWriter {
             for (match in TOKEN_REGEX.findAll(clean)) {
                 val v = match.value
                 when {
-                    v == "\n" -> out.add(Tok("", run, size, bold, newline = true))
-                    v.isBlank() -> out.add(Tok(v, run, size, bold))
-                    else -> out.add(Tok(v, run, size, bold))
+                    v == "\n" -> out.add(Tok("", run, size, bold, newline = true, family = run.fontFamily))
+                    v.isBlank() -> out.add(Tok(v, run, size, bold, family = run.fontFamily))
+                    else -> out.add(Tok(v, run, size, bold, family = run.fontFamily))
                 }
             }
         }
@@ -290,7 +324,7 @@ object OfficePdfWriter {
             val advance = line.widths[i] + if (tok.space) justifyExtra else 0f
             if (!first) cs.newLineAtOffset(prevAdvance, 0f)
             first = false
-            val font = fontFor(tok.bold, tok.run.italic)
+            val font = fontFor(tok.bold, tok.run.italic, tok.family)
             if (font !== curFont || tok.size != curSize) {
                 cs.setFont(font, tok.size)
                 curFont = font
@@ -312,11 +346,11 @@ object OfficePdfWriter {
         for (i in line.toks.indices) {
             val tok = line.toks[i]
             val advance = if (tok.newline) 0f else line.widths[i] + if (tok.space) justifyExtra else 0f
-            if (tok.run.underline && !tok.newline && !tok.space && tok.text.isNotEmpty()) {
+            if ((tok.run.underline || tok.run.strike) && !tok.newline && !tok.space && tok.text.isNotEmpty()) {
                 val rgb = resolveColor(tok.run, defaultColor)
                 cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
                 cs.setLineWidth((tok.size * 0.07f).coerceAtLeast(0.5f))
-                val y = baselineFromBottom - tok.size * 0.14f
+                val y = if (tok.run.strike) baselineFromBottom + tok.size * 0.32f else baselineFromBottom - tok.size * 0.14f
                 cs.moveTo(x, y)
                 cs.lineTo(x + line.widths[i], y)
                 cs.stroke()
@@ -353,6 +387,44 @@ object OfficePdfWriter {
         return (opts.outWidth * 0.75f) to (opts.outHeight * 0.75f)
     }
 
+    /**
+     * Downscales very large images (e.g. scanned pages) to at most 2048px on a side and
+     * re-encodes as JPEG, so converted PDFs stay light and open fast. Small images and
+     * anything that fails to decode are embedded as-is.
+     */
+    private fun prepareImageBytes(bytes: ByteArray): ByteArray {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return bytes
+            val largest = maxOf(bounds.outWidth, bounds.outHeight)
+            if (largest <= 2048 && bytes.size <= 2 * 1024 * 1024) return bytes
+            var sample = 1
+            while (largest / (sample * 2) >= 2048) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return bytes
+            try {
+                val toEncode = if (bmp.hasAlpha()) {
+                    val copy = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+                    val canvas = Canvas(copy)
+                    canvas.drawColor(Color.WHITE)
+                    canvas.drawBitmap(bmp, 0f, 0f, null)
+                    copy
+                } else {
+                    bmp
+                }
+                val out = ByteArrayOutputStream()
+                toEncode.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                if (toEncode !== bmp) toEncode.recycle()
+                out.toByteArray().takeIf { it.isNotEmpty() } ?: bytes
+            } finally {
+                bmp.recycle()
+            }
+        } catch (_: Exception) {
+            bytes
+        }
+    }
+
     private fun drawImage(
         cs: PDPageContentStream,
         document: PDDocument,
@@ -367,12 +439,774 @@ object OfficePdfWriter {
     ) {
         val cached = cache[cacheKey]
         val image = cached ?: try {
-            PDImageXObject.createFromByteArray(document, bytes, cacheKey)
+            PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
         } catch (_: Exception) {
             return // unsupported format (e.g. EMF/WMF) — skip rather than fail conversion
         }
         if (cached == null) cache[cacheKey] = image
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
+    }
+
+    // ------------------------------------------------------------------ drawing helpers
+
+    private fun drawTextAt(
+        cs: PDPageContentStream,
+        text: String,
+        xLeft: Float,
+        baselineFromBottom: Float,
+        size: Float,
+        bold: Boolean,
+        color: FloatArray,
+        family: String? = null,
+        align: Int = 0,
+        width: Float = 0f
+    ) {
+        val clean = sanitizeForStandardFont(text)
+        if (clean.isBlank()) return
+        val font = fontFor(bold, false, family)
+        val w = measureText(clean, font, size)
+        val startX = when (align) {
+            1 -> xLeft + (width - w) / 2f
+            2 -> xLeft + width - w
+            else -> xLeft
+        }
+        cs.beginText()
+        cs.setFont(font, size)
+        cs.setNonStrokingColor(color[0], color[1], color[2])
+        cs.newLineAtOffset(startX, baselineFromBottom)
+        cs.showText(clean)
+        cs.endText()
+    }
+
+    private fun colorAtStops(stops: List<Pair<Float, String>>, pos: Float): FloatArray {
+        if (stops.isEmpty()) return BLACK
+        val sorted = stops.sortedBy { it.first }
+        if (pos <= sorted.first().first) return hexRgb(sorted.first().second) ?: BLACK
+        if (pos >= sorted.last().first) return hexRgb(sorted.last().second) ?: BLACK
+        for (i in 0 until sorted.lastIndex) {
+            val (p0, h0) = sorted[i]
+            val (p1, h1) = sorted[i + 1]
+            if (pos in p0..p1) {
+                val c0 = hexRgb(h0) ?: BLACK
+                val c1 = hexRgb(h1) ?: BLACK
+                val t = if (p1 > p0) (pos - p0) / (p1 - p0) else 0f
+                return FloatArray(3) { c0[it] + (c1[it] - c0[it]) * t }
+            }
+        }
+        return hexRgb(sorted.last().second) ?: BLACK
+    }
+
+    private fun drawGradientRect(
+        cs: PDPageContentStream,
+        stops: List<Pair<Float, String>>,
+        angleDeg: Float,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float
+    ) {
+        if (stops.isEmpty() || w <= 0f || h <= 0f) return
+        val norm = ((angleDeg % 360f) + 360f) % 360f
+        val alongX = kotlin.math.abs(kotlin.math.cos(Math.toRadians(norm.toDouble())))
+            .toFloat() >= kotlin.math.abs(kotlin.math.sin(Math.toRadians(norm.toDouble()))).toFloat()
+        val bands = 40
+        for (i in 0 until bands) {
+            val rgb = colorAtStops(stops, (i + 0.5f) / bands)
+            cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+            if (alongX) {
+                cs.addRect(x + w * i / bands, pageHeight - (yTop + h), w / bands, h)
+            } else {
+                val bandTop = yTop + h * i / bands
+                cs.addRect(x, pageHeight - (bandTop + h / bands), w, h / bands)
+            }
+            cs.fill()
+        }
+    }
+
+    private fun drawSlideBackground(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        model: PptxModel,
+        slide: PptxSlide,
+        imageCache: MutableMap<String, PDImageXObject>
+    ) {
+        when (val bg = slide.background) {
+            null, PptxFill.None -> Unit
+            is PptxFill.Solid -> {
+                val rgb = hexRgb(bg.hex) ?: return
+                cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                cs.addRect(0f, 0f, model.pageWidthPt, model.pageHeightPt)
+                cs.fill()
+            }
+            is PptxFill.Gradient -> drawGradientRect(
+                cs, bg.stops, bg.angleDeg, 0f, 0f,
+                model.pageWidthPt, model.pageHeightPt, model.pageHeightPt
+            )
+            is PptxFill.Picture -> {
+                val bytes = model.media[bg.mediaPath] ?: return
+                drawImage(
+                    cs, document, bytes, bg.mediaPath, imageCache,
+                    0f, 0f, model.pageWidthPt, model.pageHeightPt, model.pageHeightPt
+                )
+            }
+        }
+    }
+
+    private fun presetSegs(geometry: String): List<PathSeg> {
+        fun poly(points: List<Pair<Float, Float>>): List<PathSeg> {
+            if (points.isEmpty()) return emptyList()
+            val segs = ArrayList<PathSeg>()
+            segs.add(PathSeg.MoveTo(points[0].first, points[0].second))
+            for (i in 1 until points.size) segs.add(PathSeg.LineTo(points[i].first, points[i].second))
+            segs.add(PathSeg.Close)
+            return segs
+        }
+        fun regular(n: Int, rotationDeg: Double = -90.0): List<Pair<Float, Float>> =
+            (0 until n).map { i ->
+                val a = Math.toRadians(rotationDeg + i * 360.0 / n)
+                (0.5f + 0.5f * kotlin.math.cos(a).toFloat()) to (0.5f + 0.5f * kotlin.math.sin(a).toFloat())
+            }
+        return when (geometry) {
+            "ellipse", "circle" -> {
+                val k = 0.5523f
+                listOf(
+                    PathSeg.MoveTo(1f, 0.5f),
+                    PathSeg.CurveTo(1f, 0.5f - k, 0.5f + k, 0f, 0.5f, 0f),
+                    PathSeg.CurveTo(0.5f - k, 0f, 0f, 0.5f - k, 0f, 0.5f),
+                    PathSeg.CurveTo(0f, 0.5f + k, 0.5f - k, 1f, 0.5f, 1f),
+                    PathSeg.CurveTo(0.5f + k, 1f, 1f, 0.5f + k, 1f, 0.5f),
+                    PathSeg.Close
+                )
+            }
+            "roundRect", "round2SameRect", "roundSameRect" -> {
+                val r = 0.14f
+                val kr = r * 0.5523f
+                listOf(
+                    PathSeg.MoveTo(r, 0f),
+                    PathSeg.LineTo(1f - r, 0f),
+                    PathSeg.CurveTo(1f - r + kr, 0f, 1f, kr, 1f, r),
+                    PathSeg.LineTo(1f, 1f - r),
+                    PathSeg.CurveTo(1f, 1f - r + kr, 1f - r + kr, 1f, 1f - r, 1f),
+                    PathSeg.LineTo(r, 1f),
+                    PathSeg.CurveTo(r - kr, 1f, 0f, 1f - kr, 0f, 1f - r),
+                    PathSeg.LineTo(0f, r),
+                    PathSeg.CurveTo(0f, r - kr, r - kr, 0f, r, 0f),
+                    PathSeg.Close
+                )
+            }
+            "diamond" -> poly(listOf(0.5f to 0f, 1f to 0.5f, 0.5f to 1f, 0f to 0.5f))
+            "triangle", "isoTriangle" -> poly(listOf(0.5f to 0f, 1f to 1f, 0f to 1f))
+            "rtTriangle" -> poly(listOf(0f to 0f, 1f to 1f, 0f to 1f))
+            "pentagon" -> poly(regular(5))
+            "hexagon" -> poly(regular(6, 0.0))
+            "heptagon" -> poly(regular(7))
+            "octagon" -> poly(regular(8))
+            "star4" -> poly(
+                listOf(
+                    0.5f to 0f, 0.62f to 0.38f, 1f to 0.5f, 0.62f to 0.62f,
+                    0.5f to 1f, 0.38f to 0.62f, 0f to 0.5f, 0.38f to 0.38f
+                )
+            )
+            "star5" -> {
+                val pts = ArrayList<Pair<Float, Float>>()
+                for (i in 0 until 10) {
+                    val r = if (i % 2 == 0) 0.5f else 0.21f
+                    val a = Math.toRadians(-90.0 + i * 36.0)
+                    pts.add((0.5f + r * kotlin.math.cos(a).toFloat()) to (0.5f + r * kotlin.math.sin(a).toFloat()))
+                }
+                poly(pts)
+            }
+            "rightArrow" -> poly(
+                listOf(
+                    0f to 0.25f, 0.55f to 0.25f, 0.55f to 0f, 1f to 0.5f,
+                    0.55f to 1f, 0.55f to 0.75f, 0f to 0.75f
+                )
+            )
+            "leftArrow" -> poly(
+                listOf(
+                    1f to 0.25f, 0.45f to 0.25f, 0.45f to 0f, 0f to 0.5f,
+                    0.45f to 1f, 0.45f to 0.75f, 1f to 0.75f
+                )
+            )
+            "upArrow" -> poly(
+                listOf(
+                    0.25f to 1f, 0.25f to 0.45f, 0f to 0.45f, 0.5f to 0f,
+                    1f to 0.45f, 0.75f to 0.45f, 0.75f to 1f
+                )
+            )
+            "downArrow" -> poly(
+                listOf(
+                    0.25f to 0f, 0.25f to 0.55f, 0f to 0.55f, 0.5f to 1f,
+                    1f to 0.55f, 0.75f to 0.55f, 0.75f to 0f
+                )
+            )
+            "chevron" -> poly(
+                listOf(0f to 0.15f, 0.7f to 0.15f, 1f to 0.5f, 0.7f to 0.85f, 0f to 0.85f, 0.3f to 0.5f)
+            )
+            "parallelogram" -> poly(listOf(0.25f to 0f, 1f to 0f, 0.75f to 1f, 0f to 1f))
+            "trapezoid" -> poly(listOf(0.2f to 0f, 0.8f to 0f, 1f to 1f, 0f to 1f))
+            "line" -> listOf(PathSeg.MoveTo(0f, 0.5f), PathSeg.LineTo(1f, 0.5f))
+            else -> poly(listOf(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f))
+        }
+    }
+
+    private fun traceSegments(
+        cs: PDPageContentStream,
+        segs: List<PathSeg>,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        flipH: Boolean,
+        flipV: Boolean,
+        rotDeg: Float
+    ) {
+        if (segs.isEmpty()) return
+        val rad = Math.toRadians(rotDeg.toDouble())
+        val cosR = kotlin.math.cos(rad).toFloat()
+        val sinR = kotlin.math.sin(rad).toFloat()
+        val cx = x + w / 2f
+        val cy = yTop + h / 2f
+        fun pt(nx: Float, ny: Float): Pair<Float, Float> {
+            var px = x + (if (flipH) 1f - nx else nx) * w
+            var py = yTop + (if (flipV) 1f - ny else ny) * h
+            if (rotDeg != 0f) {
+                val dx = px - cx
+                val dy = py - cy
+                px = cx + dx * cosR - dy * sinR
+                py = cy + dx * sinR + dy * cosR
+            }
+            return px to (pageHeight - py)
+        }
+        for (seg in segs) {
+            when (seg) {
+                is PathSeg.MoveTo -> {
+                    val (px, py) = pt(seg.x, seg.y)
+                    cs.moveTo(px, py)
+                }
+                is PathSeg.LineTo -> {
+                    val (px, py) = pt(seg.x, seg.y)
+                    cs.lineTo(px, py)
+                }
+                is PathSeg.CurveTo -> {
+                    val (x1, y1) = pt(seg.x1, seg.y1)
+                    val (x2, y2) = pt(seg.x2, seg.y2)
+                    val (px, py) = pt(seg.x, seg.y)
+                    cs.curveTo(x1, y1, x2, y2, px, py)
+                }
+                PathSeg.Close -> cs.closePath()
+            }
+        }
+    }
+
+    private fun drawShapeFill(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        media: Map<String, ByteArray>,
+        imageCache: MutableMap<String, PDImageXObject>,
+        fill: PptxFill?,
+        lineHex: String?,
+        lineWidthPt: Float,
+        geometry: String,
+        pathSegs: List<PathSeg>,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        rotationDeg: Float = 0f,
+        flipH: Boolean = false,
+        flipV: Boolean = false
+    ) {
+        if (w <= 0f && h <= 0f) return
+        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry)
+        val isLine = geometry == "line"
+        if (!isLine && fill is PptxFill.Picture) {
+            val bytes = media[fill.mediaPath]
+            if (bytes != null && w > 0f && h > 0f) {
+                drawImage(cs, document, bytes, fill.mediaPath, imageCache, x, yTop, w, h, pageHeight)
+            }
+        } else if (!isLine) {
+            val rgb: FloatArray? = when (fill) {
+                is PptxFill.Solid -> hexRgb(fill.hex)
+                is PptxFill.Gradient -> colorAtStops(fill.stops, 0.5f)
+                else -> null
+            }
+            if (rgb != null) {
+                traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+                cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                cs.fill()
+            }
+        }
+        if (lineHex != null) {
+            val rgb = hexRgb(lineHex) ?: BLACK
+            traceSegments(cs, segs, x, yTop, w, h, pageHeight, flipH, flipV, rotationDeg)
+            cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
+            cs.setLineWidth(lineWidthPt.coerceAtLeast(0.5f))
+            cs.stroke()
+        }
+    }
+
+    private fun drawCircleFill(
+        cs: PDPageContentStream,
+        cx: Float,
+        cyBottom: Float,
+        r: Float,
+        rgb: FloatArray
+    ) {
+        if (r <= 0f) return
+        val k = r * 0.5523f
+        cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+        cs.moveTo(cx + r, cyBottom)
+        cs.curveTo(cx + r, cyBottom + k, cx + k, cyBottom + r, cx, cyBottom + r)
+        cs.curveTo(cx - k, cyBottom + r, cx - r, cyBottom + k, cx - r, cyBottom)
+        cs.curveTo(cx - r, cyBottom - k, cx - k, cyBottom - r, cx, cyBottom - r)
+        cs.curveTo(cx + k, cyBottom - r, cx + r, cyBottom - k, cx + r, cyBottom)
+        cs.closePath()
+        cs.fill()
+    }
+
+    private val CHART_PALETTE = listOf(
+        "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47", "264478", "9E480E"
+    )
+
+    private fun seriesColor(series: ChartSeries, index: Int): FloatArray =
+        series.colorHex?.let(::hexRgb) ?: hexRgb(CHART_PALETTE[index % CHART_PALETTE.size]) ?: BLACK
+
+    private fun drawChart(
+        cs: PDPageContentStream,
+        chart: OfficeChart,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        defaultColor: FloatArray
+    ) {
+        if (w <= 0f || h <= 0f) return
+        var plotTop = yTop + 6f
+        if (!chart.title.isNullOrBlank()) {
+            drawTextAt(
+                cs, chart.title, x, pageHeight - (yTop + 17f), 14f, true, defaultColor,
+                align = 1, width = w
+            )
+            plotTop = yTop + 24f
+        }
+        val legendH = if (chart.series.size > 1) 16f else 0f
+        val plotBottom = yTop + h - legendH
+        val plotH = (plotBottom - plotTop).coerceAtLeast(20f)
+        val plotX = x + 6f
+        val plotW = (w - 12f).coerceAtLeast(20f)
+
+        fun drawLegend() {
+            if (legendH <= 0f) return
+            var lx = x + 8f
+            val lyTop = plotBottom + 4f
+            chart.series.forEachIndexed { idx, series ->
+                if (lx > x + w - 30f) return@forEachIndexed
+                val rgb = seriesColor(series, idx)
+                cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                cs.addRect(lx, pageHeight - (lyTop + 8f), 9f, 8f)
+                cs.fill()
+                val label = series.name.ifBlank { "Series ${idx + 1}" }
+                drawTextAt(cs, label, lx + 12f, pageHeight - (lyTop + 8f), 9f, false, defaultColor)
+                lx += measureText(sanitizeForStandardFont(label), fontFor(false, false), 9f) + 24f
+            }
+        }
+
+        when (chart.type) {
+            ChartType.PIE, ChartType.DOUGHNUT -> {
+                val series = chart.series.firstOrNull() ?: return
+                val values = series.values
+                val total = values.sum().coerceAtLeast(0.0)
+                if (total <= 0.0) return
+                val cats = chart.categories.ifEmpty { series.categories }
+                val radius = (minOf(plotW, plotH) / 2f * 0.86f).coerceAtLeast(6f)
+                val cx = plotX + plotW / 2f
+                val cyTop = plotTop + plotH / 2f
+                val cyBottom = pageHeight - cyTop
+                var angle = 90.0 // degrees, PDF coords (CCW positive); slices go clockwise
+                values.forEachIndexed { idx, value ->
+                    val sweep = value / total * 360.0
+                    val endAngle = angle - sweep
+                    val rgb = if (chart.series.size == 1 && series.colorHex == null) {
+                        hexRgb(CHART_PALETTE[idx % CHART_PALETTE.size]) ?: BLACK
+                    } else {
+                        seriesColor(series, idx)
+                    }
+                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                    cs.moveTo(cx, cyBottom)
+                    var a = angle
+                    while (a > endAngle) {
+                        val step = maxOf(endAngle, a - 6.0)
+                        val rad = Math.toRadians(step)
+                        cs.lineTo(
+                            cx + radius * kotlin.math.cos(rad).toFloat(),
+                            cyBottom + radius * kotlin.math.sin(rad).toFloat()
+                        )
+                        a = step
+                    }
+                    cs.closePath()
+                    cs.fill()
+                    if (chart.type == ChartType.DOUGHNUT) {
+                        val inner = radius * 0.55f
+                        cs.setNonStrokingColor(1f, 1f, 1f)
+                        drawCircleFill(cs, cx, cyBottom, inner, WHITE)
+                    }
+                    val midRad = Math.toRadians((angle + endAngle) / 2.0)
+                    val labelR = radius * 1.18f
+                    val lx = cx + labelR * kotlin.math.cos(midRad).toFloat()
+                    val lyBottom = cyBottom + labelR * kotlin.math.sin(midRad).toFloat()
+                    val label = cats.getOrElse(idx) { "" }
+                    if (label.isNotBlank()) {
+                        drawTextAt(cs, label, lx - 30f, lyBottom, 9f, false, defaultColor, align = 1, width = 60f)
+                    }
+                    angle = endAngle
+                }
+                drawLegend()
+                return
+            }
+            ChartType.SCATTER -> {
+                var minX = Double.MAX_VALUE; var maxX = -Double.MAX_VALUE
+                var minY = Double.MAX_VALUE; var maxY = -Double.MAX_VALUE
+                for (s in chart.series) {
+                    for (v in s.xs) { minX = minOf(minX, v); maxX = maxOf(maxX, v) }
+                    for (v in s.values) { minY = minOf(minY, v); maxY = maxOf(maxY, v) }
+                }
+                if (minX == Double.MAX_VALUE) return
+                if (maxX == minX) maxX = minX + 1.0
+                if (maxY == minY) maxY = minY + 1.0
+                val axisBottom = plotTop + plotH
+                cs.setStrokingColor(0.6f, 0.6f, 0.6f)
+                cs.setLineWidth(0.7f)
+                cs.moveTo(plotX, pageHeight - axisBottom)
+                cs.lineTo(plotX + plotW, pageHeight - axisBottom)
+                cs.stroke()
+                cs.moveTo(plotX, pageHeight - plotTop)
+                cs.lineTo(plotX, pageHeight - axisBottom)
+                cs.stroke()
+                chart.series.forEachIndexed { sIdx, series ->
+                    val rgb = seriesColor(series, sIdx)
+                    val n = minOf(series.xs.size, series.values.size)
+                    for (i in 0 until n) {
+                        val px = plotX + ((series.xs[i] - minX) / (maxX - minX)).toFloat() * plotW
+                        val pyBottom = pageHeight -
+                            (axisBottom - ((series.values[i] - minY) / (maxY - minY)).toFloat() * plotH)
+                        drawCircleFill(cs, px, pyBottom, 2.6f, rgb)
+                    }
+                }
+                drawLegend()
+                return
+            }
+            else -> Unit
+        }
+
+        // Bar / column / line / area
+        val maxVal = (chart.series.maxOfOrNull { s -> s.values.maxOrNull() ?: 0.0 } ?: 0.0)
+            .coerceAtLeast(0.0)
+        val niceMax = if (maxVal <= 0.0) 1.0 else maxVal * 1.15
+        val cats = chart.categories.ifEmpty {
+            chart.series.firstOrNull { it.categories.isNotEmpty() }?.categories ?: emptyList()
+        }
+        val groups = maxOf(
+            cats.size,
+            chart.series.maxOfOrNull { it.values.size } ?: 0,
+            1
+        )
+        val axisBottom = plotTop + plotH
+        val gray = floatArrayOf(0.62f, 0.62f, 0.62f)
+
+        if (chart.type == ChartType.BAR) {
+            val labelW = minOf(90f, plotW * 0.28f)
+            val chartX = plotX + labelW + 4f
+            val chartW = (plotX + plotW - chartX).coerceAtLeast(10f)
+            for (g in 0..4) {
+                val gx = chartX + chartW * g / 4f
+                cs.setStrokingColor(0.85f, 0.85f, 0.85f)
+                cs.setLineWidth(0.5f)
+                cs.moveTo(gx, pageHeight - plotTop)
+                cs.lineTo(gx, pageHeight - axisBottom)
+                cs.stroke()
+                val v = niceMax * g / 4.0
+                drawTextAt(
+                    cs, formatChartValue(v), gx - 14f, pageHeight - (plotTop - 2f),
+                    7.5f, false, gray, align = 1, width = 28f
+                )
+            }
+            val groupH = plotH / groups
+            val barH = (groupH * 0.62f / chart.series.size.coerceAtLeast(1)).coerceAtLeast(1f)
+            for (gi in 0 until groups) {
+                val label = (gi + 1).toString()
+                val catLabel = cats.getOrElse(gi) { label }
+                val midTop = plotTop + groupH * (gi + 0.5f)
+                drawTextAt(cs, catLabel, plotX, pageHeight - (midTop + 3f), 9f, false, defaultColor, align = 2, width = labelW)
+                chart.series.forEachIndexed { sIdx, series ->
+                    val v = series.values.getOrElse(gi) { 0.0 }
+                    val bw = (v / niceMax).toFloat() * chartW
+                    val byTop = plotTop + groupH * gi + (groupH - barH * chart.series.size) / 2f + barH * sIdx
+                    val rgb = seriesColor(series, sIdx)
+                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                    if (bw > 0f) {
+                        cs.addRect(chartX, pageHeight - (byTop + barH), bw, barH)
+                        cs.fill()
+                    }
+                }
+            }
+        } else {
+            val valW = 38f
+            val chartX = plotX + valW
+            val chartW = (plotX + plotW - chartX).coerceAtLeast(10f)
+            for (g in 0..4) {
+                val gyTop = plotTop + plotH * (1f - g / 4f)
+                cs.setStrokingColor(0.85f, 0.85f, 0.85f)
+                cs.setLineWidth(0.5f)
+                cs.moveTo(chartX, pageHeight - gyTop)
+                cs.lineTo(chartX + chartW, pageHeight - gyTop)
+                cs.stroke()
+                val v = niceMax * g / 4.0
+                drawTextAt(
+                    cs, formatChartValue(v), plotX, pageHeight - (gyTop + 2.5f),
+                    7.5f, false, gray, align = 2, width = valW - 4f
+                )
+            }
+            cs.setStrokingColor(0.45f, 0.45f, 0.45f)
+            cs.setLineWidth(0.8f)
+            cs.moveTo(chartX, pageHeight - axisBottom)
+            cs.lineTo(chartX + chartW, pageHeight - axisBottom)
+            cs.stroke()
+            val groupW = chartW / groups
+            chart.series.forEachIndexed { sIdx, series ->
+                val rgb = seriesColor(series, sIdx)
+                if (chart.type == ChartType.COLUMN) {
+                    val slotW = groupW / chart.series.size.coerceAtLeast(1)
+                    val barW = (slotW * 0.72f).coerceAtLeast(1f)
+                    for (gi in 0 until groups) {
+                        val v = series.values.getOrElse(gi) { 0.0 }
+                        val bh = (v / niceMax).toFloat() * plotH
+                        val bx = chartX + groupW * gi + slotW * sIdx + (slotW - barW) / 2f
+                        cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                        if (bh > 0f) {
+                            cs.addRect(bx, pageHeight - axisBottom, barW, bh)
+                            cs.fill()
+                        }
+                    }
+                } else {
+                    // LINE / AREA
+                    val points = (0 until groups).map { gi ->
+                        val v = series.values.getOrElse(gi) { 0.0 }
+                        val px = chartX + groupW * (gi + 0.5f)
+                        val pyBottom = pageHeight - axisBottom + (v / niceMax).toFloat() * plotH
+                        px to pyBottom
+                    }
+                    if (chart.type == ChartType.AREA && points.isNotEmpty()) {
+                        val light = FloatArray(3) { rgb[it] + (1f - rgb[it]) * 0.62f }
+                        cs.setNonStrokingColor(light[0], light[1], light[2])
+                        cs.moveTo(points.first().first, pageHeight - axisBottom)
+                        for ((px, py) in points) cs.lineTo(px, py)
+                        cs.lineTo(points.last().first, pageHeight - axisBottom)
+                        cs.closePath()
+                        cs.fill()
+                    }
+                    if (points.isNotEmpty()) {
+                        cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
+                        cs.setLineWidth(1.6f)
+                        cs.moveTo(points.first().first, points.first().second)
+                        for ((px, py) in points.drop(1)) cs.lineTo(px, py)
+                        cs.stroke()
+                        for ((px, py) in points) drawCircleFill(cs, px, py, 2.6f, rgb)
+                    }
+                }
+            }
+            for (gi in 0 until groups) {
+                val label = cats.getOrElse(gi) { (gi + 1).toString() }
+                val gx = chartX + groupW * gi
+                drawTextAt(
+                    cs, label.take(16), gx + 2f, pageHeight - (axisBottom + 11f),
+                    8f, false, defaultColor, align = 1, width = groupW - 4f
+                )
+            }
+        }
+        drawLegend()
+    }
+
+    private fun formatChartValue(v: Double): String {
+        val av = kotlin.math.abs(v)
+        return when {
+            av >= 1000.0 -> {
+                val s = v / 1000.0
+                if (s == s.toLong().toDouble()) "${s.toLong()}k" else String.format("%.1fk", s)
+            }
+            v == v.toLong().toDouble() -> v.toLong().toString()
+            else -> String.format("%.1f", v)
+        }
+    }
+
+    private fun drawDiagram(
+        cs: PDPageContentStream,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        items: List<String>
+    ) {
+        if (items.isEmpty() || w <= 0f || h <= 0f) return
+        val gap = 8f
+        val boxH = if (items.size == 1) h else ((h - gap * (items.size - 1)) / items.size).coerceAtLeast(16f)
+        var cy = yTop
+        items.forEachIndexed { idx, item ->
+            val rgb = hexRgb(CHART_PALETTE[idx % CHART_PALETTE.size]) ?: BLACK
+            val light = FloatArray(3) { rgb[it] + (1f - rgb[it]) * 0.82f }
+            cs.setNonStrokingColor(light[0], light[1], light[2])
+            cs.addRect(x, pageHeight - (cy + boxH), w, boxH)
+            cs.fill()
+            cs.setStrokingColor(rgb[0], rgb[1], rgb[2])
+            cs.setLineWidth(1f)
+            cs.addRect(x, pageHeight - (cy + boxH), w, boxH)
+            cs.closePath()
+            cs.stroke()
+            if (idx < items.lastIndex) {
+                cs.moveTo(x + w / 2f, pageHeight - (cy + boxH))
+                cs.lineTo(x + w / 2f, pageHeight - (cy + boxH + gap))
+                cs.stroke()
+            }
+            val para = DocParagraph(runs = listOf(StyleRun(item)))
+            var lines = buildLines(para, (w - 16f).coerceAtLeast(10f), 12f, false)
+            var total = lines.sumOf { it.height.toDouble() }.toFloat()
+            if (total > boxH - 10f && total > 0f) {
+                lines = buildLines(
+                    para, (w - 16f).coerceAtLeast(10f), 12f, false,
+                    ((boxH - 10f) / total).coerceAtLeast(0.4f)
+                )
+                total = lines.sumOf { it.height.toDouble() }.toFloat()
+            }
+            var ty = cy + ((boxH - total) / 2f).coerceAtLeast(4f)
+            for (line in lines) {
+                renderLine(
+                    cs, line,
+                    leftX = x + 8f,
+                    availWidth = (w - 16f).coerceAtLeast(10f),
+                    baselineFromBottom = pageHeight - (ty + line.maxSize * 0.8f),
+                    align = 1,
+                    defaultColor = BLACK
+                )
+                ty += line.height
+            }
+            cy += boxH + gap
+        }
+    }
+
+    private fun drawPlaceholderBox(
+        cs: PDPageContentStream,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        label: String
+    ) {
+        if (w <= 0f || h <= 0f) return
+        cs.setNonStrokingColor(0.93f, 0.93f, 0.93f)
+        cs.addRect(x, pageHeight - (yTop + h), w, h)
+        cs.fill()
+        cs.setStrokingColor(0.55f, 0.55f, 0.55f)
+        cs.setLineWidth(1f)
+        cs.addRect(x, pageHeight - (yTop + h), w, h)
+        cs.closePath()
+        cs.stroke()
+        val gray = floatArrayOf(0.32f, 0.32f, 0.32f)
+        val para = DocParagraph(runs = listOf(StyleRun(label)))
+        val lines = buildLines(para, (w - 16f).coerceAtLeast(10f), 11f, false)
+        val total = lines.sumOf { it.height.toDouble() }.toFloat()
+        var ty = yTop + ((h - total) / 2f).coerceAtLeast(4f)
+        for (line in lines) {
+            renderLine(
+                cs, line,
+                leftX = x + 8f,
+                availWidth = (w - 16f).coerceAtLeast(10f),
+                baselineFromBottom = pageHeight - (ty + line.maxSize * 0.8f),
+                align = 1,
+                defaultColor = gray
+            )
+            ty += line.height
+        }
+    }
+
+    private fun effIndent(para: DocParagraph): Float =
+        if (para.leftIndentPt > 0f) para.leftIndentPt
+        else if (para.bullet || para.numbered) 18f
+        else 0f
+
+    /** Draws flow paragraphs inside a fixed rect (DOCX shapes/text boxes), shrinking to fit. */
+    private fun drawParagraphsInRect(
+        cs: PDPageContentStream,
+        pageHeight: Float,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        paragraphs: List<DocParagraph>,
+        defaultColor: FloatArray,
+        defaultSizeFor: (DocParagraph) -> Pair<Float, Boolean>
+    ) {
+        if (paragraphs.isEmpty() || w <= 0f || h <= 0f) return
+        val availW = (w - 14.4f).coerceAtLeast(20f)
+        val availH = (h - 7.2f).coerceAtLeast(10f)
+        fun buildAll(scale: Float): List<List<Line>> = paragraphs.map { para ->
+            val (ds, db) = defaultSizeFor(para)
+            buildLines(para, availW - effIndent(para), ds, db, scale)
+        }
+        fun totalHeight(all: List<List<Line>>): Float =
+            paragraphs.zip(all).sumOf { (para, lines) ->
+                (para.spaceBeforePt + para.spaceAfterPt + lines.sumOf { it.height.toDouble() }).toDouble()
+            }.toFloat()
+        var allLines = buildAll(1f)
+        var total = totalHeight(allLines)
+        if (total > availH && total > 0f) {
+            allLines = buildAll((availH / total).coerceAtLeast(0.4f))
+            total = totalHeight(allLines)
+        }
+        var cy = yTop + 3.6f
+        var counter = 0
+        for ((index, para) in paragraphs.withIndex()) {
+            val lines = allLines.getOrElse(index) { emptyList() }
+            val indent = effIndent(para)
+            val (defaultSize, _) = defaultSizeFor(para)
+            val label = when {
+                para.bullet -> "•"
+                para.numbered -> {
+                    counter++
+                    "$counter."
+                }
+                else -> null
+            }
+            if (!para.numbered) counter = 0
+            cy += para.spaceBeforePt
+            for ((lineIndex, line) in lines.withIndex()) {
+                val baselineTop = cy + line.maxSize * 0.8f
+                renderLine(
+                    cs, line,
+                    leftX = x + 7.2f + indent,
+                    availWidth = availW - indent,
+                    baselineFromBottom = pageHeight - baselineTop,
+                    align = para.align,
+                    defaultColor = defaultColor
+                )
+                if (lineIndex == 0 && label != null) {
+                    drawLabel(
+                        cs, label,
+                        rightEdgeX = x + 7.2f + indent - 6f,
+                        baselineFromBottom = pageHeight - baselineTop,
+                        size = defaultSize,
+                        color = defaultColor
+                    )
+                }
+                cy += line.height
+            }
+            cy += para.spaceAfterPt
+        }
     }
 
     // ------------------------------------------------------------------ DOCX layout
@@ -423,6 +1257,10 @@ object OfficePdfWriter {
                     is DocBlock.Para -> drawPara(block.paragraph)
                     is DocBlock.Table -> drawTable(block)
                     is DocBlock.Image -> drawImageBlock(block)
+                    is DocBlock.Shape -> drawShapeBlock(block)
+                    is DocBlock.ChartBlock -> drawChartBlock(block)
+                    is DocBlock.DiagramBlock -> drawDiagramBlock(block)
+                    is DocBlock.Placeholder -> drawPlaceholderBlock(block)
                     DocBlock.PageBreak -> newPage()
                 }
             }
@@ -431,12 +1269,14 @@ object OfficePdfWriter {
         }
 
         private fun newPage() {
+            if (cs != null && pages.isNotEmpty()) drawHeaderFooter(false)
             cs?.close()
             val page = PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt))
             document.addPage(page)
             pages.add(page)
             cs = PDPageContentStream(document, page)
             cursorTop = model.marginTopPt
+            drawHeaderFooter(true)
         }
 
         private fun ensurePage() {
@@ -445,8 +1285,105 @@ object OfficePdfWriter {
 
         private fun finish() {
             ensurePage()
+            if (cs != null && pages.isNotEmpty()) drawHeaderFooter(false)
             cs?.close()
             cs = null
+        }
+
+        private fun drawHeaderFooter(isHeader: Boolean) {
+            val stream = cs ?: return
+            if (pages.isEmpty()) return
+            val blocks = if (isHeader) model.headerBlocks else model.footerBlocks
+            if (blocks.isEmpty()) return
+            val pageNum = pages.size
+            fun subst(para: DocParagraph): DocParagraph = para.copy(
+                runs = para.runs.map { run ->
+                    run.copy(
+                        text = run.text
+                            .replace("{PAGE}", pageNum.toString())
+                            .replace("{NUMPAGES}", "")
+                    )
+                }
+            )
+            val prepared = ArrayList<Pair<DocBlock, List<Line>?>>()
+            var totalH = 0f
+            for (block in blocks) {
+                when (block) {
+                    is DocBlock.Para -> {
+                        val para = subst(block.paragraph)
+                        val (ds, db) = docxDefaults(para)
+                        val lines = buildLines(para, contentWidth - effIndent(para), ds, db)
+                        prepared.add(block to lines)
+                        totalH += para.spaceBeforePt +
+                            lines.sumOf { it.height.toDouble() }.toFloat() + para.spaceAfterPt
+                    }
+                    is DocBlock.Shape -> {
+                        val lines = block.paragraphs.flatMap { para ->
+                            val (ds, db) = docxDefaults(para)
+                            buildLines(subst(para), contentWidth, ds, db)
+                        }
+                        prepared.add(block to lines)
+                        totalH += lines.sumOf { it.height.toDouble() }.toFloat()
+                    }
+                    is DocBlock.Image -> {
+                        prepared.add(block to null)
+                        totalH += 40f
+                    }
+                    else -> prepared.add(block to null)
+                }
+            }
+            var y = if (isHeader) {
+                model.headerDistancePt.coerceIn(0f, model.marginTopPt)
+            } else {
+                model.pageHeightPt - model.footerDistancePt - totalH
+            }
+            for ((block, lines) in prepared) {
+                when (block) {
+                    is DocBlock.Para -> {
+                        val para = subst(block.paragraph)
+                        y += para.spaceBeforePt
+                        val indent = effIndent(para)
+                        for (line in lines.orEmpty()) {
+                            renderLine(
+                                stream, line,
+                                leftX = model.marginLeftPt + indent,
+                                availWidth = contentWidth - indent,
+                                baselineFromBottom = model.pageHeightPt - (y + line.maxSize * 0.8f),
+                                align = para.align,
+                                defaultColor = BLACK
+                            )
+                            y += line.height
+                        }
+                        y += para.spaceAfterPt
+                    }
+                    is DocBlock.Shape -> {
+                        for (line in lines.orEmpty()) {
+                            renderLine(
+                                stream, line,
+                                leftX = model.marginLeftPt,
+                                availWidth = contentWidth,
+                                baselineFromBottom = model.pageHeightPt - (y + line.maxSize * 0.8f),
+                                align = 0,
+                                defaultColor = BLACK
+                            )
+                            y += line.height
+                        }
+                    }
+                    is DocBlock.Image -> {
+                        val bytes = model.media[block.mediaPath]
+                        if (bytes != null) {
+                            drawImage(
+                                stream, document, bytes, block.mediaPath, imageCache,
+                                model.marginLeftPt, y,
+                                contentWidth.coerceAtMost(200f), 36f, model.pageHeightPt
+                            )
+                        }
+                        y += 40f
+                    }
+                    else -> Unit
+                }
+            }
+            if (isHeader && y > cursorTop) cursorTop = y
         }
 
         private fun drawPara(para: DocParagraph) {
@@ -457,8 +1394,17 @@ object OfficePdfWriter {
                 cursorTop += defaultSize * LEADING
                 return
             }
-            val indent = if (para.bullet || para.numbered) 18f else 0f
-            val lines = buildLines(para, contentWidth - indent, defaultSize, defaultBold)
+            val indent = effIndent(para)
+            val effectivePara = para.copy(
+                runs = para.runs.map { run ->
+                    run.copy(
+                        text = run.text
+                            .replace("{PAGE}", pages.size.coerceAtLeast(1).toString())
+                            .replace("{NUMPAGES}", "")
+                    )
+                }
+            )
+            val lines = buildLines(effectivePara, contentWidth - indent, defaultSize, defaultBold)
             val spaceBefore = if (para.spaceBeforePt > 0f) para.spaceBeforePt
             else headingSpaceBefore(para.headingLevel)
             val firstHeight = lines.firstOrNull()?.height ?: 0f
@@ -516,14 +1462,39 @@ object OfficePdfWriter {
                 }
                 cursorTop += line.height
             }
+            for ((noteIndex, note) in para.footnotes.withIndex()) {
+                val notePara = DocParagraph(
+                    runs = listOf(
+                        StyleRun(
+                            "${noteIndex + 1}. $note",
+                            italic = true, sizePt = 8.5f, colorHex = "595959"
+                        )
+                    )
+                )
+                val noteLines = buildLines(notePara, contentWidth, 8.5f, false)
+                for (line in noteLines) {
+                    if (cursorTop + line.height > bottomLimit && !atPageTop) newPage()
+                    val ns = cs ?: return
+                    renderLine(
+                        ns, line,
+                        leftX = model.marginLeftPt,
+                        availWidth = contentWidth,
+                        baselineFromBottom = model.pageHeightPt - (cursorTop + line.maxSize * 0.8f),
+                        align = 0,
+                        defaultColor = BLACK
+                    )
+                    cursorTop += line.height
+                }
+                cursorTop += 2f
+            }
             cursorTop += if (para.spaceAfterPt > 0f) para.spaceAfterPt
             else headingSpaceAfter(para.headingLevel)
         }
 
         private fun drawTable(table: DocBlock.Table) {
-            val cols = table.rows.maxOfOrNull { it.size } ?: 0
+            val cols = table.rows.maxOfOrNull { row -> row.sumOf { it.gridSpan.coerceAtLeast(1) } } ?: 0
             if (cols == 0) return
-            val weights = if (table.colWeights.size == cols && table.colWeights.sum() > 0f) {
+            val weights = if (table.colWeights.size >= cols && table.colWeights.sum() > 0f) {
                 table.colWeights
             } else {
                 List(cols) { 1f }
@@ -531,45 +1502,100 @@ object OfficePdfWriter {
             val totalWeight = weights.sum().coerceAtLeast(0.001f)
             val colWidths = weights.map { contentWidth * it / totalWeight }
 
+            class CellRender(
+                val cell: DocTableCell,
+                val x: Float,
+                val w: Float,
+                val lines: List<Line>,
+                val imageHeights: List<Float>
+            ) {
+                val height: Float
+                    get() = lines.sumOf { it.height.toDouble() }.toFloat() +
+                        imageHeights.sum() +
+                        if (imageHeights.isEmpty()) 0f else 4f
+            }
+
             for (row in table.rows) {
-                val cellLines: List<List<Line>> = row.mapIndexed { ci, cellText ->
-                    val cw = colWidths.getOrElse(ci) { contentWidth / cols }
-                    cellText.split("\n").flatMap { segment ->
-                        buildLines(
-                            DocParagraph(runs = listOf(StyleRun(segment))),
-                            cw - 8f, 10f, false
-                        )
+                val renders = ArrayList<CellRender>()
+                var col = 0
+                for (cell in row) {
+                    val span = cell.gridSpan.coerceAtLeast(1)
+                    var cw = 0f
+                    for (k in 0 until span) {
+                        cw += colWidths.getOrElse(col + k) { contentWidth / cols }
                     }
+                    var cellX = model.marginLeftPt
+                    for (k in 0 until col) {
+                        cellX += colWidths.getOrElse(k) { contentWidth / cols }
+                    }
+                    if (cell.covered) {
+                        renders.add(CellRender(cell, cellX, cw, emptyList(), emptyList()))
+                    } else {
+                        val lines = cell.paragraphs.flatMap { para ->
+                            val (ds, db) = docxDefaults(para)
+                            buildLines(para, cw - 8f, ds, db)
+                        }
+                        val imgHs = cell.images.mapNotNull { img ->
+                            val bytes = model.media[img.mediaPath] ?: return@mapNotNull null
+                            val sz = intrinsicPtSize(bytes) ?: return@mapNotNull null
+                            val tw = (img.widthPt ?: sz.first)
+                                .coerceAtMost((cw - 8f).coerceAtLeast(10f))
+                            val th = (tw * (sz.second / sz.first.coerceAtLeast(1f))).coerceAtMost(240f)
+                            if (img.heightPt != null) minOf(th, img.heightPt) else th
+                        }
+                        renders.add(CellRender(cell, cellX, cw, lines, imgHs))
+                    }
+                    col += span
                 }
-                val tallest = cellLines.maxOfOrNull { lines ->
-                    lines.sumOf { it.height.toDouble() }
-                } ?: 0.0
-                val rowHeight = tallest.toFloat() + 8f
+                val rowHeight = ((renders.maxOfOrNull { it.height } ?: 0f) + 8f).coerceAtLeast(14f)
                 if (cursorTop + rowHeight > bottomLimit && !atPageTop) newPage()
-                val s = cs ?: return
+                val stream = cs ?: return
                 val rowTop = cursorTop
-                var x = model.marginLeftPt
-                for (ci in 0 until cols) {
-                    val cw = colWidths[ci]
-                    s.setStrokingColor(0.45f, 0.45f, 0.45f)
-                    s.setLineWidth(0.5f)
-                    s.addRect(x, model.pageHeightPt - (rowTop + rowHeight), cw, rowHeight)
-                    s.closePath()
-                    s.stroke()
+                for (render in renders) {
+                    if (render.cell.covered) continue
+                    render.cell.fillHex?.let(::hexRgb)?.let { rgb ->
+                        stream.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                        stream.addRect(
+                            render.x,
+                            model.pageHeightPt - (rowTop + rowHeight),
+                            render.w, rowHeight
+                        )
+                        stream.fill()
+                    }
+                    stream.setStrokingColor(0.45f, 0.45f, 0.45f)
+                    stream.setLineWidth(0.5f)
+                    stream.addRect(
+                        render.x,
+                        model.pageHeightPt - (rowTop + rowHeight),
+                        render.w, rowHeight
+                    )
+                    stream.closePath()
+                    stream.stroke()
                     var cy = rowTop + 4f
-                    for (line in cellLines.getOrElse(ci) { emptyList() }) {
+                    for (line in render.lines) {
                         val baselineTop = cy + line.maxSize * 0.8f
                         renderLine(
-                            s, line,
-                            leftX = x + 4f,
-                            availWidth = cw - 8f,
+                            stream, line,
+                            leftX = render.x + 4f,
+                            availWidth = render.w - 8f,
                             baselineFromBottom = model.pageHeightPt - baselineTop,
                             align = 0,
                             defaultColor = BLACK
                         )
                         cy += line.height
                     }
-                    x += cw
+                    render.cell.images.forEachIndexed { imgIdx, img ->
+                        val bytes = model.media[img.mediaPath] ?: return@forEachIndexed
+                        val sz = intrinsicPtSize(bytes) ?: return@forEachIndexed
+                        val th = render.imageHeights.getOrElse(imgIdx) { 0f }
+                        val tw = (img.widthPt ?: sz.first)
+                            .coerceAtMost((render.w - 8f).coerceAtLeast(10f))
+                        drawImage(
+                            stream, document, bytes, img.mediaPath, imageCache,
+                            render.x + 4f, cy, tw, th, model.pageHeightPt
+                        )
+                        cy += th + 4f
+                    }
                 }
                 cursorTop = rowTop + rowHeight
             }
@@ -578,21 +1604,94 @@ object OfficePdfWriter {
         private fun drawImageBlock(block: DocBlock.Image) {
             val bytes = model.media[block.mediaPath] ?: return
             val size = intrinsicPtSize(bytes) ?: return
+            val natW = block.widthPt ?: size.first
+            val natH = block.heightPt ?: size.second
             val scale = minOf(
-                contentWidth / size.first.coerceAtLeast(1f),
-                contentHeight.coerceAtLeast(1f) / size.second.coerceAtLeast(1f),
+                contentWidth / natW.coerceAtLeast(1f),
+                contentHeight.coerceAtLeast(1f) / natH.coerceAtLeast(1f),
                 1f
             )
-            val w = size.first * scale
-            val h = size.second * scale
+            val w = natW * scale
+            val h = natH * scale
             if (cursorTop + h > bottomLimit && !atPageTop) newPage()
-            val s = cs ?: return
+            val stream = cs ?: return
             drawImage(
-                s, document, bytes, block.mediaPath, imageCache,
+                stream, document, bytes, block.mediaPath, imageCache,
                 x = model.marginLeftPt + (contentWidth - w) / 2f,
                 yTop = cursorTop,
                 w = w, h = h,
                 pageHeight = model.pageHeightPt
+            )
+            cursorTop += h + 6f
+        }
+
+        private fun drawShapeBlock(block: DocBlock.Shape) {
+            val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
+            var h = block.heightPt
+            if (h == null) {
+                var est = 11.2f
+                for (para in block.paragraphs) {
+                    val (ds, db) = docxDefaults(para)
+                    val lines = buildLines(
+                        para, (w - 14.4f - effIndent(para)).coerceAtLeast(10f), ds, db
+                    )
+                    est += para.spaceBeforePt +
+                        lines.sumOf { it.height.toDouble() }.toFloat() + para.spaceAfterPt
+                }
+                h = est.coerceIn(28f, contentHeight.coerceAtLeast(28f))
+            }
+            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            val stream = cs ?: return
+            val x = model.marginLeftPt + (contentWidth - w) / 2f
+            drawShapeFill(
+                stream, document, model.media, imageCache,
+                block.fill, block.lineHex, block.lineWidthPt,
+                block.geometry, block.pathSegs,
+                x, cursorTop, w, h, model.pageHeightPt
+            )
+            drawParagraphsInRect(
+                stream, model.pageHeightPt, x, cursorTop, w, h,
+                block.paragraphs, BLACK
+            ) { docxDefaults(it) }
+            cursorTop += h + 6f
+        }
+
+        private fun drawChartBlock(block: DocBlock.ChartBlock) {
+            val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
+            val h = (block.heightPt ?: (w * 0.62f)).coerceIn(20f, contentHeight.coerceAtLeast(20f))
+            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            val stream = cs ?: return
+            drawChart(
+                stream, block.chart,
+                model.marginLeftPt + (contentWidth - w) / 2f, cursorTop, w, h,
+                model.pageHeightPt, BLACK
+            )
+            cursorTop += h + 6f
+        }
+
+        private fun drawDiagramBlock(block: DocBlock.DiagramBlock) {
+            val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
+            val estH = (block.items.size * 44f).coerceAtLeast(44f)
+            val h = (block.heightPt ?: estH).coerceIn(20f, contentHeight.coerceAtLeast(20f))
+            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            val stream = cs ?: return
+            drawDiagram(
+                stream,
+                model.marginLeftPt + (contentWidth - w) / 2f, cursorTop, w, h,
+                model.pageHeightPt, block.items
+            )
+            cursorTop += h + 6f
+        }
+
+        private fun drawPlaceholderBlock(block: DocBlock.Placeholder) {
+            val w = (block.widthPt ?: contentWidth).coerceIn(20f, contentWidth)
+            val h = (block.heightPt ?: 54f).coerceIn(20f, contentHeight.coerceAtLeast(20f))
+            if (cursorTop + h > bottomLimit && !atPageTop) newPage()
+            val stream = cs ?: return
+            drawPlaceholderBox(
+                stream,
+                model.marginLeftPt + (contentWidth - w) / 2f, cursorTop, w, h,
+                model.pageHeightPt, block.label
             )
             cursorTop += h + 6f
         }
@@ -632,15 +1731,26 @@ object OfficePdfWriter {
 
     private fun drawPptxTextBox(
         cs: PDPageContentStream,
+        document: PDDocument,
         model: PptxModel,
+        imageCache: MutableMap<String, PDImageXObject>,
         item: PptxItem.Text,
         defaultColor: FloatArray
     ) {
         val availW = (item.wPt - item.insetLeftPt - item.insetRightPt).coerceAtLeast(20f)
         val availH = (item.hPt - item.insetTopPt * 2f).coerceAtLeast(10f)
+        if (item.fill != null || item.lineHex != null || item.geometry != "rect" || item.pathSegs.isNotEmpty()) {
+            drawShapeFill(
+                cs, document, model.media, imageCache,
+                item.fill, item.lineHex, item.lineWidthPt,
+                item.geometry, item.pathSegs,
+                item.xPt, item.yPt, item.wPt, item.hPt, model.pageHeightPt,
+                item.rotationDeg, item.flipH, item.flipV
+            )
+        }
 
         fun buildAll(scale: Float): List<List<Line>> = item.paragraphs.map { para ->
-            val indent = if (para.bullet || para.numbered) 18f else 0f
+            val indent = effIndent(para)
             val (size, bold) = pptxDefaults(para)
             buildLines(para, availW - indent, size, bold, scale)
         }
@@ -669,7 +1779,7 @@ object OfficePdfWriter {
         var counter = 0
         for ((paraIndex, para) in item.paragraphs.withIndex()) {
             val lines = allLines.getOrElse(paraIndex) { emptyList() }
-            val indent = if (para.bullet || para.numbered) 18f else 0f
+            val indent = effIndent(para)
             val (defaultSize, _) = pptxDefaults(para)
             val label = when {
                 para.bullet -> "•"
@@ -712,9 +1822,9 @@ object OfficePdfWriter {
         item: PptxItem.Table,
         defaultColor: FloatArray
     ) {
-        val cols = item.rows.maxOfOrNull { it.size } ?: 0
+        val cols = item.rows.maxOfOrNull { row -> row.sumOf { it.gridSpan.coerceAtLeast(1) } } ?: 0
         if (cols == 0) return
-        val weights = if (item.colWidthsPt.size == cols && item.colWidthsPt.sum() > 0f) {
+        val weights = if (item.colWidthsPt.size >= cols && item.colWidthsPt.sum() > 0f) {
             item.colWidthsPt
         } else {
             List(cols) { item.wPt / cols }
@@ -722,43 +1832,70 @@ object OfficePdfWriter {
         val totalWeight = weights.sum().coerceAtLeast(0.001f)
         val colWidths = weights.map { item.wPt * it / totalWeight }
 
+        class CellRender(
+            val cell: PptxTableCell,
+            val x: Float,
+            val w: Float,
+            val lines: List<Line>
+        )
+
         var cy = item.yPt
-        for (row in item.rows) {
-            val cellLines: List<List<Line>> = row.mapIndexed { ci, cellText ->
-                val cw = colWidths.getOrElse(ci) { item.wPt / cols }
-                cellText.split("\n").flatMap { segment ->
-                    buildLines(
-                        DocParagraph(runs = listOf(StyleRun(segment))),
-                        cw - 8f, 12f, false
-                    )
+        for ((rowIndex, row) in item.rows.withIndex()) {
+            val renders = ArrayList<CellRender>()
+            var col = 0
+            for (cell in row) {
+                val span = cell.gridSpan.coerceAtLeast(1)
+                var cw = 0f
+                for (k in 0 until span) {
+                    cw += colWidths.getOrElse(col + k) { item.wPt / cols }
                 }
+                var cellX = item.xPt
+                for (k in 0 until col) {
+                    cellX += colWidths.getOrElse(k) { item.wPt / cols }
+                }
+                val lines = if (cell.covered) {
+                    emptyList()
+                } else {
+                    cell.paragraphs.flatMap { para ->
+                        buildLines(para, cw - 8f, 12f, false)
+                    }
+                }
+                renders.add(CellRender(cell, cellX, cw, lines))
+                col += span
             }
-            val tallest = cellLines.maxOfOrNull { lines -> lines.sumOf { it.height.toDouble() } } ?: 0.0
-            val rowHeight = tallest.toFloat() + 8f
-            var x = item.xPt
-            for (ci in 0 until cols) {
-                val cw = colWidths[ci]
+            val measured = (renders.maxOfOrNull {
+                it.lines.sumOf { line -> line.height.toDouble() }.toFloat()
+            } ?: 0f) + 8f
+            val spec = item.rowHeightsPt.getOrElse(rowIndex) { 0f }
+            val rowHeight = maxOf(measured, spec).coerceAtLeast(14f)
+            for (render in renders) {
+                if (render.cell.covered) continue
+                render.cell.fillHex?.let(::hexRgb)?.let { rgb ->
+                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                    cs.addRect(render.x, model.pageHeightPt - (cy + rowHeight), render.w, rowHeight)
+                    cs.fill()
+                }
                 cs.setStrokingColor(0.55f, 0.55f, 0.55f)
                 cs.setLineWidth(0.5f)
-                cs.addRect(x, model.pageHeightPt - (cy + rowHeight), cw, rowHeight)
+                cs.addRect(render.x, model.pageHeightPt - (cy + rowHeight), render.w, rowHeight)
                 cs.closePath()
                 cs.stroke()
                 var ty = cy + 4f
-                for (line in cellLines.getOrElse(ci) { emptyList() }) {
+                for (line in render.lines) {
                     val baselineTop = ty + line.maxSize * 0.8f
                     renderLine(
                         cs, line,
-                        leftX = x + 4f,
-                        availWidth = cw - 8f,
+                        leftX = render.x + 4f,
+                        availWidth = render.w - 8f,
                         baselineFromBottom = model.pageHeightPt - baselineTop,
                         align = 0,
                         defaultColor = defaultColor
                     )
                     ty += line.height
                 }
-                x += cw
             }
             cy += rowHeight
         }
     }
+
 }

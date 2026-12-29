@@ -1,4 +1,4 @@
-# T-reader (v1.9.4)
+# T-reader (v1.9.5)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -38,6 +38,11 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 ## What's New in v1.9.2
 - **Handles redrawn as Acrobat teardrop pins:** round head tapering to a point that touches the caret between words, matching the Acrobat mobile screenshots (the plain rounded blocks in 1.9.1 were still not it).
 - **Pure AMOLED black theme:** the dark theme's bars, sheets, reader canvas, inverted-dark page background, selection popup and Go-to-page card are now true #000000 black, so OLED screens draw no power on anything but the page itself. Light theme unchanged.
+
+## What's New in v1.9.5
+- **Android-style selection handles:** the drop now matches Android's own text selection — pointed tip up at the caret on the line's bottom edge, round bulb hanging below/outward (the round part is no longer on top).
+- **Complete DOCX/PPTX rendering:** autoshapes, connectors and freeforms (fills, gradients, pictures, outlines, rotation), grouped shapes with their transforms, slide master/layout graphics and backgrounds, native charts (bar/column/line/area/pie/doughnut/scatter with legends), SmartArt diagrams, OLE/video placeholders, theme colours and fonts, inherited master/layout text styles, and autofit scaling. Word documents gain full style resolution (doc defaults + based-on chains + character styles), headers/footers on every page (with live page numbers), footnotes/endnotes, equations, text boxes and VML shapes, rich tables (shading, spans, images inside cells), and display-size-aware images. Scanned-page and other large images are downscaled intelligently so nothing is skipped for being too big.
+- **Faster opening, no "converting" message:** packages are now loaded in two passes — XML first, then only the referenced media — and oversized images are sampled down before embedding, so PPTX/DOCX open quickly behind a plain "Opening…" indicator. Reopens use the cached PDF as before.
 
 ## What's New in v1.9.4
 - **Removed the misread full-screen thumbnail grid:** menu → Pages goes back to the Adobe-style Go-to-page dialog with its thumbnail strip.

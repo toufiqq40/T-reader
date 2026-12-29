@@ -12,7 +12,10 @@ data class StyleRun(
     val sizePt: Float = 0f,
     /** RRGGBB hex or null for automatic (black). */
     val colorHex: String? = null,
-    val underline: Boolean = false
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    /** "serif" / "mono" / null for sans (mapped to the nearest PDF standard font). */
+    val fontFamily: String? = null
 )
 
 data class DocParagraph(
@@ -26,15 +29,108 @@ data class DocParagraph(
     /** Line-spacing multiplier; 0 = single (font-default leading). */
     val lineSpacing: Float = 0f,
     val bullet: Boolean = false,
-    val numbered: Boolean = false
+    val numbered: Boolean = false,
+    /** List level (0-based) when known. */
+    val level: Int = 0,
+    /** Explicit left indent from paragraph properties (pt); 0 = writer default. */
+    val leftIndentPt: Float = 0f,
+    /** Footnote/endnote texts attached to this paragraph, in order. */
+    val footnotes: List<String> = emptyList()
 ) {
     val plainText: String get() = runs.joinToString("") { it.text }
 }
 
+/** A vector path segment in normalized 0..1 shape coordinates (top-left origin). */
+sealed interface PathSeg {
+    data class MoveTo(val x: Float, val y: Float) : PathSeg
+    data class LineTo(val x: Float, val y: Float) : PathSeg
+    data class CurveTo(
+        val x1: Float, val y1: Float,
+        val x2: Float, val y2: Float,
+        val x: Float, val y: Float
+    ) : PathSeg
+
+    data object Close : PathSeg
+}
+
+/** Shape/background fill. */
+sealed interface PptxFill {
+    data class Solid(val hex: String) : PptxFill
+    /** Stops are (position 0..1, RRGGBB hex); angle in degrees (0 = left→right, 90 = top→bottom). */
+    data class Gradient(val stops: List<Pair<Float, String>>, val angleDeg: Float = 0f) : PptxFill
+    data class Picture(val mediaPath: String) : PptxFill
+    data object None : PptxFill
+}
+
+enum class ChartType { COLUMN, BAR, LINE, AREA, PIE, DOUGHNUT, SCATTER }
+
+data class ChartSeries(
+    val name: String = "",
+    val values: List<Double> = emptyList(),
+    val categories: List<String> = emptyList(),
+    val xs: List<Double> = emptyList(),
+    val colorHex: String? = null
+)
+
+data class OfficeChart(
+    val type: ChartType = ChartType.COLUMN,
+    val title: String? = null,
+    val categories: List<String> = emptyList(),
+    val series: List<ChartSeries> = emptyList()
+)
+
+data class DocTableCell(
+    val paragraphs: List<DocParagraph> = emptyList(),
+    val images: List<DocBlock.Image> = emptyList(),
+    val fillHex: String? = null,
+    val gridSpan: Int = 1,
+    /** True for vertical-merge continuation cells (drawn as blank covered cells). */
+    val covered: Boolean = false
+) {
+    val plainText: String get() = paragraphs.joinToString("\n") { it.plainText }
+}
+
 sealed interface DocBlock {
     data class Para(val paragraph: DocParagraph) : DocBlock
-    data class Table(val rows: List<List<String>>, val colWeights: List<Float> = emptyList()) : DocBlock
-    data class Image(val mediaPath: String) : DocBlock
+    data class Table(val rows: List<List<DocTableCell>>, val colWeights: List<Float> = emptyList()) : DocBlock
+    data class Image(
+        val mediaPath: String,
+        /** Display size from the document (pt); null = intrinsic/image size. */
+        val widthPt: Float? = null,
+        val heightPt: Float? = null
+    ) : DocBlock
+
+    /** A drawingML/VML shape or text box rendered in flow. */
+    data class Shape(
+        val widthPt: Float? = null,
+        val heightPt: Float? = null,
+        val geometry: String = "rect",
+        val pathSegs: List<PathSeg> = emptyList(),
+        val fill: PptxFill? = null,
+        val lineHex: String? = null,
+        val lineWidthPt: Float = 0f,
+        val paragraphs: List<DocParagraph> = emptyList()
+    ) : DocBlock
+
+    data class ChartBlock(
+        val chart: OfficeChart,
+        val widthPt: Float? = null,
+        val heightPt: Float? = null
+    ) : DocBlock
+
+    data class DiagramBlock(
+        val items: List<String>,
+        val widthPt: Float? = null,
+        val heightPt: Float? = null
+    ) : DocBlock
+
+    /** Unsupported embedded content (OLE object, video…) shown as a labelled frame. */
+    data class Placeholder(
+        val label: String,
+        val widthPt: Float? = null,
+        val heightPt: Float? = null
+    ) : DocBlock
+
     data object PageBreak : DocBlock
 }
 
@@ -46,7 +142,11 @@ data class DocxModel(
     val marginTopPt: Float,
     val marginBottomPt: Float,
     val blocks: List<DocBlock>,
-    val media: Map<String, ByteArray>
+    val media: Map<String, ByteArray>,
+    val headerBlocks: List<DocBlock> = emptyList(),
+    val footerBlocks: List<DocBlock> = emptyList(),
+    val headerDistancePt: Float = 36f,
+    val footerDistancePt: Float = 36f
 )
 
 sealed interface PptxItem {
@@ -55,21 +155,62 @@ sealed interface PptxItem {
         val insetLeftPt: Float, val insetRightPt: Float, val insetTopPt: Float,
         /** 0 top, 1 middle, 2 bottom. */
         val verticalAnchor: Int,
-        val paragraphs: List<DocParagraph>
+        val paragraphs: List<DocParagraph>,
+        val fill: PptxFill? = null,
+        val lineHex: String? = null,
+        val lineWidthPt: Float = 0f,
+        /** Preset geometry ("rect", "roundRect", "ellipse", "line", …) or custom path below. */
+        val geometry: String = "rect",
+        val pathSegs: List<PathSeg> = emptyList(),
+        val rotationDeg: Float = 0f,
+        val flipH: Boolean = false,
+        val flipV: Boolean = false
     ) : PptxItem
 
     data class Image(
         val xPt: Float, val yPt: Float, val wPt: Float, val hPt: Float,
-        val mediaPath: String
+        val mediaPath: String,
+        val rotationDeg: Float = 0f,
+        val flipH: Boolean = false,
+        val flipV: Boolean = false
     ) : PptxItem
 
     data class Table(
         val xPt: Float, val yPt: Float, val wPt: Float,
-        val rows: List<List<String>>, val colWidthsPt: List<Float>
+        val rows: List<List<PptxTableCell>>,
+        val colWidthsPt: List<Float>,
+        val rowHeightsPt: List<Float> = emptyList()
+    ) : PptxItem
+
+    data class Chart(
+        val xPt: Float, val yPt: Float, val wPt: Float, val hPt: Float,
+        val chart: OfficeChart
+    ) : PptxItem
+
+    data class Diagram(
+        val xPt: Float, val yPt: Float, val wPt: Float, val hPt: Float,
+        val items: List<String>
+    ) : PptxItem
+
+    /** Unsupported embedded content (OLE object, video…) shown as a labelled frame. */
+    data class Placeholder(
+        val xPt: Float, val yPt: Float, val wPt: Float, val hPt: Float,
+        val label: String
     ) : PptxItem
 }
 
-data class PptxSlide(val backgroundHex: String?, val items: List<PptxItem>)
+data class PptxTableCell(
+    val paragraphs: List<DocParagraph> = emptyList(),
+    val fillHex: String? = null,
+    val gridSpan: Int = 1,
+    val rowSpan: Int = 1,
+    val covered: Boolean = false
+)
+
+data class PptxSlide(val background: PptxFill? = null, val items: List<PptxItem>) {
+    /** Solid background colour if any (used for default text colour decisions). */
+    val backgroundHex: String? get() = (background as? PptxFill.Solid)?.hex
+}
 
 data class PptxModel(
     val pageWidthPt: Float,

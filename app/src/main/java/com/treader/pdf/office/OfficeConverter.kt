@@ -78,6 +78,45 @@ object OfficeConverter {
         }
     }
 
+    private fun extractMedia(
+        context: Context,
+        uri: Uri,
+        wanted: Set<String>
+    ): Map<String, ByteArray> {
+        if (wanted.isEmpty()) return emptyMap()
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                OfficeParsers.readZipEntries(stream, wanted)
+            } ?: emptyMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun collectDocxMedia(blocks: List<DocBlock>, out: MutableSet<String>) {
+        for (block in blocks) {
+            when (block) {
+                is DocBlock.Image -> out.add(block.mediaPath)
+                is DocBlock.Table -> block.rows.forEach { row ->
+                    row.forEach { cell -> cell.images.forEach { out.add(it.mediaPath) } }
+                }
+                is DocBlock.Shape -> (block.fill as? PptxFill.Picture)?.let { out.add(it.mediaPath) }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun collectPptxMedia(model: PptxModel, out: MutableSet<String>) {
+        for (slide in model.slides) {
+            (slide.background as? PptxFill.Picture)?.let { out.add(it.mediaPath) }
+            for (item in slide.items) {
+                when (item) {
+                    is PptxItem.Image -> out.add(item.mediaPath)
+                    is PptxItem.Text -> (item.fill as? PptxFill.Picture)?.let { out.add(it.mediaPath) }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     suspend fun ensureConvertedPdf(
         context: Context,
         uri: Uri,
@@ -89,8 +128,9 @@ object OfficeConverter {
 
         try {
             runCatching { PDFBoxResourceLoader.init(context) }
-            val entries = context.contentResolver.openInputStream(uri)?.use { stream ->
-                OfficeParsers.readZip(stream)
+            // Pass 1: XML/rels only (media entries are skipped, not retained) — fast and light.
+            val xmlEntries = context.contentResolver.openInputStream(uri)?.use { stream ->
+                OfficeParsers.readZipXml(stream)
             } ?: return@withContext null
             ensureActive()
 
@@ -99,14 +139,22 @@ object OfficeConverter {
                 PDDocument().use { document ->
                     when (kind) {
                         OfficeKind.DOCX -> {
-                            val model = OfficeParsers.parseDocx(entries)
+                            val parsed = OfficeParsers.parseDocx(xmlEntries)
                             ensureActive()
-                            OfficePdfWriter.writeDocx(document, model)
+                            val wanted = HashSet<String>()
+                            collectDocxMedia(parsed.blocks, wanted)
+                            collectDocxMedia(parsed.headerBlocks, wanted)
+                            collectDocxMedia(parsed.footerBlocks, wanted)
+                            val media = extractMedia(context, uri, wanted)
+                            OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
                         }
                         OfficeKind.PPTX -> {
-                            val model = OfficeParsers.parsePptx(entries)
+                            val parsed = OfficeParsers.parsePptx(xmlEntries)
                             ensureActive()
-                            OfficePdfWriter.writePptx(document, model)
+                            val wanted = HashSet<String>()
+                            collectPptxMedia(parsed, wanted)
+                            val media = extractMedia(context, uri, wanted)
+                            OfficePdfWriter.writePptx(document, parsed.copy(media = media))
                         }
                     }
                     document.save(tmp)
