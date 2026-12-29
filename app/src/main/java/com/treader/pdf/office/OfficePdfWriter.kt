@@ -1670,6 +1670,8 @@ object OfficePdfWriter {
         private var floatLeftW = 0f
         private var floatRightW = 0f
         private var floatBottom = 0f
+        private val commentNoById: Map<String, Int> =
+            model.comments.mapIndexed { i, c -> c.id to (i + 1) }.toMap()
 
         private val bottomLimit get() = model.pageHeightPt - model.marginBottomPt
         private val contentWidth get() = model.pageWidthPt - model.marginLeftPt - model.marginRightPt
@@ -1693,6 +1695,7 @@ object OfficePdfWriter {
                     DocBlock.PageBreak -> newPage()
                 }
             }
+            drawCommentsAppendix()
             finish()
             buildOutline()
         }
@@ -1706,6 +1709,18 @@ object OfficePdfWriter {
             document.addPage(page)
             pages.add(page)
             cs = PDPageContentStream(document, page)
+            // w:background: a solid wash behind the whole page (body draws over it).
+            model.backgroundHex?.let { hex ->
+                hexRgb(hex)?.let { rgb ->
+                    cs?.apply {
+                        saveGraphicsState()
+                        setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                        addRect(0f, 0f, model.pageWidthPt, model.pageHeightPt)
+                        fill()
+                        restoreGraphicsState()
+                    }
+                }
+            }
             cursorTop = model.marginTopPt
             drawHeaderFooter(true)
         }
@@ -1722,12 +1737,50 @@ object OfficePdfWriter {
             cs = null
         }
 
+        /** Reviewer comments collected at the end (Word's print behaviour); paragraphs
+         *  carrying comment ranges get a [n] marker pointing here. */
+        private fun drawCommentsAppendix() {
+            if (model.comments.isEmpty()) return
+            newPage()
+            drawPara(
+                DocParagraph(
+                    runs = listOf(StyleRun("Comments", bold = true, sizePt = 16f)),
+                    headingLevel = 1
+                )
+            )
+            model.comments.forEachIndexed { i, comment ->
+                val date = comment.date.substringBefore("T").ifBlank { comment.date }
+                val head = buildString {
+                    append("${i + 1}. ")
+                    if (comment.author.isNotBlank()) append(comment.author)
+                    if (date.isNotBlank()) append(" ($date)")
+                    append(": ")
+                }
+                drawPara(
+                    DocParagraph(
+                        runs = listOf(
+                            StyleRun(head, bold = true),
+                            StyleRun(comment.text)
+                        )
+                    )
+                )
+            }
+        }
+
         private fun drawHeaderFooter(isHeader: Boolean) {
             val stream = cs ?: return
             if (pages.isEmpty()) return
-            val blocks = if (isHeader) model.headerBlocks else model.footerBlocks
-            if (blocks.isEmpty()) return
             val pageNum = pages.size
+            // Different first page (titlePg): page 1 uses its own header/footer when set.
+            val blocks = when {
+                isHeader && pageNum == 1 && model.firstHeaderBlocks.isNotEmpty() ->
+                    model.firstHeaderBlocks
+                !isHeader && pageNum == 1 && model.firstFooterBlocks.isNotEmpty() ->
+                    model.firstFooterBlocks
+                isHeader -> model.headerBlocks
+                else -> model.footerBlocks
+            }
+            if (blocks.isEmpty()) return
             fun subst(para: DocParagraph): DocParagraph = para.copy(
                 runs = para.runs.map { run ->
                     run.copy(
@@ -1874,8 +1927,18 @@ object OfficePdfWriter {
                 }
             )
             val (floatL, floatR) = activeFloatShift()
+            // Comment-range markers travel with the text ("reviewed [1]").
+            val markedPara = if (para.commentIds.isEmpty()) effectivePara else effectivePara.copy(
+                runs = effectivePara.runs + StyleRun(
+                    text = para.commentIds.mapNotNull { commentNoById[it] }
+                        .joinToString("") { " [$it]" },
+                    italic = true,
+                    sizePt = defaultSize * 0.8f,
+                    colorHex = "595959"
+                )
+            )
             val lines = buildLines(
-                effectivePara,
+                markedPara,
                 (contentWidth - indent - floatL - floatR).coerceAtLeast(24f),
                 defaultSize, defaultBold
             )

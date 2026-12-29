@@ -1,5 +1,6 @@
 package com.treader.pdf
 
+import com.treader.pdf.office.DocBlock
 import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.office.OfficeKind
 import com.treader.pdf.office.OfficeParsers
@@ -201,6 +202,49 @@ class OfficeConverterTest {
         """.trimIndent()
     )
 
+    /** DOCX with reviewer comments, a page background and a different-first-page header. */
+    private fun docxRichBytes(): ByteArray = zipOf(
+        "[Content_Types].xml" to "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>",
+        "word/document.xml" to """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+                        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+              <w:background w:color="FFF8E1"/>
+              <w:body>
+                <w:p><w:r><w:t>Alpha </w:t></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>reviewed</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>
+                <w:sectPr>
+                  <w:headerReference w:type="default" r:id="rIdH"/>
+                  <w:headerReference w:type="first" r:id="rIdFH"/>
+                  <w:footerReference w:type="default" r:id="rIdF"/>
+                  <w:titlePg/>
+                  <w:pgSz w:w="11906" w:h="16838"/>
+                  <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/>
+                </w:sectPr>
+              </w:body>
+            </w:document>
+        """.trimIndent(),
+        "word/_rels/document.xml.rels" to """
+            <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+              <Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
+              <Relationship Id="rIdFH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>
+              <Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+            </Relationships>
+        """.trimIndent(),
+        "word/header1.xml" to """
+            <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>DefaultHead</w:t></w:r></w:p></w:hdr>
+        """.trimIndent(),
+        "word/header2.xml" to """
+            <w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>FirstHead</w:t></w:r></w:p></w:hdr>
+        """.trimIndent(),
+        "word/footer1.xml" to """
+            <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>DefaultFoot</w:t></w:r></w:p></w:ftr>
+        """.trimIndent(),
+        "word/comments.xml" to """
+            <w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+              <w:comment w:id="0" w:author="Ann" w:date="2024-03-04T05:06:07Z"><w:p><w:r><w:t>Looks good</w:t></w:r></w:p></w:comment>
+            </w:comments>
+        """.trimIndent()
+    )
+
     private fun parseDeck() =
         OfficeParsers.parsePptx(OfficeParsers.readZipXml(ByteArrayInputStream(pptxBytes())))
 
@@ -301,6 +345,42 @@ class OfficeConverterTest {
             Assume.assumeTrue("conversion unavailable on this JVM", ok)
             assertTrue(out.length() > 64)
             assertNotNull(out.readBytes().take(5).toByteArray())
+        } finally {
+            out.delete()
+        }
+    }
+
+    @Test
+    fun docxParsesCommentsBackgroundAndFirstHeader() {
+        val model = OfficeParsers.parseDocx(
+            OfficeParsers.readZipXml(ByteArrayInputStream(docxRichBytes()))
+        )
+        assertEquals(1, model.comments.size)
+        assertEquals("Ann", model.comments[0].author)
+        assertTrue(model.comments[0].text.contains("Looks good"))
+        assertEquals("FFF8E1", model.backgroundHex)
+        val firstPara = (model.blocks[0] as DocBlock.Para).paragraph
+        assertEquals(listOf("0"), firstPara.commentIds)
+        val firstHeadText = model.firstHeaderBlocks.filterIsInstance<DocBlock.Para>()
+            .joinToString("") { it.paragraph.plainText }
+        assertTrue("first-page header parsed, got: $firstHeadText", firstHeadText.contains("FirstHead"))
+        val defaultHeadText = model.headerBlocks.filterIsInstance<DocBlock.Para>()
+            .joinToString("") { it.paragraph.plainText }
+        assertTrue(defaultHeadText.contains("DefaultHead"))
+    }
+
+    @Test
+    fun convertBytesDocxWithCommentsToPdf() {
+        val out = File.createTempFile("treader-docx-rich", ".pdf")
+        try {
+            val ok = try {
+                OfficeConverter.convertBytes(OfficeKind.DOCX, docxRichBytes(), out)
+            } catch (t: Throwable) {
+                Assume.assumeNoException("PDFBox unavailable on this JVM", t)
+                false
+            }
+            Assume.assumeTrue("conversion unavailable on this JVM", ok)
+            assertTrue(out.length() > 64)
         } finally {
             out.delete()
         }

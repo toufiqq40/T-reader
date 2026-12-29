@@ -677,7 +677,9 @@ object OfficeParsers {
         val styles: Map<String, DocxStyleInfo>,
         val defaults: DocxParaDefaults,
         val numbering: Map<Pair<String, String>, Pair<String, String>>,
-        val footnotes: Map<String, String> = emptyMap()
+        val footnotes: Map<String, String> = emptyMap(),
+        /** Comment ids whose w:commentRange is currently open (ranges can span paragraphs). */
+        val activeCommentRanges: MutableSet<String> = mutableSetOf()
     )
 
     private fun normalizePercent(v: Float): Float = when {
@@ -911,6 +913,32 @@ object OfficeParsers {
         return out
     }
 
+    /** Reviewer comments (word/comments.xml): author/date plus plain text per comment. */
+    private fun parseComments(bytes: ByteArray?, ctx: DocxCtx): List<DocComment> {
+        if (bytes == null) return emptyList()
+        val root = runCatching { parseXml(bytes).documentElement }.getOrNull() ?: return emptyList()
+        val out = ArrayList<DocComment>()
+        for (comment in root.kids("comment")) {
+            val id = comment.attr("w:id") ?: continue
+            val texts = ArrayList<String>()
+            for (p in comment.kids("p")) {
+                val result = parseDocxParagraph(p, ctx, emptyMap(), "word")
+                val text = result.segments.filterIsInstance<DocSegment.Text>()
+                    .joinToString(" ") { it.paragraph.plainText }.trim()
+                if (text.isNotBlank()) texts.add(text)
+            }
+            out.add(
+                DocComment(
+                    id = id,
+                    author = comment.attr("w:author").orEmpty(),
+                    date = comment.attr("w:date").orEmpty(),
+                    text = texts.joinToString(" ")
+                )
+            )
+        }
+        return out
+    }
+
     fun parseDocx(entries: Map<String, ByteArray>): DocxModel {
         val docBytes = entries["word/document.xml"] ?: error("word/document.xml missing")
         val document = parseXml(docBytes)
@@ -928,6 +956,9 @@ object OfficeParsers {
             entries["word/endnotes.xml"], entries["word/_rels/endnotes.xml.rels"], "endnotes", ctx
         ).mapKeys { "e:" + it.key }
         ctx = ctx.copy(footnotes = footnotes + endnotes)
+        val comments = parseComments(entries["word/comments.xml"], ctx)
+        val backgroundHex = document.documentElement.kid("background")
+            ?.attr("w:color")?.takeIf { it.length == 6 }
 
         var pageW = 612f
         var pageH = 792f
@@ -948,7 +979,9 @@ object OfficeParsers {
         if (sectPr == null) {
             sectPr = body.descendants("sectPr").firstOrNull()
         }
+        var titlePg = false
         sectPr?.let { sect ->
+            titlePg = sect.kid("titlePg") != null
             sect.kid("pgSz")?.let {
                 it.attr("w:w")?.toFloatOrNull()?.let { v -> pageW = v / 20f }
                 it.attr("w:h")?.toFloatOrNull()?.let { v -> pageH = v / 20f }
@@ -963,10 +996,13 @@ object OfficeParsers {
             }
         }
 
-        fun partBlocks(kind: String): List<DocBlock> {
-            val ref = sectPr?.kids(kind + "Reference")?.firstOrNull { it.attr("w:type") != "first" }
-                ?: sectPr?.kids(kind + "Reference")?.firstOrNull()
-                ?: return emptyList()
+        fun partBlocks(kind: String, first: Boolean = false): List<DocBlock> {
+            val refs = sectPr?.kids(kind + "Reference").orEmpty()
+            val ref = if (first) {
+                refs.firstOrNull { it.attr("w:type") == "first" }
+            } else {
+                refs.firstOrNull { it.attr("w:type") != "first" } ?: refs.firstOrNull()
+            } ?: return emptyList()
             val rid = ref.attr("r:id") ?: return emptyList()
             val target = rels[rid] ?: return emptyList()
             val partPath = resolvePath("word", target)
@@ -993,7 +1029,11 @@ object OfficeParsers {
             headerBlocks = headerBlocks,
             footerBlocks = footerBlocks,
             headerDistancePt = headerDist,
-            footerDistancePt = footerDist
+            footerDistancePt = footerDist,
+            firstHeaderBlocks = if (titlePg) partBlocks("header", first = true) else emptyList(),
+            firstFooterBlocks = if (titlePg) partBlocks("footer", first = true) else emptyList(),
+            comments = comments,
+            backgroundHex = backgroundHex
         )
     }
 
@@ -1348,6 +1388,7 @@ object OfficeParsers {
         val segments = ArrayList<DocSegment>()
         var runs = ArrayList<StyleRun>()
         val pendingNotes = ArrayList<String>()
+        val paraCommentIds = LinkedHashSet<String>()
         fun flush() {
             if (runs.isNotEmpty()) {
                 segments.add(
@@ -1364,6 +1405,7 @@ object OfficeParsers {
                             level = listLevel,
                             leftIndentPt = leftIndent,
                             footnotes = pendingNotes.toList(),
+                            commentIds = paraCommentIds.toList(),
                             numFormat = numFormat,
                             numSuffix = numSuffix
                         )
@@ -1371,6 +1413,8 @@ object OfficeParsers {
                 )
                 runs = ArrayList()
                 pendingNotes.clear()
+                // Keep ids whose comment range continues into the next segment.
+                paraCommentIds.removeAll { it !in ctx.activeCommentRanges }
             }
         }
         fun walkInline(container: Element) {
@@ -1426,6 +1470,28 @@ object OfficeParsers {
                     "tbl" -> {
                         flush()
                         parseDocxTable(child, ctx, rels, baseDir)?.let { segments.add(DocSegment.TableBlock(it)) }
+                    }
+                    "ruby" -> {
+                        // Phonetic guide: rubyBase is the content; the rt gloss follows it
+                        // small and grey. (Previously ruby was skipped entirely.)
+                        child.kid("rubyBase")?.let { walkInline(it) }
+                        val gloss = child.kid("rt")?.descendants("t")
+                            ?.joinToString("") { it.textContent.orEmpty() }.orEmpty()
+                        if (gloss.isNotBlank()) {
+                            runs.add(StyleRun(gloss, italic = true, sizePt = 7f, colorHex = "595959"))
+                        }
+                    }
+                    "commentRangeStart" -> {
+                        child.attr("w:id")?.let { id ->
+                            ctx.activeCommentRanges.add(id)
+                            paraCommentIds.add(id)
+                        }
+                    }
+                    "commentRangeEnd" -> {
+                        child.attr("w:id")?.let { id ->
+                            paraCommentIds.add(id)
+                            ctx.activeCommentRanges.remove(id)
+                        }
                     }
                     "bookmarkStart", "bookmarkEnd", "proofErr", "permStart", "permEnd", "del" -> Unit
                 }

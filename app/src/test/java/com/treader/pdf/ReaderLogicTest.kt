@@ -58,6 +58,14 @@ class ReaderLogicTest {
     // ---------- Selection grip + loupe geometry (Acrobat-style handles) ----------
 
     @Test
+    fun ligaturesExpandForSearchAndCopy() {
+        assertEquals("office", com.treader.pdf.pdf.normalizeLigatures("o\uFB03ce"))
+        assertEquals("file", com.treader.pdf.pdf.normalizeLigatures("\uFB01le"))
+        assertEquals("staff", com.treader.pdf.pdf.normalizeLigatures("\uFB05taff"))
+        assertEquals("plain", com.treader.pdf.pdf.normalizeLigatures("plain"))
+    }
+
+    @Test
     fun loupePrefersAboveCaret() {
         // Page 1000 tall, loupe 260 tall, offset 100, margin 20: anchor at 600 -> 600-100-260=240
         assertEquals(240f, TextSelection.loupeTop(600f, 260f, 100f, 20f, 1000f), 0.001f)
