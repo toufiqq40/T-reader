@@ -27,7 +27,7 @@ object OfficeParsers {
 
     /** Reads only XML and relationship parts; large media entries are skipped over. */
     fun readZipXml(input: InputStream): Map<String, ByteArray> =
-        readZipFiltered(input) { it.endsWith(".xml") || it.endsWith(".rels") }
+        readZipFiltered(input, { it.endsWith(".xml") || it.endsWith(".rels") })
 
     /** Reads only the named entries (second pass for referenced media; stops when found). */
     fun readZipEntries(input: InputStream, wanted: Set<String>): Map<String, ByteArray> {
@@ -225,17 +225,19 @@ object OfficeParsers {
             }
             else -> null
         }
-        if (rgb == null) return null
+        var colours = rgb ?: return null
         for (child in el.kidsAll()) {
             val v = child.attr("val")?.toFloatOrNull()?.div(100000f) ?: continue
-            rgb = when (child.localName) {
-                "tint" -> FloatArray(3) { i -> rgb[i] + (1f - rgb[i]) * v }
-                "shade" -> FloatArray(3) { i -> rgb[i] * v }
-                "lumMod" -> FloatArray(3) { i -> rgb[i] * v }
-                "lumOff" -> FloatArray(3) { i -> rgb[i] + v }
-                else -> rgb
+            val cur = colours
+            colours = when (child.localName) {
+                "tint" -> FloatArray(3) { i -> cur[i] + (1f - cur[i]) * v }
+                "shade" -> FloatArray(3) { i -> cur[i] * v }
+                "lumMod" -> FloatArray(3) { i -> cur[i] * v }
+                "lumOff" -> FloatArray(3) { i -> cur[i] + v }
+                else -> cur
             }
         }
+        rgb = colours
         return rgbToHex(rgb)
     }
 
