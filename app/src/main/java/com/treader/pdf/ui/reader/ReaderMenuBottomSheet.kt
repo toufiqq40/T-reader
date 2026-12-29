@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.treader.pdf.R
 import com.treader.pdf.databinding.SheetReaderMenuBinding
+import com.treader.pdf.ui.animation.applyPressSpring
 
 class ReaderMenuBottomSheet : BottomSheetDialogFragment() {
 
@@ -32,6 +33,13 @@ class ReaderMenuBottomSheet : BottomSheetDialogFragment() {
         binding.tvMenuTitle.text = host.sheetTitle
         binding.tvMenuMeta.text = host.sheetMeta
         updateStarIcon()
+
+        // Tactile press physics on every row.
+        listOf(
+            binding.btnMenuStar, binding.rowViewSettings, binding.rowPages,
+            binding.rowBookmarksToc, binding.rowCommentList, binding.rowAddBookmark,
+            binding.rowResetZoom
+        ).forEach { it.applyPressSpring(0.97f) }
 
         binding.btnMenuStar.setOnClickListener {
             starred = !starred

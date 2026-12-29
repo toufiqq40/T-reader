@@ -10,6 +10,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ItemRecentPdfBinding
 import com.treader.pdf.pdf.PdfRenderEngine
+import com.treader.pdf.ui.animation.applyPressSpring
+import com.treader.pdf.ui.animation.spring
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +42,7 @@ class RecentAdapter(
 
     override fun onViewRecycled(holder: Holder) {
         holder.cancelThumb()
+        holder.resetTransform()
         super.onViewRecycled(holder)
     }
 
@@ -48,12 +51,26 @@ class RecentAdapter(
 
         private var thumbJob: Job? = null
 
+        init {
+            // Tactile press: the row springs down a touch and settles back on release.
+            binding.root.applyPressSpring(0.97f)
+        }
+
+        /** Stops any press spring and restores the row's resting transform (recycling). */
+        fun resetTransform() {
+            binding.root.spring().cancelAll()
+            binding.root.scaleX = 1f
+            binding.root.scaleY = 1f
+            binding.root.alpha = 1f
+        }
+
         fun cancelThumb() {
             thumbJob?.cancel()
             thumbJob = null
         }
 
         fun bind(item: PdfDocumentEntity) {
+            resetTransform()
             binding.tvTitle.text = item.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
                 .removeSuffix(".docx").removeSuffix(".DOCX")
                 .removeSuffix(".pptx").removeSuffix(".PPTX")
