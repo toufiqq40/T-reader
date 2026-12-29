@@ -35,31 +35,33 @@ object FileHasher {
                         FileInputStream(it.fileDescriptor).use { fis ->
                             val channel = fis.channel
                             val buf = ByteBuffer.allocate(SAMPLE_SIZE)
-
-                            channel.position(0)
-                            buf.clear()
-                            val head = channel.read(buf)
-                            if (head > 0) digest.update(buf.array(), 0, head)
-
-                            if (size > SAMPLE_SIZE * 2L) {
-                                channel.position((size / 2L) - (SAMPLE_SIZE / 2L))
+                            // A single channel.read() is NOT guaranteed to fill the buffer;
+                            // hashing a short first read made the same file fingerprint
+                            // differently between opens, orphaning its notes/bookmarks.
+                            fun updateSample(position: Long) {
                                 buf.clear()
-                                val mid = channel.read(buf)
-                                if (mid > 0) digest.update(buf.array(), 0, mid)
+                                var total = 0
+                                while (buf.hasRemaining()) {
+                                    val n = channel.read(buf, position + total)
+                                    if (n < 0) break
+                                    total += n
+                                }
+                                if (total > 0) digest.update(buf.array(), 0, total)
                             }
-
-                            if (size > SAMPLE_SIZE.toLong()) {
-                                channel.position((size - SAMPLE_SIZE).coerceAtLeast(0L))
-                                buf.clear()
-                                val tail = channel.read(buf)
-                                if (tail > 0) digest.update(buf.array(), 0, tail)
-                            }
+                            updateSample(0L)
+                            if (size > SAMPLE_SIZE * 2L) updateSample((size / 2L) - (SAMPLE_SIZE / 2L))
+                            if (size > SAMPLE_SIZE.toLong()) updateSample((size - SAMPLE_SIZE).coerceAtLeast(0L))
                         }
                     } catch (_: Exception) {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
                             val buf = ByteArray(SAMPLE_SIZE)
-                            val n = stream.read(buf)
-                            if (n > 0) digest.update(buf, 0, n)
+                            var total = 0
+                            while (total < SAMPLE_SIZE) {
+                                val n = stream.read(buf, total, SAMPLE_SIZE - total)
+                                if (n < 0) break
+                                total += n
+                            }
+                            if (total > 0) digest.update(buf, 0, total)
                         }
                     }
                 }

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -74,6 +75,13 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var highlightActive = false
     private var commentModeActive = false
     private var isDraggingPagePill = false
+    private var findJob: Job? = null
+
+    // Page pill: fully visible while interacting, then after ~2s idle it slides mostly
+    // off-screen leaving a faint peek tab. The peek is still tappable: a tap opens the
+    // Go-to-page box instead of scrubbing (a drag beyond touch slop still scrubs).
+    private var pillPeeking = false
+    private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
     private var pendingSnippet: String = ""
@@ -123,6 +131,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         if (barsVisible) {
             binding.topBar.visibility = View.VISIBLE
             binding.bottomBar.visibility = View.VISIBLE
+            showPagePill()
             binding.topBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
             binding.bottomBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
         } else {
@@ -173,6 +182,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         currentMatchIdx = -1
         binding.tvMatchCount.text = ""
         binding.indexProgressGroup.visibility = View.GONE
+        binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
     }
 
     private fun loadPdf(uri: Uri) {
@@ -208,7 +218,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 val dateStr = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(doc.lastOpenedAt))
                 docMeta = "PDF • $dateStr"
 
-                val screenW = resources.displayMetrics.widthPixels.coerceIn(720, 1440)
+                val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(360)
                 // Cancelled together with loadJob, so old renders never outlive their document
                 val renderScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
                 val adapter = PdfPageAdapter(
@@ -229,7 +239,13 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
                     onCommentMoved = { ann, nx, ny ->
                         lifecycleScope.launch {
-                            repo.updateAnnotation(ann.copy(left = nx, top = ny, right = nx + 0.05f, bottom = ny + 0.05f))
+                            repo.updateAnnotation(
+                                ann.copy(
+                                    left = nx, top = ny,
+                                    right = (nx + 0.05f).coerceAtMost(1f),
+                                    bottom = (ny + 0.05f).coerceAtMost(1f)
+                                )
+                            )
                         }
                     },
                     onPendingNoteMoved = { pageIdx, nx, ny ->
@@ -238,7 +254,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onAnnotationTapped = { ann -> showAnnotationDialog(ann) },
                     onSingleTapCanvas = { toggleBars() },
                     onLinkTap = { pageIdx, nx, ny -> followLink(pageIdx, nx, ny) },
-                    zoomScale = { binding.zoomLayout.scaleFactor }
+                    zoomScale = { binding.zoomLayout.scaleFactor },
+                    onHandleDragStarted = { rawX, rawY -> zoomToHandle(rawX, rawY) }
                 ).also { it.readingMode = readingMode }
 
                 pageAdapter = adapter
@@ -249,7 +266,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
                 currentPage = doc.lastPage.coerceIn(0, (engine.pageCount - 1).coerceAtLeast(0))
                 binding.rvPages.scrollToPosition(currentPage)
-                binding.tvPagePill.post { updatePagePillPosition(currentPage, false) }
+                binding.tvPagePill.post {
+                    updatePagePillPosition(currentPage, false)
+                    showPagePill()
+                }
                 binding.loadingOverlay.visibility = View.GONE
 
                 launch {
@@ -369,27 +389,34 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         binding.zoomLayout.onVerticalFling = { vy ->
             binding.rvPages.fling(0, vy)
         }
-        binding.zoomLayout.onTransform = {
-            for (i in 0 until binding.rvPages.childCount) {
-                (binding.rvPages.getChildAt(i) as? ViewGroup)?.getChildAt(0)?.invalidate()
-            }
-        }
         binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE && !isDraggingPagePill) schedulePagePillHide()
+            }
+
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (isDraggingPagePill) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
                 val pos = currentVisiblePage(rv, lm, dy)
                 if (pos >= 0) {
+                    val pageChanged = pos != currentPage
                     currentPage = pos
                     updatePagePillPosition(pos, false)
                     updateBookmarkIcon()
+                    if (pageChanged) showPagePill()
                 }
             }
         })
 
-        // Hold & drag movable right-edge page number pill
+        // Right-edge page number pill: tap opens the Go-to-page box; dragging it scrubs
+        // through pages. It auto-hides (peek tab) after 2s idle — see showPagePill().
+        val pillTouchSlop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+        var pillDownRawY = 0f
+        var pillDownTime = 0L
+        var pillStartTranslationY = 0f
+        var pillScrubbing = false
         binding.tvPagePill.setOnTouchListener { v, ev ->
             val total = renderEngine?.pageCount ?: 1
             val margin = (v.layoutParams as ViewGroup.MarginLayoutParams).topMargin
@@ -397,31 +424,71 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     isDraggingPagePill = true
+                    pillScrubbing = false
+                    pillDownRawY = ev.rawY
+                    pillDownTime = ev.eventTime
+                    // Expand the peek tab instantly and show the "current / total" form
+                    binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
+                    pillPeeking = false
+                    v.animate().cancel()
+                    v.alpha = 1f
+                    v.translationX = 0f
                     updatePagePillPosition(currentPage, true)
+                    pillStartTranslationY = v.translationY
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    // rawY is a screen coordinate, so compare with the container's screen position
-                    val location = IntArray(2)
-                    binding.canvasContainer.getLocationOnScreen(location)
-                    val y = (ev.rawY - location[1] - margin - v.height / 2f).coerceIn(0f, travel.toFloat())
-                    v.translationY = y
-                    val target = (y / travel * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
-                    binding.tvPagePill.text = "${target + 1} / $total"
-                    if (target != currentPage) {
-                        currentPage = target
-                        (binding.rvPages.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target, 0)
-                        updateBookmarkIcon()
+                    val dyRaw = ev.rawY - pillDownRawY
+                    if (!pillScrubbing && kotlin.math.abs(dyRaw) > pillTouchSlop) pillScrubbing = true
+                    if (pillScrubbing) {
+                        // Move relative to the grab point (the old code snapped the pill
+                        // centre to the finger on the first move).
+                        val y = (pillStartTranslationY + dyRaw).coerceIn(0f, travel.toFloat())
+                        v.translationY = y
+                        val target = (y / travel * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+                        if (binding.tvPagePill.text.toString() != "${target + 1} / $total") {
+                            // keep the expanded "x / total" form while scrubbing
+                            binding.tvPagePill.text = "${target + 1} / $total"
+                        }
+                        if (target != currentPage) {
+                            currentPage = target
+                            (binding.rvPages.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(target, 0)
+                            updateBookmarkIcon()
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     isDraggingPagePill = false
+                    val wasTap = !pillScrubbing &&
+                        ev.actionMasked == MotionEvent.ACTION_UP &&
+                        ev.eventTime - pillDownTime < 500L &&
+                        kotlin.math.abs(ev.rawY - pillDownRawY) <= pillTouchSlop
                     updatePagePillPosition(currentPage, false)
+                    if (wasTap) {
+                        // Tap (even on the peek tab): open the Go-to-page box. The hide
+                        // timer restarts when the dialog is dismissed.
+                        showJumpToPageDialog()
+                    } else {
+                        schedulePagePillHide()
+                    }
                     true
                 }
                 else -> false
             }
+        }
+
+        var lastCanvasWidth = 0
+        binding.canvasContainer.addOnLayoutChangeListener { _, l, _, r, _, _, _, _, _ ->
+            val w = r - l
+            if (w > 0 && lastCanvasWidth != 0 && kotlin.math.abs(w - lastCanvasWidth) > 2) {
+                // Post: notifying the adapter from inside a layout pass is asking for trouble.
+                binding.rvPages.post {
+                    pageAdapter?.refreshForSize()
+                    updatePagePillPosition(currentPage, false)
+                }
+            }
+            if (w > 0) lastCanvasWidth = w
         }
 
         binding.btnDarkMode.setOnClickListener { cycleReadingMode() }
@@ -449,19 +516,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val snippet = selText.take(180)
             if (page >= 0 && lines.isNotEmpty()) {
                 val createdAt = System.currentTimeMillis() // shared by all lines of one highlight
+                val rows = lines.map { lr ->
+                    AnnotationEntity(
+                        fileHash = fileHash,
+                        pageIndex = page,
+                        left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
+                        colorHex = activeColorHex,
+                        snippet = snippet,
+                        createdAt = createdAt
+                    )
+                }
                 lifecycleScope.launch {
-                    for (lr in lines) {
-                        repo.insertAnnotation(
-                            AnnotationEntity(
-                                fileHash = fileHash,
-                                pageIndex = page,
-                                left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
-                                colorHex = activeColorHex,
-                                snippet = snippet,
-                                createdAt = createdAt
-                            )
-                        )
-                    }
+                    repo.insertAnnotations(rows)
                     Toast.makeText(this@ReaderActivity, "Highlighted", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -594,9 +660,57 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         return best
     }
 
+    /** Shows the page pill fully and (re)starts its 2-second auto-hide timer. */
+    private fun showPagePill() {
+        val pill = binding.tvPagePill
+        pill.removeCallbacks(hidePagePillRunnable)
+        if (!pillPeeking) {
+            // Already fully visible (or already animating back): just push the timer out.
+            schedulePagePillHide()
+            return
+        }
+        pillPeeking = false
+        pill.animate().alpha(1f).translationX(0f).setDuration(180L).start()
+        schedulePagePillHide()
+    }
+
+    private fun schedulePagePillHide() {
+        if (!::binding.isInitialized) return
+        val pill = binding.tvPagePill
+        pill.removeCallbacks(hidePagePillRunnable)
+        pill.postDelayed(hidePagePillRunnable, 2000L)
+    }
+
+    /** Slides the pill mostly off the right edge, leaving a faint tappable peek tab. */
+    private fun hidePagePill() {
+        val pill = binding.tvPagePill
+        pillPeeking = true
+        val peekShift = (pill.width * 0.55f).coerceAtLeast(0f)
+        pill.animate().alpha(0.22f).translationX(peekShift).setDuration(220L).start()
+    }
+
+    /**
+     * Auto-zoom when a selection handle is grabbed: magnifies the page around the fingertip
+     * (to ~2.25x, never zooming out) so the word under the handle is clearly readable.
+     * Returns true if a zoom animation actually started.
+     */
+    private fun zoomToHandle(rawX: Float, rawY: Float): Boolean {
+        if (binding.zoomLayout.width <= 0) return false
+        val loc = IntArray(2)
+        binding.zoomLayout.getLocationOnScreen(loc)
+        val started = binding.zoomLayout.zoomToFocus(
+            focusX = rawX - loc[0],
+            focusY = rawY - loc[1],
+            targetScale = 2.25f
+        )
+        if (started) showPagePill()
+        return started
+    }
+
     private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
         val total = renderEngine?.pageCount ?: 1
-        binding.tvPagePill.text = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
+        val newText = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
+        if (binding.tvPagePill.text.toString() != newText) binding.tvPagePill.text = newText
         val containerH = binding.canvasContainer.height
         val pillH = binding.tvPagePill.height
         val margin = (binding.tvPagePill.layoutParams as ViewGroup.MarginLayoutParams).topMargin
@@ -689,7 +803,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         fileHash = fileHash,
                         pageIndex = pos.first,
                         left = pos.second, top = pos.third,
-                        right = pos.second + 0.05f, bottom = pos.third + 0.05f,
+                        right = (pos.second + 0.05f).coerceAtMost(1f),
+                        bottom = (pos.third + 0.05f).coerceAtMost(1f),
                         colorHex = "#FFD60A",
                         snippet = label,
                         note = text,
@@ -799,20 +914,51 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun showJumpToPageDialog() {
         val total = renderEngine?.pageCount ?: return
+        if (total <= 0) return
+        val dp = resources.displayMetrics.density
         val input = EditText(this).apply {
-            hint = "1 – $total"
+            hint = "Page (1 \u2013 $total)"
             inputType = InputType.TYPE_CLASS_NUMBER
-            setPadding(48, 32, 48, 32)
+            imeOptions = EditorInfo.IME_ACTION_GO
+            isSingleLine = true
+            setText((currentPage + 1).toString())
+            setSelection(text.length)
+            setPadding((20 * dp).toInt(), (14 * dp).toInt(), (20 * dp).toInt(), (14 * dp).toInt())
+            setTextSize(17f)
         }
-        AlertDialog.Builder(this)
-            .setTitle("Go to page (1 – $total)")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Go to page (1 \u2013 $total)")
             .setView(input)
-            .setPositiveButton("Go") { _, _ ->
-                val p = input.text.toString().toIntOrNull()
-                if (p != null) jumpToPage((p - 1).coerceIn(0, total - 1))
-            }
+            .setPositiveButton("Go", null)
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dialog.setOnShowListener {
+            val goButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            fun go() {
+                val page = input.text.toString().trim().toIntOrNull()
+                if (page == null || page !in 1..total) {
+                    input.error = "Enter a page between 1 and $total"
+                    return
+                }
+                dialog.dismiss()
+                jumpToPage(page - 1)
+                showPagePill()
+            }
+            goButton.setOnClickListener { go() }
+            input.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_GO) {
+                    go()
+                    true
+                } else false
+            }
+            input.post {
+                input.requestFocus()
+                input.selectAll()
+                showKeyboard(input)
+            }
+        }
+        dialog.setOnDismissListener { schedulePagePillHide() }
+        dialog.show()
     }
 
     private fun toggleCurrentBookmark() {
@@ -834,8 +980,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                clipData = ClipData.newUri(contentResolver, "PDF", uri)
             }
-            startActivity(Intent.createChooser(shareIntent, "Share PDF"))
+            val chooser = Intent.createChooser(shareIntent, "Share PDF")
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(chooser)
         } catch (_: Exception) {
             Toast.makeText(this, "Could not share this PDF", Toast.LENGTH_SHORT).show()
         }
@@ -847,7 +996,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             Toast.makeText(this, "Indexing document… try again shortly", Toast.LENGTH_SHORT).show()
             return
         }
-        lifecycleScope.launch {
+        if (query.isBlank()) {
+            findJob?.cancel()
+            searchMatches = emptyList()
+            currentMatchIdx = -1
+            binding.tvMatchCount.text = ""
+            pageAdapter?.setSearchMatches(emptyList(), -1)
+            return
+        }
+        // Cancel the previous search so a slow earlier query cannot overwrite newer results.
+        findJob?.cancel()
+        findJob = lifecycleScope.launch {
             binding.tvMatchCount.text = "…"
             searchMatches = te.search(query)
             if (searchMatches.isEmpty()) {
@@ -911,6 +1070,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             ?.scrollToPositionWithOffset(safe, offset.coerceAtMost(0))
         updatePagePillPosition(safe, false)
         updateBookmarkIcon()
+        showPagePill()
     }
 
     /** Follows a PDF link, or a printed contents line that matches the PDF's outline. */
@@ -950,6 +1110,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     /** Title without numbering, dots or case, for comparing. */
     private fun titleKey(title: String): String = title
+        .trim()
+        .replace(Regex("^chapter\\s+(?:[\\d.]+|[a-z]+)\\s*[:\\-.]?\\s*", RegexOption.IGNORE_CASE), "")
         .replace(Regex("^\\s*(chapter\\s+)?[\\d.]+\\s*", RegexOption.IGNORE_CASE), "")
         .filter { it.isLetterOrDigit() }
         .lowercase(Locale.ROOT)
@@ -993,6 +1155,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     override fun onDestroy() {
+        if (::binding.isInitialized) binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
+        findJob?.cancel()
         textEngine?.close()
         renderEngine?.close()
         super.onDestroy()

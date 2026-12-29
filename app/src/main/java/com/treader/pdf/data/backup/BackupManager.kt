@@ -106,6 +106,101 @@ object BackupManager {
                 }
             }
 
+            // Fetch existing rows ONCE and batch the inserts: the old loop ran a DB query
+            // per bookmark/annotation (O(n^2) on import) plus one transaction per row.
+            val knownHashes = repo.getAllDocuments().map { it.fileHash }.toMutableSet()
+            val bookmarkPages = repo.getAllBookmarks()
+                .groupBy({ it.fileHash }, { it.pageIndex }).mapValues { it.value.toMutableSet() }
+            val existingAnns = repo.getAllAnnotations()
+                .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }
+
+            val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
+            val bookmarksToInsert = mutableListOf<BookmarkEntity>()
+            for (i in 0 until bmArr.length()) {
+                val o = bmArr.getJSONObject(i)
+                val hash = o.getString("fileHash")
+                val page = o.getInt("pageIndex")
+                if (hash !in knownHashes) continue
+                val pages = bookmarkPages.getOrPut(hash) { mutableSetOf() }
+                if (page in pages) continue
+                pages.add(page)
+                bookmarksToInsert.add(
+                    BookmarkEntity(
+                        fileHash = hash,
+                        pageIndex = page,
+                        label = o.optString("label", "Page ${page + 1}"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
+                    )
+                )
+            }
+            if (bookmarksToInsert.isNotEmpty()) repo.insertBookmarks(bookmarksToInsert)
+
+            val anArr = root.optJSONArray("annotations") ?: JSONArray()
+            val annotationsToInsert = mutableListOf<AnnotationEntity>()
+            for (i in 0 until anArr.length()) {
+                val o = anArr.getJSONObject(i)
+                val hash = o.getString("fileHash")
+                val page = o.getInt("pageIndex")
+                val created = o.optLong("createdAt", System.currentTimeMillis())
+                if (hash !in knownHashes) continue
+                val sticky = o.optBoolean("isStickyNote", false)
+                val l = o.getDouble("left").toFloat()
+                val t = o.getDouble("top").toFloat()
+                val r = o.getDouble("right").toFloat()
+                val b = o.getDouble("bottom").toFloat()
+                val known = existingAnns.getOrPut(hash) { mutableListOf() }
+                val duplicate = known.any {
+                    it.pageIndex == page && it.createdAt == created && it.isStickyNote == sticky &&
+                        (sticky || (kotlin.math.abs(it.left - l) < 0.001f && kotlin.math.abs(it.top - t) < 0.001f &&
+                            kotlin.math.abs(it.right - r) < 0.001f && kotlin.math.abs(it.bottom - b) < 0.001f))
+                }
+                if (!duplicate) {
+                    val ann = AnnotationEntity(
+                        fileHash = hash,
+                        pageIndex = page,
+                        left = l, top = t, right = r, bottom = b,
+                        colorHex = o.optString("colorHex", "#FFEA00"),
+                        snippet = o.optString("snippet", ""),
+                        note = o.optString("note", ""),
+                        isStickyNote = sticky,
+                        createdAt = created
+                    )
+                    known.add(ann)
+                    annotationsToInsert.add(ann)
+                }
+            }
+            if (annotationsToInsert.isNotEmpty()) repo.insertAnnotations(annotationsToInsert)
+
+            BackupResult(docs.size, bookmarks.size, annotations.size)
+        }
+
+    suspend fun importFromUri(context: Context, uri: Uri, repo: PdfRepository): BackupResult =
+        withContext(Dispatchers.IO) {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Cannot read backup file")
+            val root = JSONObject(raw)
+
+            val docsArr = root.optJSONArray("documents") ?: JSONArray()
+            for (i in 0 until docsArr.length()) {
+                val o = docsArr.getJSONObject(i)
+                val hash = o.getString("fileHash")
+                if (repo.getDocument(hash) == null) {
+                    repo.upsertDocumentRaw(
+                        PdfDocumentEntity(
+                            fileHash = hash,
+                            displayName = o.optString("displayName", "Document.pdf"),
+                            lastUri = o.optString("lastUri", ""),
+                            fileSize = o.optLong("fileSize", 0L),
+                            pageCount = o.optInt("pageCount", 1),
+                            lastPage = o.optInt("lastPage", 0),
+                            isStarred = o.optBoolean("isStarred", false),
+                            lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis()),
+                            isHidden = o.optBoolean("isHidden", false)
+                        )
+                    )
+                }
+            }
+
             val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
             for (i in 0 until bmArr.length()) {
                 val o = bmArr.getJSONObject(i)

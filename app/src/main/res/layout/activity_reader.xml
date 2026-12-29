@@ -200,6 +200,7 @@
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_page_pill"
             android:clickable="true"
+            android:contentDescription="Page number. Tap to go to a page, drag to scroll through pages."
             android:elevation="6dp"
             android:focusable="true"
             android:gravity="center"

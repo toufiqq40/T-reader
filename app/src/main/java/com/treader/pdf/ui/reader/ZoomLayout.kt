@@ -42,8 +42,10 @@ class ZoomLayout @JvmOverloads constructor(
     private var childOwnsGesture = false
     private var velocityTracker: VelocityTracker? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    // Raw 48f was 48 *pixels*: on a 420dpi phone that is only ~7mm, so ordinary double taps
+    // slightly off the first tap were ignored. 24dp is the same physical size on any screen.
+    private val doubleTapTolerancePx = 24f * resources.displayMetrics.density
     var onVerticalFling: ((Int) -> Unit)? = null
-    var onTransform: (() -> Unit)? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -140,7 +142,7 @@ class ZoomLayout @JvmOverloads constructor(
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (interactionLocked || isPinching || isRecyclerScrolling()) return false
-                if (abs(e.x - downX) > 48f || abs(e.y - downY) > 48f) return false
+                if (abs(e.x - downX) > doubleTapTolerancePx || abs(e.y - downY) > doubleTapTolerancePx) return false
 
                 if (scaleFactor > 1.25f) {
                     animateZoomTo(1f, 0f, 0f)
@@ -292,12 +294,41 @@ class ZoomLayout @JvmOverloads constructor(
         animateZoomTo(1f, 0f, 0f)
     }
 
+    /**
+     * Smoothly zooms in (never out) so the point at ([focusX], [focusY]) in this layout's
+     * coordinates ends up at ([desiredXFraction] * width, [desiredYFraction] * height).
+     * Used when a text-selection handle is grabbed: the page magnifies around the fingertip
+     * so the word under the handle is readable. Returns true if an animation was started.
+     */
+    fun zoomToFocus(focusX: Float, focusY: Float, targetScale: Float, desiredXFraction: Float = 0.5f, desiredYFraction: Float = 0.42f): Boolean {
+        if (interactionLocked || width <= 0 || height <= 0) return false
+        val target = targetScale.coerceIn(1f, 4f)
+        if (scaleFactor >= target - 0.02f) return false
+        val ratio = target / scaleFactor.coerceAtLeast(0.01f)
+        val newDx = targetTranslation(focusX, width / 2f, dx, ratio, width * desiredXFraction)
+        val newDy = targetTranslation(focusY, height / 2f, dy, ratio, height * desiredYFraction)
+        animateZoomTo(target, newDx, newDy)
+        return true
+    }
+
+    companion object {
+        /**
+         * Translation that keeps a focus point at a chosen screen position while scaling.
+         * Mapping is screen = pivot + (child - pivot) * scale + translation, so relative to
+         * the pivot the focus sits at (focus - pivot - oldTranslation) * ratio after zooming;
+         * placing that at (desired - pivot) gives the formula below.
+         */
+        fun targetTranslation(focus: Float, pivot: Float, oldTranslation: Float, ratio: Float, desired: Float): Float =
+            (desired - pivot) - (focus - pivot - oldTranslation) * ratio
+    }
+
     private fun scheduleZoomSettled() {
         removeCallbacks(settledRunnable)
         postDelayed(settledRunnable, 160L)
     }
 
     private fun animateZoomTo(targetScale: Float, targetDx: Float, targetDy: Float) {
+        if (width <= 0 || height <= 0) return
         zoomAnimator?.cancel()
         removeCallbacks(settledRunnable)
         val startScale = scaleFactor
@@ -336,8 +367,8 @@ class ZoomLayout @JvmOverloads constructor(
     }
 
     private fun applyTransform() {
-        // Selection handles are redrawn so they keep the same size on screen
-        onTransform?.invoke()
+        // No per-frame invalidate loop here: assigning scale/translation already invalidates
+        // the child, and the old loop additionally invalidated every visible page per frame.
         val child = getChildAt(0) ?: return
         dx = clampDx(dx, scaleFactor)
         dy = clampDy(dy, scaleFactor)

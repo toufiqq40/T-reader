@@ -10,6 +10,15 @@ import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ItemRecentPdfBinding
 import com.treader.pdf.pdf.PdfRenderEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,9 +29,29 @@ class RecentAdapter(
 ) : ListAdapter<PdfDocumentEntity, RecentAdapter.Holder>(Diff) {
 
     private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
+    // Thumbnails used to be decodeFile()'d on the main thread inside bind(): disk I/O while
+    // scrolling. They now decode on IO, downsampled, and are cancelled when the holder recycles.
+    private val thumbScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        thumbScope.cancel()
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
+    override fun onViewRecycled(holder: Holder) {
+        holder.cancelThumb()
+        super.onViewRecycled(holder)
+    }
 
     inner class Holder(private val binding: ItemRecentPdfBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        private var thumbJob: Job? = null
+
+        fun cancelThumb() {
+            thumbJob?.cancel()
+            thumbJob = null
+        }
 
         fun bind(item: PdfDocumentEntity) {
             binding.tvTitle.text = item.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
@@ -32,15 +61,43 @@ class RecentAdapter(
             binding.tvMeta.text = if (sizeStr.isNotEmpty()) "PDF • $dateStr • $sizeStr" else "PDF • $dateStr"
             binding.ivStarIndicator.visibility = if (item.isStarred) View.VISIBLE else View.GONE
 
+            cancelThumb()
+            // Clear any recycled row's image first, so a slow decode never shows the
+            // previous document's cover.
+            binding.ivThumb.setImageDrawable(null)
+            binding.ivThumb.visibility = View.GONE
+            binding.tvPdfBadge.visibility = View.VISIBLE
+
             val thumbFile = PdfRenderEngine.getThumbnailFile(binding.root.context, item.fileHash)
             if (thumbFile.exists() && thumbFile.length() > 0) {
-                binding.ivThumb.setImageBitmap(BitmapFactory.decodeFile(thumbFile.absolutePath))
-                binding.ivThumb.visibility = View.VISIBLE
-                binding.tvPdfBadge.visibility = View.GONE
-            } else {
-                binding.ivThumb.setImageDrawable(null)
-                binding.ivThumb.visibility = View.GONE
-                binding.tvPdfBadge.visibility = View.VISIBLE
+                val path = thumbFile.absolutePath
+                thumbJob = thumbScope.launch {
+                    val bmp = try {
+                        withContext(Dispatchers.IO) {
+                            ensureActive()
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(path, bounds)
+                            val opts = BitmapFactory.Options()
+                            var sample = 1
+                            while (bounds.outWidth / (sample * 2) >= 200 && bounds.outHeight / (sample * 2) >= 260) {
+                                sample *= 2
+                            }
+                            opts.inSampleSize = sample
+                            BitmapFactory.decodeFile(path, opts)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    // Job was cancelled on rebind/recycle if the holder moved on; a corrupt
+                    // file decodes to null and keeps the PDF badge instead of a stale cover.
+                    if (bmp != null && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                        binding.ivThumb.setImageBitmap(bmp)
+                        binding.ivThumb.visibility = View.VISIBLE
+                        binding.tvPdfBadge.visibility = View.GONE
+                    }
+                }
             }
 
             binding.root.setOnClickListener { onClick(item) }

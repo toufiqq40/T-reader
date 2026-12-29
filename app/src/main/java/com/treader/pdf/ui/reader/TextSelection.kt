@@ -76,12 +76,27 @@ object TextSelection {
         for (a in all.sortedWith(compareBy<AnnotationEntity>({ it.pageIndex }, { it.createdAt }, { it.id }))) {
             val last = groups.lastOrNull()
             val head = last?.last()
+            // Rows saved by one multi-line highlight share the exact same timestamp; legacy
+            // rows a few ms apart only join when they also sit on the very next line, so
+            // highlighting the same short word twice in different places stays two highlights.
+            val nextLineDown = head != null &&
+                abs(a.top - head.bottom) < max(head.bottom - head.top, a.bottom - a.top) * 1.5f &&
+                min(head.right, a.right) - max(head.left, a.left) > 0f
             val joins = head != null && !a.isStickyNote && !head.isStickyNote &&
                 head.pageIndex == a.pageIndex &&
                 (head.createdAt == a.createdAt ||
-                    (a.snippet.isNotBlank() && a.snippet == head.snippet && abs(a.createdAt - head.createdAt) < 2000L))
+                    (nextLineDown && a.snippet.isNotBlank() && a.snippet == head.snippet &&
+                        abs(a.createdAt - head.createdAt) < 2000L))
             if (joins) last!!.add(a) else groups.add(mutableListOf(a))
         }
         return groups
     }
+
+    /**
+     * The caret (selection bar) belongs to the edge word itself: a highlight bar drawn from the
+     * joined line box is stretched halfway into the neighbouring line and over tall neighbours,
+     * so bars are anchored to [word]'s exact top/bottom instead.
+     */
+    fun handleWordRect(words: List<WordToken>, index: Int): RectF? =
+        words.getOrNull(index)?.let { RectF(it.rect) }
 }

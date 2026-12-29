@@ -2,12 +2,13 @@ name: Build T-reader APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "arena/**" ]
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    name: Compile Android APK
+    name: Test + Compile Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -25,8 +26,8 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Run unit tests and build debug APK
+        run: gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

@@ -8,13 +8,13 @@ import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.databinding.ItemPdfPageBinding
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
+import com.treader.pdf.pdf.RenderSizing
 import com.treader.pdf.pdf.SearchMatch
 import com.treader.pdf.pdf.WordToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 class PdfPageAdapter(
     private val engine: PdfRenderEngine,
@@ -31,51 +31,116 @@ class PdfPageAdapter(
     private val onAnnotationTapped: (AnnotationEntity) -> Unit,
     private val onSingleTapCanvas: () -> Unit,
     private val onLinkTap: (pageIndex: Int, nx: Float, ny: Float) -> Boolean,
-    private val zoomScale: () -> Float
+    private val zoomScale: () -> Float,
+    private val onHandleDragStarted: (rawX: Float, rawY: Float) -> Boolean = { _, _ -> false }
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
 
     init {
         setHasStableIds(true)
     }
 
+    // Attached holders, so appearance changes (opacity slider ticks, reading mode, highlight
+    // colour, active annotation) repaint the visible pages in place instead of
+    // notifyDataSetChanged() + full rebind (which cancelled every in-flight page render).
+    private val attachedHolders = mutableSetOf<PageHolder>()
+
     var readingMode: ReadingMode = ReadingMode.NORMAL
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            field = value
+            attachedHolders.forEach { it.pageView.setReadingAppearance(value, opacityPct) }
+        }
 
     var opacityPct: Int = initialOpacityPct
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            field = value
+            attachedHolders.forEach { it.pageView.setReadingAppearance(readingMode, value) }
+        }
 
     var highlightMode: Boolean = false
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            field = value
+            attachedHolders.forEach { it.pageView.highlightMode = value; it.pageView.invalidate() }
+        }
 
     var commentPlacementMode: Boolean = false
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            field = value
+            attachedHolders.forEach { it.pageView.commentPlacementMode = value; it.pageView.invalidate() }
+        }
 
     var activeHighlightColorHex: String = "#FFEA00"
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            field = value
+            attachedHolders.forEach { it.pageView.activeHighlightColorHex = value; it.pageView.invalidate() }
+        }
 
     var pendingNote: Triple<Int, Float, Float>? = null
-        set(value) { field = value; notifyDataSetChanged() }
+        set(value) {
+            if (field == value) return
+            val old = field
+            field = value
+            // Only the pages holding the old/new pending bubble need a rebind.
+            old?.let { notifyPageChanged(it.first) }
+            value?.let { notifyPageChanged(it.first) }
+        }
 
     var activeAnnotationId: Long = -1L
         set(value) {
             if (field == value) return
+            val oldPage = pageOfAnnotation(field)
             field = value
-            notifyDataSetChanged()
+            val newPage = pageOfAnnotation(value)
+            // Visible pages repaint in place; off-screen pages pick it up on bind.
+            attachedHolders.forEach { it.pageView.setActiveAnnotationId(value) }
+            if (attachedHolders.isEmpty()) {
+                if (oldPage != null) notifyPageChanged(oldPage)
+                if (newPage != null && newPage != oldPage) notifyPageChanged(newPage)
+            }
         }
 
-    private var currentRenderWidth: Int = baseWidth
+    private fun pageOfAnnotation(id: Long): Int? {
+        if (id < 0L) return null
+        for ((page, anns) in annotationsByPage) {
+            if (anns.any { it.id == id }) return page
+        }
+        return null
+    }
 
-    /** Updates render resolution into discrete buckets so zoomed text stays razor-sharp without thrashing memory. */
+    private fun notifyPageChanged(page: Int) {
+        if (page in 0 until itemCount) notifyItemChanged(page)
+    }
+
+    private var zoomFactor: Float = 1f
+    private var lastBucketWidth: Int = baseWidth
+
+    /**
+     * Re-renders at the width actually needed for the settled zoom (layout width * scale,
+     * quantised), so a 4x zoom gets a ~4x bitmap instead of upscaling a 2.5x one. Changes
+     * under 8% are ignored so a pinch settling near a boundary does not thrash renders.
+     */
     fun updateZoomResolution(scale: Float) {
-        val bucket = when {
-            scale <= 1.25f -> baseWidth
-            scale <= 2.1f -> (baseWidth * 1.85f).roundToInt().coerceAtMost(PdfRenderEngine.MAX_RENDER_WIDTH)
-            else -> (baseWidth * 2.5f).roundToInt().coerceAtMost(PdfRenderEngine.MAX_RENDER_WIDTH)
-        }
-        if (bucket != currentRenderWidth) {
-            currentRenderWidth = bucket
+        zoomFactor = scale
+        val bucket = RenderSizing.widthFor(baseWidth, scale, PdfRenderEngine.MAX_RENDER_WIDTH)
+        val delta = kotlin.math.abs(bucket - lastBucketWidth).toFloat() / lastBucketWidth.coerceAtLeast(1)
+        if (delta > 0.08f) {
+            lastBucketWidth = bucket
             notifyDataSetChanged()
         }
+    }
+
+    /** Rotation/resize: holders rebind with their new measured width on the next bind. */
+    fun refreshForSize() {
+        notifyDataSetChanged()
+    }
+
+    private fun targetWidthFor(measuredPageWidth: Int): Int {
+        val base = measuredPageWidth.takeIf { it > 0 } ?: baseWidth
+        return RenderSizing.widthFor(base, zoomFactor, PdfRenderEngine.MAX_RENDER_WIDTH)
     }
 
     private var activeSelPage: Int = -1
@@ -83,6 +148,9 @@ class PdfPageAdapter(
     private var activeSelRange: Pair<Int, Int>? = null
 
     private var annotationsByPage: Map<Int, List<AnnotationEntity>> = emptyMap()
+    // Highlight groups are computed once per annotations change (not sorted/grouped again on
+    // every page bind while scrolling).
+    private var highlightGroupsByPage: Map<Int, List<List<AnnotationEntity>>> = emptyMap()
     private var matchesByPage: Map<Int, List<Pair<RectF, Boolean>>> = emptyMap()
 
     fun setWordSelection(pageIndex: Int, words: List<WordToken>, startIdx: Int, endIdx: Int) {
@@ -90,8 +158,8 @@ class PdfPageAdapter(
         activeSelPage = pageIndex
         activeSelWords = words
         activeSelRange = startIdx to endIdx
-        if (oldPage >= 0 && oldPage != pageIndex) notifyItemChanged(oldPage)
-        notifyItemChanged(pageIndex)
+        if (oldPage >= 0 && oldPage != pageIndex) notifyPageChanged(oldPage)
+        notifyPageChanged(pageIndex)
     }
 
     fun clearSelection() {
@@ -99,12 +167,18 @@ class PdfPageAdapter(
         activeSelPage = -1
         activeSelWords = emptyList()
         activeSelRange = null
-        if (oldPage >= 0) notifyItemChanged(oldPage)
+        if (oldPage >= 0) notifyPageChanged(oldPage)
     }
 
     fun setAnnotations(all: List<AnnotationEntity>) {
-        annotationsByPage = all.groupBy { it.pageIndex }
-        notifyDataSetChanged()
+        val newByPage = all.groupBy { it.pageIndex }
+        // Only pages whose annotations actually changed get rebound (the old code rebound
+        // every visible page on every Room emission).
+        val changed = (annotationsByPage.keys + newByPage.keys).filter { annotationsByPage[it] != newByPage[it] }
+        annotationsByPage = newByPage
+        highlightGroupsByPage = TextSelection.groupHighlights(all.filter { !it.isStickyNote })
+            .groupBy { group -> group.first().pageIndex }
+        changed.forEach { notifyPageChanged(it) }
     }
 
     fun setSearchMatches(all: List<SearchMatch>, currentIndex: Int) {
@@ -112,15 +186,63 @@ class PdfPageAdapter(
         all.forEachIndexed { idx, match ->
             map.getOrPut(match.pageIndex) { mutableListOf() }.add(match.rect to (idx == currentIndex))
         }
+        val changed = (matchesByPage.keys + map.keys).filter { matchesByPage[it] != map[it] }
         matchesByPage = map
-        notifyDataSetChanged()
+        changed.forEach { notifyPageChanged(it) }
     }
 
     override fun getItemId(position: Int): Long = position.toLong()
 
     inner class PageHolder(private val binding: ItemPdfPageBinding) :
         RecyclerView.ViewHolder(binding.root) {
+
+        val pageView get() = binding.pageView
         private var renderJob: Job? = null
+
+        init {
+            // Callbacks assigned once (reading the live position at call time) instead of
+            // allocating nine new lambdas on every bind during scrolling.
+            val pv = binding.pageView
+            pv.onHighlightCreated = { rect ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onHighlightCreated(pos, rect)
+            }
+            pv.onLongPressSelect = { nx, ny ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onLongPressSelect(pos, nx, ny)
+            }
+            pv.onSelectionUpdated = { text, lines, pt ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onSelectionUpdated(pos, text, lines, pt)
+            }
+            pv.onSelectionCleared = onSelectionCleared
+            pv.onSelectionRangeChanged = { start, end ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION && pos == activeSelPage) activeSelRange = start to end
+            }
+            pv.onCommentPlaced = { nx, ny ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onCommentPlaced(pos, nx, ny)
+            }
+            pv.onCommentMoved = onCommentMoved
+            pv.onPendingNoteMoved = { nx, ny ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onPendingNoteMoved(pos, nx, ny)
+            }
+            pv.onAnnotationTapped = onAnnotationTapped
+            pv.onSingleTapCanvas = onSingleTapCanvas
+            pv.onLinkTap = { nx, ny ->
+                val pos = bindingAdapterPosition
+                pos != RecyclerView.NO_POSITION && onLinkTap(pos, nx, ny)
+            }
+            pv.onHandleDragStarted = onHandleDragStarted
+            pv.zoomScale = zoomScale
+        }
+
+        fun cancelRender() {
+            renderJob?.cancel()
+            renderJob = null
+        }
 
         fun bind(pageIndex: Int) {
             renderJob?.cancel()
@@ -128,27 +250,16 @@ class PdfPageAdapter(
             pv.highlightMode = highlightMode
             pv.commentPlacementMode = commentPlacementMode
             pv.activeHighlightColorHex = activeHighlightColorHex
-            pv.onHighlightCreated = { rect -> onHighlightCreated(pageIndex, rect) }
-            pv.onLongPressSelect = { nx, ny -> onLongPressSelect(pageIndex, nx, ny) }
-            pv.onSelectionUpdated = { text, lines, pt -> onSelectionUpdated(pageIndex, text, lines, pt) }
-            pv.onSelectionCleared = onSelectionCleared
-            pv.onSelectionRangeChanged = { start, end ->
-                if (pageIndex == activeSelPage) activeSelRange = start to end
-            }
-            pv.onCommentPlaced = { nx, ny -> onCommentPlaced(pageIndex, nx, ny) }
-            pv.onCommentMoved = onCommentMoved
-            pv.onPendingNoteMoved = { nx, ny -> onPendingNoteMoved(pageIndex, nx, ny) }
-            pv.onAnnotationTapped = onAnnotationTapped
-            pv.onSingleTapCanvas = onSingleTapCanvas
-            pv.onLinkTap = { nx, ny -> onLinkTap(pageIndex, nx, ny) }
-            pv.zoomScale = zoomScale
 
             val pageAnns = annotationsByPage[pageIndex].orEmpty()
             val pageMatches = matchesByPage[pageIndex].orEmpty()
+            val pageGroups = highlightGroupsByPage[pageIndex].orEmpty()
             val isSelPage = pageIndex == activeSelPage
             val notePoint = pendingNote?.takeIf { it.first == pageIndex }?.let { it.second to it.third }
             val estAspect = engine.getEstimatedAspect(pageIndex)
-            val targetW = currentRenderWidth
+            // Size to the page's own measured width (correct after rotation/fold/resize),
+            // scaled by the settled zoom factor.
+            val targetW = targetWidthFor(pv.width)
 
             val exact = engine.getCachedBitmap(pageIndex, targetW)
             val fallback = exact ?: engine.getBestCachedBitmap(pageIndex, targetW)
@@ -158,7 +269,8 @@ class PdfPageAdapter(
                 pageMatches,
                 if (isSelPage) activeSelWords else emptyList(),
                 if (isSelPage) activeSelRange else null,
-                notePoint
+                notePoint,
+                pageGroups
             )
 
             if (exact == null) {
@@ -182,6 +294,22 @@ class PdfPageAdapter(
     )
 
     override fun onBindViewHolder(holder: PageHolder, position: Int) = holder.bind(position)
+
+    override fun onViewAttachedToWindow(holder: PageHolder) {
+        super.onViewAttachedToWindow(holder)
+        attachedHolders.add(holder)
+    }
+
+    override fun onViewDetachedFromWindow(holder: PageHolder) {
+        attachedHolders.remove(holder)
+        super.onViewDetachedFromWindow(holder)
+    }
+
+    override fun onViewRecycled(holder: PageHolder) {
+        holder.cancelRender()
+        attachedHolders.remove(holder)
+        super.onViewRecycled(holder)
+    }
 
     override fun getItemCount(): Int = engine.pageCount
 }

@@ -19,7 +19,8 @@ object PdfIndexCache {
 
     private fun indexFile(context: Context, fileHash: String): File {
         val dir = File(context.filesDir, "index_cache").apply { mkdirs() }
-        return File(dir, "$fileHash.v3.json")
+        // v4: word boxes now use true font ascent/descent, so old cached boxes must not be reused
+        return File(dir, "$fileHash.v4.json")
     }
 
     fun exists(context: Context, fileHash: String): Boolean {

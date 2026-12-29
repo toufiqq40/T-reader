@@ -15,7 +15,9 @@ import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.ReadingMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -119,8 +121,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowExportBackup.setOnClickListener { exportLauncher.launch("T-reader-backup.json") }
         binding.rowImportBackup.setOnClickListener { importLauncher.launch(arrayOf("application/json", "*/*")) }
         binding.rowClearCache.setOnClickListener {
-            PdfRenderEngine.clearThumbnailCache(this)
-            Toast.makeText(this, "Thumbnail cache cleared", Toast.LENGTH_SHORT).show()
+            // deleteRecursively() is disk I/O: keep it off the main thread
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { PdfRenderEngine.clearThumbnailCache(this@SettingsActivity) }
+                Toast.makeText(this@SettingsActivity, "Thumbnail cache cleared", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
