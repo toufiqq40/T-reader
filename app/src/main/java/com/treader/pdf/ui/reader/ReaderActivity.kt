@@ -87,6 +87,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var pillPeeking = false
     private var goDialog: AlertDialog? = null
     private var thumbStripAdapter: ThumbStripAdapter? = null
+    private val thumbWidthPx = 220
     private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
@@ -1085,14 +1086,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             holder.job?.cancel()
             holder.iv.setImageBitmap(null)
             val engine = renderEngine ?: return
-            val cached = engine.getCachedBitmap(position, THUMB_WIDTH_PX)
+            val cached = engine.getCachedBitmap(position, thumbWidthPx)
             if (cached != null) {
                 holder.iv.setImageBitmap(cached)
                 return
             }
             holder.job = lifecycleScope.launch {
                 try {
-                    val bmp = engine.renderPage(position, THUMB_WIDTH_PX)
+                    val bmp = engine.renderPage(position, thumbWidthPx)
                     if (holder.page == position) holder.iv.setImageBitmap(bmp)
                 } catch (_: Exception) {
                     // Leave the blank placeholder; the page still jumps on tap
@@ -1105,9 +1106,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             holder.job = null
         }
 
-        companion object {
-            private const val THUMB_WIDTH_PX = 220
-        }
     }
 
     private fun toggleCurrentBookmark() {
