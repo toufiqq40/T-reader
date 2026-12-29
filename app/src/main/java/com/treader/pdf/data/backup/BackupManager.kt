@@ -110,9 +110,9 @@ object BackupManager {
             // per bookmark/annotation (O(n^2) on import) plus one transaction per row.
             val knownHashes = repo.getAllDocuments().map { it.fileHash }.toMutableSet()
             val bookmarkPages = repo.getAllBookmarks()
-                .groupBy({ it.fileHash }, { it.pageIndex }).mapValues { it.value.toMutableSet() }
+                .groupBy({ it.fileHash }, { it.pageIndex }).mapValues { it.value.toMutableSet() }.toMutableMap()
             val existingAnns = repo.getAllAnnotations()
-                .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }
+                .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }.toMutableMap()
 
             val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
             val bookmarksToInsert = mutableListOf<BookmarkEntity>()
