@@ -510,7 +510,10 @@ object OfficeParsers {
     private fun hlinkTarget(el: Element?, rels: Map<String, String>): String? {
         val click = el?.kid("hlinkClick") ?: return null
         val rid = click.attr("r:id") ?: return null
-        return rels[rid]
+        val target = rels[rid] ?: return null
+        // Internal slide jumps become "#slide:<part>" here; parsePptx resolves them to
+        // page indices once the slide order is known. External targets pass through.
+        return if (click.attr("action") == "ppaction://hlinksldjump") "#slide:$target" else target
     }
 
     private fun parseGeometry(parent: Element): Pair<String, List<PathSeg>> {
@@ -1389,6 +1392,7 @@ object OfficeParsers {
         var runs = ArrayList<StyleRun>()
         val pendingNotes = ArrayList<String>()
         val paraCommentIds = LinkedHashSet<String>()
+        val paraBookmarks = LinkedHashSet<String>()
         fun flush() {
             if (runs.isNotEmpty()) {
                 segments.add(
@@ -1406,6 +1410,7 @@ object OfficeParsers {
                             leftIndentPt = leftIndent,
                             footnotes = pendingNotes.toList(),
                             commentIds = paraCommentIds.toList(),
+                            bookmarks = paraBookmarks.toList(),
                             numFormat = numFormat,
                             numSuffix = numSuffix
                         )
@@ -1415,6 +1420,7 @@ object OfficeParsers {
                 pendingNotes.clear()
                 // Keep ids whose comment range continues into the next segment.
                 paraCommentIds.removeAll { it !in ctx.activeCommentRanges }
+                paraBookmarks.clear()
             }
         }
         fun walkInline(container: Element) {
@@ -1442,7 +1448,29 @@ object OfficeParsers {
                             }
                         }
                     }
-                    "hyperlink", "smartTag", "sdt", "sdtContent", "ins" -> walkInline(child)
+                    "hyperlink" -> {
+                        // External (r:id -> URL) and internal (w:anchor -> "#bookmark") links:
+                        // tag the runs this hyperlink wraps so the writer can link/style them.
+                        val anchor = child.attr("w:anchor")?.takeIf { it.isNotBlank() }
+                        val target = anchor?.let { "#$it" }
+                            ?: child.attr("r:id")?.let { rels[it] }
+                        if (target == null) {
+                            walkInline(child)
+                        } else {
+                            val before = runs.size
+                            walkInline(child)
+                            for (i in before until runs.size) {
+                                val r = runs[i]
+                                runs[i] = r.copy(
+                                    linkUrl = target,
+                                    underline = true,
+                                    colorHex = r.colorHex
+                                        ?: (ctx.theme.colors["hlink"] ?: "0563C1")
+                                )
+                            }
+                        }
+                    }
+                    "smartTag", "sdt", "sdtContent", "ins" -> walkInline(child)
                     "AlternateContent" -> {
                         // Exactly one branch may render. Prefer the Choice (DrawingML shapes,
                         // equations) when it holds content we understand; the Fallback is the
@@ -1493,7 +1521,11 @@ object OfficeParsers {
                             ctx.activeCommentRanges.remove(id)
                         }
                     }
-                    "bookmarkStart", "bookmarkEnd", "proofErr", "permStart", "permEnd", "del" -> Unit
+                    "bookmarkStart" -> {
+                        child.attr("w:name")?.takeIf { it.isNotBlank() }
+                            ?.let { paraBookmarks.add(it) }
+                    }
+                    "bookmarkEnd", "proofErr", "permStart", "permEnd", "del" -> Unit
                 }
             }
         }
@@ -1776,10 +1808,47 @@ object OfficeParsers {
         val slides = slidePaths.mapIndexed { index, path ->
             parsePptxSlide(path, index + 1, ctx)
         }
+        // Resolve "#slide:<part>" jump targets to slide indices (slidePaths is in
+        // presentation order); jumps to missing slides lose their link.
+        val slideIndexByPath = slidePaths.withIndex().associate { (i, p) -> p to i }
+        fun resolveSlideUrl(url: String?): String? {
+            if (url == null || !url.startsWith("#slide:")) return url
+            val part = resolvePath("ppt", url.removePrefix("#slide:"))
+            val idx = slideIndexByPath[part] ?: return null
+            return "#slide:$idx"
+        }
+        fun rewriteParaLinks(para: DocParagraph): DocParagraph {
+            if (para.runs.none { it.linkUrl?.startsWith("#slide:") == true }) return para
+            return para.copy(runs = para.runs.map { r ->
+                if (r.linkUrl?.startsWith("#slide:") == true) {
+                    r.copy(linkUrl = resolveSlideUrl(r.linkUrl))
+                } else r
+            })
+        }
+        val resolvedSlides = slides.map { slide ->
+            slide.copy(
+                links = slide.links.mapNotNull { l ->
+                    resolveSlideUrl(l.url)?.let { l.copy(url = it) }
+                },
+                items = slide.items.map { item ->
+                    when (item) {
+                        is PptxItem.Text -> item.copy(
+                            paragraphs = item.paragraphs.map(::rewriteParaLinks)
+                        )
+                        is PptxItem.Table -> item.copy(rows = item.rows.map { row ->
+                            row.map { cell ->
+                                cell.copy(paragraphs = cell.paragraphs.map(::rewriteParaLinks))
+                            }
+                        })
+                        else -> item
+                    }
+                }
+            )
+        }
         val media = entries.filterKeys { it.startsWith("ppt/media/") }
         val sections = pres.documentElement.descendants("section")
             .mapNotNull { it.attr("name")?.takeIf { name -> name.isNotBlank() } }
-        return PptxModel(pageW, pageH, slides, media, sections)
+        return PptxModel(pageW, pageH, resolvedSlides, media, sections)
     }
 
     private fun slideNumberOf(path: String): Int =

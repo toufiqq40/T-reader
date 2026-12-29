@@ -11,6 +11,7 @@ import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo
 import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
@@ -43,6 +44,12 @@ object OfficePdfWriter {
         val slidePages = ArrayList<PDPage>()
         val imageCache = HashMap<String, PDImageXObject>()
         val outlineEntries = ArrayList<OutlineEntry>()
+        val pendingSlideLinks = ArrayList<Pair<PDPage, PptxLink>>()
+        fun emitSlideLink(page: PDPage, link: PptxLink) {
+            // Internal slide jumps ("#slide:<index>") resolve only once every page exists.
+            if (link.url.startsWith("#slide:")) pendingSlideLinks.add(page to link)
+            else addLinkAnnotation(page, model.pageHeightPt, link)
+        }
         model.slides.forEachIndexed { index, slide ->
             val slideNumber = index + 1
             val bgRgb = when (val bg = slide.background) {
@@ -62,8 +69,8 @@ object OfficePdfWriter {
                 val runLinks = drawSlideItems(
                     cs, document, model, slide, imageCache, defaultColor, slideNumber
                 )
-                for (link in slide.links) addLinkAnnotation(page, model.pageHeightPt, link)
-                for (link in runLinks) addLinkAnnotation(page, model.pageHeightPt, link)
+                for (link in slide.links) emitSlideLink(page, link)
+                for (link in runLinks) emitSlideLink(page, link)
                 drawSlideComments(cs, model, slide)
                 val title = slide.title
                 if (!title.isNullOrBlank()) {
@@ -79,6 +86,28 @@ object OfficePdfWriter {
         }
         if (slidePages.isEmpty()) {
             document.addPage(PDPage(PDRectangle(model.pageWidthPt, model.pageHeightPt)))
+        }
+        for ((page, link) in pendingSlideLinks) {
+            val idx = link.url.removePrefix("#slide:").toIntOrNull() ?: continue
+            val destPage = slidePages.getOrNull(idx) ?: continue
+            runCatching {
+                val annot = PDAnnotationLink()
+                annot.rectangle = PDRectangle(
+                    link.xPt,
+                    model.pageHeightPt - (link.yPt + link.hPt),
+                    link.wPt.coerceAtLeast(1f),
+                    link.hPt.coerceAtLeast(1f)
+                )
+                val dest = PDPageXYZDestination()
+                dest.page = destPage
+                dest.left = 0
+                dest.top = model.pageHeightPt.toInt()
+                dest.zoom = -1f
+                val action = PDActionGoTo()
+                action.destination = dest
+                annot.action = action
+                page.annotations.add(annot)
+            }
         }
         if (outlineEntries.isNotEmpty() && slidePages.isNotEmpty()) {
             try {
@@ -530,7 +559,9 @@ object OfficePdfWriter {
         availWidth: Float,
         baselineFromBottom: Float,
         align: Int,
-        defaultColor: FloatArray
+        defaultColor: FloatArray,
+        pageHeightPt: Float = 0f,
+        linkSink: MutableList<PptxLink>? = null
     ) {
         val leftover = (availWidth - line.width).coerceAtLeast(0f)
         val startX = leftX + when (align) {
@@ -545,6 +576,28 @@ object OfficePdfWriter {
                 if (tok.space) spaces++
             }
             if (spaces > 0) justifyExtra = leftover / spaces
+        }
+
+        // Clickable rectangles for hyperlink runs, using the same advance math as the
+        // draw pass below so rects land exactly under their text.
+        if (linkSink != null && pageHeightPt > 0f) {
+            var penX = startX
+            val linkTopY = pageHeightPt - baselineFromBottom - line.maxSize * 0.8f
+            for (i in line.toks.indices) {
+                val tok = line.toks[i]
+                val url = tok.run.linkUrl
+                if (url != null && !tok.newline && tok.text.isNotBlank()) {
+                    linkSink.add(
+                        PptxLink(
+                            penX, linkTopY,
+                            line.widths[i].coerceAtLeast(1f),
+                            line.height.coerceAtLeast(1f),
+                            url
+                        )
+                    )
+                }
+                penX += line.widths[i] + if (tok.space) justifyExtra else 0f
+            }
         }
 
         fun drawTextPass(dx: Float, dy: Float, shadowPass: Boolean) {
@@ -1672,6 +1725,10 @@ object OfficePdfWriter {
         private var floatBottom = 0f
         private val commentNoById: Map<String, Int> =
             model.comments.mapIndexed { i, c -> c.id to (i + 1) }.toMap()
+        private val bookmarkDests = HashMap<String, Pair<PDPage, Float>>()
+        private val pendingInternalLinks = ArrayList<PendingLink>()
+
+        private data class PendingLink(val page: PDPage, val link: PptxLink)
 
         private val bottomLimit get() = model.pageHeightPt - model.marginBottomPt
         private val contentWidth get() = model.pageWidthPt - model.marginLeftPt - model.marginRightPt
@@ -1697,6 +1754,7 @@ object OfficePdfWriter {
             }
             drawCommentsAppendix()
             finish()
+            resolveInternalLinks()
             buildOutline()
         }
 
@@ -1735,6 +1793,33 @@ object OfficePdfWriter {
             flushNotes()
             cs?.close()
             cs = null
+        }
+
+        /** Internal links (w:hyperlink w:anchor -> w:bookmarkStart) can only be wired
+         *  once every bookmark's page is known, so they resolve after the full layout. */
+        private fun resolveInternalLinks() {
+            for (pending in pendingInternalLinks) {
+                val (destPage, destTop) =
+                    bookmarkDests[pending.link.url.removePrefix("#")] ?: continue
+                runCatching {
+                    val annot = PDAnnotationLink()
+                    annot.rectangle = PDRectangle(
+                        pending.link.xPt,
+                        model.pageHeightPt - (pending.link.yPt + pending.link.hPt),
+                        pending.link.wPt.coerceAtLeast(1f),
+                        pending.link.hPt.coerceAtLeast(1f)
+                    )
+                    val dest = PDPageXYZDestination()
+                    dest.page = destPage
+                    dest.left = model.marginLeftPt.toInt()
+                    dest.top = destTop.toInt()
+                    dest.zoom = -1f
+                    val action = PDActionGoTo()
+                    action.destination = dest
+                    annot.action = action
+                    pending.page.annotations.add(annot)
+                }
+            }
         }
 
         /** Reviewer comments collected at the end (Word's print behaviour); paragraphs
@@ -1962,6 +2047,15 @@ object OfficePdfWriter {
             }
             if (!para.numbered) numberedCounters.fill(0)
 
+            val lineLinks = ArrayList<PptxLink>()
+            val bookmarkPage = pages.lastOrNull()
+            if (bookmarkPage != null) {
+                for (bm in para.bookmarks) {
+                    bookmarkDests.putIfAbsent(
+                        bm, bookmarkPage to (model.pageHeightPt - cursorTop)
+                    )
+                }
+            }
             var recorded = false
             for ((index, line) in lines.withIndex()) {
                 if (cursorTop + line.height > bodyLimit && !atPageTop) newPage()
@@ -1988,8 +2082,19 @@ object OfficePdfWriter {
                     availWidth = contentWidth - indent - floatL - floatR,
                     baselineFromBottom = model.pageHeightPt - baselineTop,
                     align = para.align,
-                    defaultColor = BLACK
+                    defaultColor = BLACK,
+                    pageHeightPt = model.pageHeightPt,
+                    linkSink = lineLinks
                 )
+                for (lnk in lineLinks) {
+                    val linkPage = pages.lastOrNull() ?: continue
+                    if (lnk.url.startsWith("#")) {
+                        pendingInternalLinks.add(PendingLink(linkPage, lnk))
+                    } else {
+                        addLinkAnnotation(linkPage, model.pageHeightPt, lnk)
+                    }
+                }
+                lineLinks.clear()
                 if (index == 0 && label != null) {
                     drawLabel(
                         s, label,

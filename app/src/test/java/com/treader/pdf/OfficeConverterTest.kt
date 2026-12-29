@@ -210,7 +210,8 @@ class OfficeConverterTest {
                         xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
               <w:background w:color="FFF8E1"/>
               <w:body>
-                <w:p><w:r><w:t>Alpha </w:t></w:r><w:commentRangeStart w:id="0"/><w:r><w:t>reviewed</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>
+                <w:p><w:hyperlink r:id="rIdExt"><w:r><w:t>Alpha </w:t></w:r></w:hyperlink><w:bookmarkStart w:id="5" w:name="_Toc1"/><w:commentRangeStart w:id="0"/><w:r><w:t>reviewed</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r></w:p>
+                <w:p><w:hyperlink w:anchor="_Toc1"><w:r><w:t>Jump to reviewed</w:t></w:r></w:hyperlink></w:p>
                 <w:sectPr>
                   <w:headerReference w:type="default" r:id="rIdH"/>
                   <w:headerReference w:type="first" r:id="rIdFH"/>
@@ -227,6 +228,7 @@ class OfficeConverterTest {
               <Relationship Id="rIdH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>
               <Relationship Id="rIdFH" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/>
               <Relationship Id="rIdF" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>
+              <Relationship Id="rIdExt" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/page" TargetMode="External"/>
             </Relationships>
         """.trimIndent(),
         "word/header1.xml" to """
@@ -361,6 +363,10 @@ class OfficeConverterTest {
         assertEquals("FFF8E1", model.backgroundHex)
         val firstPara = (model.blocks[0] as DocBlock.Para).paragraph
         assertEquals(listOf("0"), firstPara.commentIds)
+        assertTrue(firstPara.bookmarks.contains("_Toc1"))
+        assertTrue(firstPara.runs.any { it.linkUrl == "https://example.com/page" })
+        val jumpPara = (model.blocks[1] as DocBlock.Para).paragraph
+        assertTrue(jumpPara.runs.any { it.linkUrl == "#_Toc1" })
         val firstHeadText = model.firstHeaderBlocks.filterIsInstance<DocBlock.Para>()
             .joinToString("") { it.paragraph.plainText }
         assertTrue("first-page header parsed, got: $firstHeadText", firstHeadText.contains("FirstHead"))

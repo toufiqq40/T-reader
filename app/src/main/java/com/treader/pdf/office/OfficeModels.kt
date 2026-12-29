@@ -47,7 +47,9 @@ data class DocParagraph(
     /** Suffix after the number ("." or ")"). */
     val numSuffix: String = ".",
     /** DOCX comment ids whose ranges overlap this paragraph, in order. */
-    val commentIds: List<String> = emptyList()
+    val commentIds: List<String> = emptyList(),
+    /** Bookmark names (w:bookmarkStart) beginning in this paragraph (link destinations). */
+    val bookmarks: List<String> = emptyList()
 ) {
     val plainText: String get() = runs.joinToString("") { it.text }
 }
