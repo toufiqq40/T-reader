@@ -3,6 +3,9 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -17,10 +20,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Panel shown when a highlight or sticky note is tapped (Acrobat-style): colour
- * swatches to recolour the whole highlight, the note text if there is one (never
- * the highlighted snippet itself), and the note editor. No per-line paging: lines
- * selected together are one highlight.
+ * Panel shown when a highlight or sticky note is tapped, mirroring Acrobat mobile:
+ * centred pager over all annotations ("n of m"), colour dot to recolour the
+ * highlight, author + date, the note text (or an italic "Highlighted text"
+ * placeholder — never the highlighted snippet itself), and the note editor.
  */
 class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
 
@@ -38,6 +41,12 @@ class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
 
     private var currentId: Long = -1L
+    private val highlightPalette = listOf(
+        "#FFEA00" to "Yellow",
+        "#00E676" to "Green",
+        "#FF4081" to "Pink",
+        "#00B0FF" to "Blue"
+    )
     private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -54,14 +63,18 @@ class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
         }
         currentId = requireArguments().getLong(ARG_ID)
 
-        // Colour swatches: tap to recolour the whole highlight group
-        for ((dot, hex) in swatches()) {
-            dot.setOnClickListener {
-                val ann = currentAnnotation() ?: return@setOnClickListener
-                if (ann.isStickyNote) return@setOnClickListener
-                host.changeColor(ann, hex)
-                markSwatch(hex)
-            }
+        binding.btnPrevAnn.setOnClickListener { step(-1) }
+        binding.btnNextAnn.setOnClickListener { step(1) }
+
+        // Colour dot: tap cycles the highlight colour (whole group)
+        binding.viewAnnColorDot.setOnClickListener {
+            val ann = currentAnnotation() ?: return@setOnClickListener
+            if (ann.isStickyNote) return@setOnClickListener
+            val idx = highlightPalette.indexOfFirst { it.first.equals(ann.colorHex, ignoreCase = true) }
+            val (nextHex, nextName) = highlightPalette[(idx + 1).mod(highlightPalette.size)]
+            host.changeColor(ann, nextHex)
+            updateColorDot(nextHex)
+            Toast.makeText(requireContext(), "Highlight colour: $nextName", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnAnnSaveNote.setOnClickListener {
@@ -90,8 +103,18 @@ class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
                     }
                     2 -> host.selectAnnotation(ann)
                     3 -> {
+                        val list = orderedAnnotations()
+                        val idx = list.indexOfFirst { it.id == ann.id }
                         host.removeAnnotation(ann)
-                        dismiss()
+                        val remaining = list.filter { it.id != ann.id }
+                        if (remaining.isEmpty()) {
+                            dismiss()
+                        } else {
+                            val next = remaining[idx.coerceIn(0, remaining.lastIndex)]
+                            currentId = next.id
+                            host.selectAnnotation(next)
+                            renderCurrent(next, remaining)
+                        }
                     }
                 }
                 true
@@ -108,50 +131,64 @@ class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
-    private fun swatches(): List<Pair<View, String>> = listOf(
-        binding.dotAnnYellow to "#FFEA00",
-        binding.dotAnnGreen to "#00E676",
-        binding.dotAnnPink to "#FF4081",
-        binding.dotAnnBlue to "#00B0FF"
-    )
-
-    private fun markSwatch(hex: String) {
-        for ((dot, swHex) in swatches()) {
-            val selected = swHex.equals(hex, ignoreCase = true)
-            dot.scaleX = if (selected) 1.3f else 1f
-            dot.scaleY = if (selected) 1.3f else 1f
-        }
-    }
-
     private fun currentAnnotation(): AnnotationEntity? =
         orderedAnnotations().firstOrNull { it.id == currentId }
 
-    private fun renderCurrent(ann: AnnotationEntity) {
-        val dateStr = dateFmt.format(Date(ann.createdAt))
-        binding.tvAnnDateMeta.text = "$dateStr • Page ${ann.pageIndex + 1}"
+    private fun step(delta: Int) {
+        val list = orderedAnnotations()
+        if (list.isEmpty()) {
+            dismiss()
+            return
+        }
+        val curIdx = list.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+        val next = list[(curIdx + delta).mod(list.size)]
+        currentId = next.id
+        host.selectAnnotation(next)
+        renderCurrent(next, list)
+    }
+
+    private fun updateColorDot(hex: String) {
+        val color = try { Color.parseColor(hex) } catch (_: Exception) { Color.YELLOW }
+        binding.viewAnnColorDot.backgroundTintList = ColorStateList.valueOf(color)
+    }
+
+    private fun renderCurrent(ann: AnnotationEntity, listOverride: List<AnnotationEntity>? = null) {
+        val list = listOverride ?: orderedAnnotations()
+        val idx = list.indexOfFirst { it.id == ann.id }.coerceAtLeast(0)
+        binding.tvAnnCounter.text = "${idx + 1} of ${list.size.coerceAtLeast(1)}"
+        val canStep = list.size > 1
+        binding.btnPrevAnn.alpha = if (canStep) 1f else 0.3f
+        binding.btnNextAnn.alpha = if (canStep) 1f else 0.3f
+        binding.btnPrevAnn.isEnabled = canStep
+        binding.btnNextAnn.isEnabled = canStep
+
+        // Acrobat shows the date alone (no page number) under the author
+        binding.tvAnnDateMeta.text = dateFmt.format(Date(ann.createdAt))
 
         if (ann.isStickyNote) {
             binding.tvAnnAuthor.text = "Comment"
             binding.tvAvatarInitial.text = "C"
-            binding.annColorRow.visibility = View.GONE
-            binding.tvAnnBody.visibility = View.VISIBLE
+            binding.viewAnnColorDot.visibility = View.GONE
+            binding.tvAnnBody.setTypeface(null, Typeface.NORMAL)
             binding.tvAnnBody.text = ann.note.ifBlank { "No comment text" }
             binding.etAnnNoteInput.setText(ann.note)
-            binding.etAnnNoteInput.hint = "Edit comment…"
+            binding.etAnnNoteInput.hint = if (ann.note.isNotBlank()) "Reply…" else "Add a comment…"
         } else {
             binding.tvAnnAuthor.text = "Highlight"
             binding.tvAvatarInitial.text = "H"
-            binding.annColorRow.visibility = View.VISIBLE
-            markSwatch(ann.colorHex)
-            // Acrobat shows only the user's note here, never the highlighted text itself
+            binding.viewAnnColorDot.visibility = View.VISIBLE
+            updateColorDot(ann.colorHex)
             if (ann.note.isNotBlank()) {
-                binding.tvAnnBody.visibility = View.VISIBLE
+                binding.tvAnnBody.setTypeface(null, Typeface.NORMAL)
                 binding.tvAnnBody.text = ann.note
             } else {
-                binding.tvAnnBody.visibility = View.GONE
+                // Acrobat's placeholder for a highlight without a comment — the
+                // highlighted text itself is never shown in this panel
+                binding.tvAnnBody.setTypeface(null, Typeface.ITALIC)
+                binding.tvAnnBody.text = "Highlighted text"
             }
             binding.etAnnNoteInput.setText(ann.note)
-            binding.etAnnNoteInput.hint = "Add a note…"
+            binding.etAnnNoteInput.hint = "Add a comment…"
         }
     }
 

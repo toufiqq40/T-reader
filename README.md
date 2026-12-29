@@ -1,4 +1,4 @@
-# T-reader (v1.9.0)
+# T-reader (v1.9.1)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
 
@@ -29,6 +29,11 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 - **Adobe-style page jump:** tapping the page pill opens a dark "Go to page" card (range subtitle, blue-outlined number field, Cancel/OK pills) with a thumbnail strip along the top — tap a thumbnail to jump straight there.
 - **Page pill appears instantly:** any scroll, pan, pinch or fling shows the pill immediately (it still peeks away after 2s idle).
 - **Tapped highlights:** no more blue box around every line, and the panel no longer shows the highlighted text itself. It shows the note (if any) with a note editor, plus **colour swatches to recolour the whole highlight** from the panel.
+
+## What's New in v1.9.1
+- **Handles corrected to Acrobat's real grips:** plain rounded-corner blue blocks centred on the caret (no tip), as in the Acrobat screenshots.
+- **Annotation panel now matches Acrobat's:** centred "n of m" pager across all highlights/comments in the document, colour dot at top-right (tap to cycle the highlight colour), author + date with **no page number**, and an italic "Highlighted text" placeholder when there's no note — the highlighted snippet is never shown. Comment input hints read "Add a comment…" / "Reply…" like Acrobat's.
+- **Tapped highlight outline:** one blue outline around the whole highlight block (lines joined into a single contour) instead of a box per line.
 
 ## What's New in v1.3
 - **Fixed 2-Finger Pinch Zoom + Smooth Double-Tap Animation:** `ScaleGestureDetector` now receives every touch event so two-finger zooming works reliably around your fingers (1.0x–4.0x), and double-tap animates smoothly with `ValueAnimator`.
