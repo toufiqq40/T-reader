@@ -90,6 +90,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var selText: String = ""
     private var selLineRects: List<RectF> = emptyList()
     private var selNoteAnchor: Pair<Float, Float> = 0.85f to 0.2f
+    // Top-centre of the first selected line (normalized), used to anchor the floating popup
+    private var selAnchorNorm: Pair<Float, Float>? = null
+    private var selectionDragInProgress = false
+    private val selBarPositionRunnable = Runnable { layoutSelectionBar() }
 
     private var tocTree: List<TocNode> = emptyList()
     private var bookmarks: List<BookmarkEntity> = emptyList()
@@ -233,7 +237,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         selText = text
                         selLineRects = lines
                         selNoteAnchor = pt
-                        binding.selectionActionBar.visibility = View.VISIBLE
+                        selAnchorNorm = lines.firstOrNull()?.let { ((it.left + it.right) / 2f) to it.top }
+                        showSelectionBar()
                     },
                     onSelectionCleared = { clearActiveSelection() },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
@@ -255,7 +260,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     onSingleTapCanvas = { toggleBars() },
                     onLinkTap = { pageIdx, nx, ny -> followLink(pageIdx, nx, ny) },
                     zoomScale = { binding.zoomLayout.scaleFactor },
-                    onHandleDragStarted = { rawX, rawY -> zoomToHandle(rawX, rawY) }
+                    onSelectionDragStateChanged = { dragging ->
+                        selectionDragInProgress = dragging
+                        if (dragging) hideSelectionBar() else showSelectionBar()
+                    }
                 ).also { it.readingMode = readingMode }
 
                 pageAdapter = adapter
@@ -379,6 +387,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             } else {
                 binding.tvZoomReset.visibility = View.GONE
             }
+            if (selPageIdx >= 0) positionSelectionBar()
         }
         binding.zoomLayout.onZoomSettled = { scale ->
             pageAdapter?.updateZoomResolution(scale)
@@ -406,6 +415,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                     updatePagePillPosition(pos, false)
                     updateBookmarkIcon()
                     if (pageChanged) showPagePill()
+                    if (selPageIdx >= 0) positionSelectionBar()
                 }
             }
         })
@@ -486,6 +496,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 binding.rvPages.post {
                     pageAdapter?.refreshForSize()
                     updatePagePillPosition(currentPage, false)
+                    if (selPageIdx >= 0) positionSelectionBar()
                 }
             }
             if (w > 0) lastCanvasWidth = w
@@ -628,8 +639,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             selText = words[bestIdx].text
             selLineRects = listOf(RectF(words[bestIdx].rect))
             selNoteAnchor = words[bestIdx].rect.right.coerceIn(0.1f, 0.9f) to words[bestIdx].rect.top.coerceIn(0.1f, 0.9f)
+            selAnchorNorm = words[bestIdx].rect.centerX() to words[bestIdx].rect.top
             pageAdapter?.setWordSelection(pageIndex, words, bestIdx, bestIdx)
-            binding.selectionActionBar.visibility = View.VISIBLE
+            showSelectionBar()
         }
     }
 
@@ -637,6 +649,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         selPageIdx = -1
         selText = ""
         selLineRects = emptyList()
+        selAnchorNorm = null
         pageAdapter?.clearSelection()
         binding.selectionActionBar.visibility = View.GONE
     }
@@ -689,22 +702,59 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         pill.animate().alpha(0.22f).translationX(peekShift).setDuration(220L).start()
     }
 
+    // ---- Floating selection popup (anchored above the selected text, Acrobat-style) ----
+
+    private fun showSelectionBar() {
+        if (selectionDragInProgress || selPageIdx < 0 || selLineRects.isEmpty()) return
+        binding.selectionActionBar.visibility = View.VISIBLE
+        positionSelectionBar()
+    }
+
+    private fun hideSelectionBar() {
+        binding.selectionActionBar.visibility = View.GONE
+    }
+
     /**
-     * Auto-zoom when a selection handle is grabbed: magnifies the page around the fingertip
-     * (to ~2.25x, never zooming out) so the word under the handle is clearly readable.
-     * Returns true if a zoom animation actually started.
+     * Schedules popup placement on the next frame (coalesced: repeated calls, e.g. during
+     * scroll/zoom, replace the pending placement instead of piling up).
      */
-    private fun zoomToHandle(rawX: Float, rawY: Float): Boolean {
-        if (binding.zoomLayout.width <= 0) return false
-        val loc = IntArray(2)
-        binding.zoomLayout.getLocationOnScreen(loc)
-        val started = binding.zoomLayout.zoomToFocus(
-            focusX = rawX - loc[0],
-            focusY = rawY - loc[1],
-            targetScale = 2.25f
-        )
-        if (started) showPagePill()
-        return started
+    private fun positionSelectionBar() {
+        if (selectionDragInProgress || selPageIdx < 0 || selAnchorNorm == null) return
+        val bar = binding.selectionActionBar
+        bar.removeCallbacks(selBarPositionRunnable)
+        bar.post(selBarPositionRunnable)
+    }
+
+    /** Places the popup just above the first selected line, or below it if there is no room. */
+    private fun layoutSelectionBar() {
+        if (selectionDragInProgress || selPageIdx < 0) return
+        val anchor = selAnchorNorm ?: return
+        val bar = binding.selectionActionBar
+        val screen = pageAdapter?.selectionAnchorScreen(selPageIdx, anchor.first, anchor.second)
+        if (screen == null) {
+            // Selection page scrolled off / recycled: hide until it is attached again
+            // (the scroll listener repositions when it returns).
+            bar.visibility = View.GONE
+            return
+        }
+        bar.visibility = View.VISIBLE
+        val bw = bar.width
+        val bh = bar.height
+        if (bw <= 0 || bh <= 0) {
+            bar.post(selBarPositionRunnable)
+            return
+        }
+        val containerLoc = IntArray(2)
+        binding.canvasContainer.getLocationOnScreen(containerLoc)
+        val dp = resources.displayMetrics.density
+        val anchorRelX = screen.first - containerLoc[0]
+        val anchorRelY = screen.second - containerLoc[1]
+        val maxX = (binding.canvasContainer.width - bw - 8f * dp).coerceAtLeast(8f * dp)
+        bar.translationX = (anchorRelX - bw / 2f).coerceIn(8f * dp, maxX)
+        var y = anchorRelY - bh - 18f * dp
+        if (y < 8f * dp) y = anchorRelY + 30f * dp
+        val maxY = (binding.canvasContainer.height - bh - 8f * dp).coerceAtLeast(8f * dp)
+        bar.translationY = y.coerceIn(8f * dp, maxY)
     }
 
     private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
@@ -1155,7 +1205,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     override fun onDestroy() {
-        if (::binding.isInitialized) binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
+        if (::binding.isInitialized) {
+            binding.tvPagePill.removeCallbacks(hidePagePillRunnable)
+            binding.selectionActionBar.removeCallbacks(selBarPositionRunnable)
+        }
         findJob?.cancel()
         textEngine?.close()
         renderEngine?.close()

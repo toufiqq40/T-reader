@@ -55,6 +55,32 @@ class ReaderLogicTest {
         assertEquals(-570f, ZoomLayout.targetTranslation(800f, 500f, 100f, 2.25f, 380f), 0.001f)
     }
 
+    // ---------- Selection grip + loupe geometry (Acrobat-style handles) ----------
+
+    @Test
+    fun handleCapsuleFollowsWordHeightWithMinimum() {
+        assertEquals(44f, TextSelection.handleCapsuleHeight(44f, 18f), 0.001f)
+        assertEquals(18f, TextSelection.handleCapsuleHeight(9f, 18f), 0.001f) // tiny superscript
+    }
+
+    @Test
+    fun loupePrefersAboveCaret() {
+        // Page 1000 tall, loupe 260 tall, offset 100, margin 20: anchor at 600 -> 600-100-260=240
+        assertEquals(240f, TextSelection.loupeTop(600f, 260f, 100f, 20f, 1000f), 0.001f)
+    }
+
+    @Test
+    fun loupeDropsBelowCaretNearPageTop() {
+        // Anchor at 120: above would be 120-100-260 = -240 (off page), so below at 120+100=220
+        assertEquals(220f, TextSelection.loupeTop(120f, 260f, 100f, 20f, 1000f), 0.001f)
+    }
+
+    @Test
+    fun loupeClampsInsideShortPage() {
+        // Short page (400 tall): below-caret placement (220) exceeds max top (400-260-20=120)
+        assertEquals(120f, TextSelection.loupeTop(120f, 260f, 100f, 20f, 400f), 0.001f)
+    }
+
     // ---------- Reading mode cycling ----------
 
     @Test

@@ -48,16 +48,11 @@ class PdfPageView @JvmOverloads constructor(
     private var fixedIdx = -1
     private var grabDx = 0f
     private var grabDy = 0f
-    // While the auto-zoom-on-grab animation runs, the finger's *local* coordinates shift even
-    // if the finger is still, so grab offsets are re-anchored from the last touch point and
-    // the selection itself is not updated until the zoom lands (see onHandleDragStarted).
-    private var lastTouchX = 0f
-    private var lastTouchY = 0f
-    private var reanchoringForZoom = false
-    private val reanchorRunnable = Runnable {
-        if (draggingHandle) reanchorGrab(lastTouchX, lastTouchY)
-        reanchoringForZoom = false
-    }
+    // Magnifier loupe anchor (view coords): the point the moving caret is targeting. Set on
+    // handle grab and updated on every drag move; drawn by drawLoupe() while dragging.
+    private var loupeAnchorX = 0f
+    private var loupeAnchorY = 0f
+    private val loupeRect = RectF()
 
     // ---- Cached drawing geometry -------------------------------------------------------------
     // onDraw used to rebuild union Paths (Path.op) and parse colours for every highlight on
@@ -107,6 +102,14 @@ class PdfPageView @JvmOverloads constructor(
         color = Color.WHITE
         style = Paint.Style.STROKE
     }
+    private val loupeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#F7F8FA")
+    }
+    private val loupeBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#23262D")
+    }
     private val noteFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FFD60A")
         style = Paint.Style.FILL
@@ -138,8 +141,8 @@ class PdfPageView @JvmOverloads constructor(
     var onSelectionUpdated: ((text: String, lineRects: List<RectF>, startPt: Pair<Float, Float>) -> Unit)? = null
     var onSelectionCleared: (() -> Unit)? = null
     var onSelectionRangeChanged: ((start: Int, end: Int) -> Unit)? = null
-    /** Fired when a handle is grabbed; returns true if the host zoomed the page to the handle. */
-    var onHandleDragStarted: ((rawX: Float, rawY: Float) -> Boolean)? = null
+    /** Fired when a selection handle grab starts/stops, so the host can hide/show its popup. */
+    var onSelectionDragStateChanged: ((dragging: Boolean) -> Unit)? = null
     var onCommentPlaced: ((nx: Float, ny: Float) -> Unit)? = null
     var onCommentMoved: ((AnnotationEntity, nx: Float, ny: Float) -> Unit)? = null
     var onPendingNoteMoved: ((nx: Float, ny: Float) -> Unit)? = null
@@ -332,8 +335,9 @@ class PdfPageView @JvmOverloads constructor(
         return path
     }
 
+    // No join(): bands hug each line's glyphs with the inter-line gap showing, Acrobat-style.
     private fun linesOf(group: List<AnnotationEntity>) =
-        TextSelection.join(group.map { RectF(it.left, it.top, it.right, it.bottom) })
+        group.map { RectF(it.left, it.top, it.right, it.bottom) }
 
     /** Paint colour for a highlight group under the current mode/opacity. Cached per rebuild. */
     private fun highlightPaintColor(baseColor: Int, useMultiply: Boolean): Int =
@@ -473,6 +477,9 @@ class PdfPageView @JvmOverloads constructor(
             endWordViewRect?.let { drawHandle(canvas, it, isStart = false) }
         }
 
+        // Acrobat-style magnifier loupe while a handle is being dragged
+        if (draggingHandle) drawLoupe(canvas)
+
         // Pending comment icon (draggable anywhere before saving!)
         pendingNotePoint?.let { (nx, ny) ->
             val bx = if (draggingPendingNote) dragNoteX * width else nx * width
@@ -483,48 +490,52 @@ class PdfPageView @JvmOverloads constructor(
 
     companion object {
         private val COLOR_DARK_BG = Color.parseColor("#181A1F")
+        private const val LOUPE_MAGNIFY = 2.3f
     }
-
-    private fun handleRadius() = dp(8f) / zoomScale().coerceAtLeast(1f)
 
     /**
-     * Caret bar + teardrop for one selection end. [wordView] is the edge word's own box in
-     * view coordinates, so the bar spans exactly that word's height (top..bottom) — never the
-     * height of its whole (joined) line. The drop sits just below the bar's foot, pointing at
-     * the caret, with a white outline so it stays visible over yellow highlights/dark text.
+     * Capsule grip for a selection end (Acrobat-style): a vertical pill centred on the caret
+     * whose height follows the edge word's own height (minimum grab size for tiny symbols),
+     * plus a small nub pointing into the selection. Width is screen-constant at any zoom.
      */
+    private fun capsuleRect(wordView: RectF, isStart: Boolean): RectF {
+        val zoom = zoomScale().coerceAtLeast(1f)
+        val edgeX = if (isStart) wordView.left else wordView.right
+        val h = TextSelection.handleCapsuleHeight(wordView.height(), dp(18f) / zoom)
+        val w = (h * 0.44f).coerceIn(dp(9f) / zoom, dp(15f) / zoom)
+        val cy = wordView.centerY()
+        return RectF(edgeX - w / 2f, cy - h / 2f, edgeX + w / 2f, cy + h / 2f)
+    }
+
     private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
         val zoom = zoomScale().coerceAtLeast(1f)
-        val r = dp(8f) / zoom
+        val rect = capsuleRect(wordView, isStart)
         val edgeX = if (isStart) wordView.left else wordView.right
-        val barHalfW = (dp(1.5f) / zoom).coerceAtLeast(r * 0.16f)
-        // The bar: exactly the selected edge word's height.
-        canvas.drawRect(edgeX - barHalfW, wordView.top, edgeX + barHalfW, wordView.bottom, handlePaint)
-        // Teardrop drop overlapping the foot of the bar, offset outward/down.
-        val out = if (isStart) -1f else 1f
-        val cx = edgeX + out * r * 0.72f
-        val cy = wordView.bottom + r * 0.72f
-        canvas.drawCircle(cx, cy, r, handlePaint)
+        val cy = rect.centerY()
+        val radius = rect.width() / 2f
+        canvas.drawRoundRect(rect, radius, radius, handlePaint)
+        // Small nub pointing into the selection, so the grip reads as a handle, not a blob.
+        val dir = if (isStart) 1f else -1f
+        val tipX = edgeX + dir * (rect.width() / 2f + dp(3.5f) / zoom)
+        val nubHalfH = rect.height() * 0.17f
+        val nub = Path().apply {
+            moveTo(edgeX + dir * rect.width() / 2f, cy - nubHalfH)
+            lineTo(tipX, cy)
+            lineTo(edgeX + dir * rect.width() / 2f, cy + nubHalfH)
+            close()
+        }
+        canvas.drawPath(nub, handlePaint)
         handleOutlinePaint.strokeWidth = dp(1.3f) / zoom
-        canvas.drawCircle(cx, cy, r, handleOutlinePaint)
+        canvas.drawRoundRect(rect, radius, radius, handleOutlinePaint)
     }
 
-    /** Distance from the finger to a handle's drop or caret. [wordView] is in view coords. */
+    /** Distance from the finger to a handle's capsule or caret. [wordView] is in view coords. */
     private fun handleDistance(x: Float, y: Float, wordView: RectF, isStart: Boolean): Float {
-        val r = handleRadius()
-        val edge = if (isStart) wordView.left else wordView.right
-        val cx = edge + (if (isStart) -1f else 1f) * r * 0.72f
-        val cy = wordView.bottom + r * 0.72f
-        return minOf(hypot(x - cx, y - cy), hypot(x - edge, y - wordView.centerY()))
-    }
-
-    /** Recomputes grab offsets from a touch point against the moving edge's current word. */
-    private fun reanchorGrab(touchX: Float, touchY: Float) {
-        val idx = if (draggingIsStart) selStartIdx else selEndIdx
-        val wordView = (if (draggingIsStart) startWordViewRect else endWordViewRect) ?: return
-        if (idx < 0 || pageWords.isEmpty()) return
-        grabDx = touchX - (if (draggingIsStart) wordView.left else wordView.right)
-        grabDy = touchY - wordView.centerY()
+        val rect = capsuleRect(wordView, isStart)
+        val dx = maxOf(rect.left - x, x - rect.right, 0f)
+        val dy = maxOf(rect.top - y, y - rect.bottom, 0f)
+        val edgeX = if (isStart) wordView.left else wordView.right
+        return minOf(hypot(dx, dy), hypot(x - edgeX, y - wordView.centerY()))
     }
 
     private fun startHandleDrag(event: MotionEvent): Boolean {
@@ -542,33 +553,34 @@ class PdfPageView @JvmOverloads constructor(
         grabDy = event.y - edgeRect.centerY()
         fixedIdx = if (isStart) selEndIdx else selStartIdx
         draggingHandle = true
-        // Zoom the page into the handle so the word being grabbed is easy to see. If the host
-        // actually started a zoom animation, hold selection updates (re-anchoring the grab
-        // offset) until it lands, otherwise the changing scale would make the caret jump.
-        val zoomStarted = onHandleDragStarted?.invoke(event.rawX, event.rawY) == true
-        if (zoomStarted) {
-            reanchoringForZoom = true
-            removeCallbacks(reanchorRunnable)
-            postDelayed(reanchorRunnable, 320L)
-        }
+        loupeAnchorX = if (isStart) edgeRect.left else edgeRect.right
+        loupeAnchorY = edgeRect.centerY()
+        onSelectionDragStateChanged?.invoke(true)
         return true
     }
 
     private fun dragHandle(event: MotionEvent) {
-        if (reanchoringForZoom) {
-            reanchorGrab(event.x, event.y)
-            return
-        }
+        val targetX = event.x - grabDx
+        val targetY = event.y - grabDy
+        // The loupe follows the finger target even while the caret stays on the same word.
+        loupeAnchorX = targetX
+        loupeAnchorY = targetY
         val index = TextSelection.nearestWord(
             pageWords,
-            (event.x - grabDx) / width.coerceAtLeast(1),
-            (event.y - grabDy) / height.coerceAtLeast(1),
+            targetX / width.coerceAtLeast(1),
+            targetY / height.coerceAtLeast(1),
             height.toFloat() / width.coerceAtLeast(1)
         )
-        if (index < 0) return
+        if (index < 0) {
+            invalidate()
+            return
+        }
         val start = minOf(index, fixedIdx)
         val end = maxOf(index, fixedIdx)
-        if (start == selStartIdx && end == selEndIdx) return
+        if (start == selStartIdx && end == selEndIdx) {
+            invalidate()
+            return
+        }
         selStartIdx = start
         selEndIdx = end
         rebuildSelectionCache()
@@ -578,14 +590,74 @@ class PdfPageView @JvmOverloads constructor(
         emitSelection()
     }
 
+    /**
+     * Acrobat-style magnifier loupe shown while a handle is dragged: a rounded bubble offset
+     * from the finger (above the caret, or below if there is no room above) drawing the page
+     * bitmap magnified around the caret target, with the live selection overlay on top.
+     * Size is screen-constant at any page zoom; content is magnified 2.3x relative to the page.
+     */
+    private fun drawLoupe(canvas: Canvas) {
+        val zoom = zoomScale().coerceAtLeast(1f)
+        val loupeW = dp(172f) / zoom
+        val loupeH = dp(74f) / zoom
+        val margin = dp(6f) / zoom
+        val offset = dp(30f) / zoom
+        val anchorX = loupeAnchorX.coerceIn(0f, width.toFloat())
+        val anchorY = loupeAnchorY.coerceIn(0f, height.toFloat())
+        val cx = anchorX.coerceIn(
+            loupeW / 2f + margin,
+            (width - loupeW / 2f - margin).coerceAtLeast(loupeW / 2f + margin)
+        )
+        val rawTop = anchorY - offset - loupeH
+        val above = rawTop >= margin
+        val top = TextSelection.loupeTop(anchorY, loupeH, offset, margin, height.toFloat())
+        val left = cx - loupeW / 2f
+        loupeRect.set(left, top, left + loupeW, top + loupeH)
+        val radius = dp(10f) / zoom
+        loupeBorderPaint.strokeWidth = dp(1.4f) / zoom
+
+        // Bubble tail pointing at the caret (skipped when the caret is inside the loupe itself)
+        val tailBaseY = if (above) top + loupeH else top
+        val caretInside = anchorY > top && anchorY < top + loupeH
+        if (!caretInside) {
+            val tipX = anchorX.coerceIn(left + radius, left + loupeW - radius)
+            val half = dp(8f) / zoom
+            val tail = Path().apply {
+                moveTo(tipX, tailTipY)
+                lineTo(cx - half, tailBaseY)
+                lineTo(cx + half, tailBaseY)
+                close()
+            }
+            canvas.drawPath(tail, loupeBgPaint)
+            canvas.drawPath(tail, loupeBorderPaint)
+        }
+
+        canvas.save()
+        val clip = Path().apply { addRoundRect(loupeRect, radius, radius, Path.Direction.CW) }
+        canvas.clipPath(clip)
+        canvas.drawRect(loupeRect, loupeBgPaint)
+        // Magnified page content around the caret target (anchor sits at 58% of loupe height)
+        canvas.translate(cx, top + loupeH * 0.58f)
+        canvas.scale(LOUPE_MAGNIFY, LOUPE_MAGNIFY)
+        canvas.translate(-anchorX, -anchorY)
+        val bmp = bitmap
+        if (bmp != null && !bmp.isRecycled) {
+            canvas.drawBitmap(bmp, null, pageDestRect, bitmapPaint)
+        }
+        cachedSelectionPath?.let { canvas.drawPath(it, selectPaint) }
+        canvas.restore()
+
+        canvas.drawRoundRect(loupeRect, radius, radius, loupeBorderPaint)
+    }
+
     /** Drops any half-finished gesture, including a pending long press. */
     private fun cancelGesture(event: MotionEvent) {
         val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
         longPressDetector.onTouchEvent(cancel)
         cancel.recycle()
+        val wasDraggingHandle = draggingHandle
         draggingHandle = false
-        reanchoringForZoom = false
-        removeCallbacks(reanchorRunnable)
+        if (wasDraggingHandle) onSelectionDragStateChanged?.invoke(false)
         draggingNoteAnn = null
         draggingPendingNote = false
         dragRect = null
@@ -604,12 +676,6 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.pointerCount == 1 &&
-            (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE)
-        ) {
-            lastTouchX = event.x
-            lastTouchY = event.y
-        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             multiTouch = false
             tapHandled = false
@@ -693,14 +759,10 @@ class PdfPageView @JvmOverloads constructor(
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> dragHandle(event)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    val wasReanchoring = reanchoringForZoom
                     draggingHandle = false
-                    reanchoringForZoom = false
-                    removeCallbacks(reanchorRunnable)
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    // If the finger lifted mid-zoom-animation the grab was never applied;
-                    // settle offsets once so a final emit uses the landed scale.
-                    if (wasReanchoring) reanchorGrab(lastTouchX, lastTouchY)
+                    onSelectionDragStateChanged?.invoke(false)
+                    invalidate() // dismisses the loupe
                     emitSelection()
                 }
                 else -> Unit
