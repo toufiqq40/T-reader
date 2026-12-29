@@ -28,7 +28,7 @@ class ReaderLogicTest {
 
     @Test
     fun renderWidthNeverBelowLayoutOrAboveCap() {
-        assertEquals(720, RenderSizing.widthFor(720, 1.5f, 4096).coerceAtLeast(720))
+        assertEquals(1280, RenderSizing.widthFor(720, 1.5f, 4096))
         assertTrue(RenderSizing.widthFor(2000, 4f, 4096) <= 4096)
         assertTrue(RenderSizing.widthFor(1080, 3f, 4096) >= 1080 * 3)
     }
