@@ -139,7 +139,7 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
         is PDAnnotationTextMarkup, is PDAnnotationSquareCircle, is PDAnnotationLine,
         is PDAnnotationText, is PDAnnotationLink, is PDAnnotationFileAttachment -> true
         is PDAnnotationUnknown ->
-            ann.cosObject.getName(COSName.SUBTYPE)?.name in GENERATABLE_UNKNOWN
+            ann.cosObject.getNameAsString(COSName.SUBTYPE) in GENERATABLE_UNKNOWN
         else -> false
     }
 
@@ -174,7 +174,7 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
                     is PDAnnotationLink -> ann.constructAppearances(doc)
                     is PDAnnotationFileAttachment ->
                         PDFileAttachmentAppearanceHandler(ann, doc).generateAppearanceStreams()
-                    is PDAnnotationUnknown -> when (ann.cosObject.getName(COSName.SUBTYPE)?.name) {
+                    is PDAnnotationUnknown -> when (ann.cosObject.getNameAsString(COSName.SUBTYPE)) {
                         "Ink" -> PDInkAppearanceHandler(ann, doc).generateAppearanceStreams()
                         "FreeText" -> PDFreeTextAppearanceHandler(ann, doc).generateAppearanceStreams()
                         "Caret" -> PDCaretAppearanceHandler(ann, doc).generateAppearanceStreams()
