@@ -180,7 +180,7 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
                     } else {
                         b.btnRowExpand.visibility = View.GONE
                     }
-                    b.root.setOnClickListener { host.goToPage(row.node.pageIndex); dismiss() }
+                    b.root.setOnClickListener { host.goToSection(row.node.pageIndex, row.node.top); dismiss() }
                 }
                 is Row.Ann -> {
                     b.rowContainer.setPaddingRelative(44, 28, 24, 28)

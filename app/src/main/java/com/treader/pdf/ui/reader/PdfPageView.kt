@@ -42,7 +42,14 @@ class PdfPageView @JvmOverloads constructor(
     private var pageWords: List<WordToken> = emptyList()
     private var selStartIdx: Int = -1
     private var selEndIdx: Int = -1
-    private var draggingHandle: Int = 0 // 0=none, 1=start, 2=end
+    // Handle drag: the other end stays fixed, so the two ends may cross freely
+    private var draggingHandle = false
+    private var fixedIdx = -1
+    private var grabDx = 0f
+    private var grabDy = 0f
+    private var tapHandled = false
+    private var multiTouch = false
+    private var highlightGroups: List<List<AnnotationEntity>> = emptyList()
     private var draggingNoteAnn: AnnotationEntity? = null
     private var draggingPendingNote: Boolean = false
     private var dragNoteX: Float = 0f
@@ -61,15 +68,7 @@ class PdfPageView @JvmOverloads constructor(
         color = Color.argb(85, 45, 140, 255)
         style = Paint.Style.FILL
     }
-    private val handleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2D8CFF")
-        style = Paint.Style.FILL
-    }
-    private val handleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = dp(1.8f)
-    }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
     private val noteFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FFD60A")
         style = Paint.Style.FILL
@@ -106,6 +105,9 @@ class PdfPageView @JvmOverloads constructor(
     var onPendingNoteMoved: ((nx: Float, ny: Float) -> Unit)? = null
     var onAnnotationTapped: ((AnnotationEntity) -> Unit)? = null
     var onSingleTapCanvas: (() -> Unit)? = null
+    /** Returns true if the tap followed a link or contents entry. */
+    var onLinkTap: ((nx: Float, ny: Float) -> Boolean)? = null
+    var zoomScale: () -> Float = { 1f }
 
     private var dragStartX = 0f
     private var dragStartY = 0f
@@ -128,7 +130,7 @@ class PdfPageView @JvmOverloads constructor(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                if (highlightMode || commentPlacementMode || selStartIdx >= 0) return false
+                if (highlightMode || commentPlacementMode || selStartIdx >= 0 || tapHandled) return false
                 val hitNote = findNoteBubbleAt(e.x, e.y)
                 if (hitNote != null) return false
                 val nx = e.x / width.coerceAtLeast(1)
@@ -207,6 +209,7 @@ class PdfPageView @JvmOverloads constructor(
         }
         bitmapPaint.colorFilter = mode.createColorFilter()
         annotations = pageAnnotations
+        highlightGroups = TextSelection.groupHighlights(pageAnnotations.filter { !it.isStickyNote })
         activeAnnotationId = selectedAnnotationId
         searchRects = matches
         pageWords = words
@@ -229,22 +232,24 @@ class PdfPageView @JvmOverloads constructor(
         setMeasuredDimension(w, h)
     }
 
-    private fun computeSelectedLineRects(): List<RectF> {
-        if (selStartIdx < 0 || selEndIdx < selStartIdx || pageWords.isEmpty()) return emptyList()
-        val lines = mutableListOf<RectF>()
-        var cur: RectF? = null
-        for (i in selStartIdx..selEndIdx.coerceAtMost(pageWords.lastIndex)) {
-            val wr = pageWords[i].rect
-            val existing = cur
-            if (existing == null || abs(wr.centerY() - existing.centerY()) > 0.016f) {
-                cur = RectF(wr)
-                lines.add(cur!!)
-            } else {
-                existing.union(wr)
-            }
+    private fun computeSelectedLineRects(): List<RectF> =
+        if (selEndIdx < selStartIdx) emptyList()
+        else TextSelection.lineRects(pageWords, selStartIdx, selEndIdx)
+
+    private fun toView(r: RectF) = RectF(r.left * width, r.top * height, r.right * width, r.bottom * height)
+
+    /** A single outline for all lines, so overlapping boxes are painted only once. */
+    private fun unionPath(rects: List<RectF>): Path {
+        val path = Path()
+        for (r in rects) {
+            val part = Path().apply { addRect(toView(r), Path.Direction.CW) }
+            path.op(part, Path.Op.UNION)
         }
-        return lines
+        return path
     }
+
+    private fun linesOf(group: List<AnnotationEntity>) =
+        TextSelection.join(group.map { RectF(it.left, it.top, it.right, it.bottom) })
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -267,8 +272,8 @@ class PdfPageView @JvmOverloads constructor(
 
         // Highlights with Acrobat-style MULTIPLY blending (keeps text pitch black underneath)
         highlightPaint.xfermode = if (useMultiply) multiplyXfer else null
-        for (ann in annotations) {
-            if (ann.isStickyNote) continue
+        for (group in highlightGroups) {
+            val ann = group.first()
             val baseColor = try { Color.parseColor(ann.colorHex) } catch (_: Exception) { Color.YELLOW }
             highlightPaint.color = if (useMultiply) {
                 // Blend toward white slightly based on opacity slider so MULTIPLY yields crisp vibrant highlight
@@ -280,8 +285,7 @@ class PdfPageView @JvmOverloads constructor(
             } else {
                 Color.argb(highlightAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
             }
-            val r = RectF(ann.left * width, ann.top * height, ann.right * width, ann.bottom * height)
-            canvas.drawRoundRect(r, dp(2.5f), dp(2.5f), highlightPaint)
+            canvas.drawPath(unionPath(linesOf(group)), highlightPaint)
         }
         highlightPaint.xfermode = null
 
@@ -302,12 +306,9 @@ class PdfPageView @JvmOverloads constructor(
             canvas.restoreToCount(layerId)
         }
 
-        // Crisp blue selection outline around the active highlight
-        for (ann in annotations) {
-            if (!ann.isStickyNote && ann.id == activeAnnotationId) {
-                val r = RectF(ann.left * width, ann.top * height, ann.right * width, ann.bottom * height)
-                canvas.drawRoundRect(r, dp(2.5f), dp(2.5f), activeHighlightStrokePaint)
-            }
+        // Blue outline around the whole active highlight
+        highlightGroups.filter { g -> g.any { it.id == activeAnnotationId } }.forEach {
+            canvas.drawPath(unionPath(linesOf(it)), activeHighlightStrokePaint)
         }
 
         // Search match boxes
@@ -325,24 +326,22 @@ class PdfPageView @JvmOverloads constructor(
                 val bx = if (isDragged) dragNoteX * width else ann.left * width
                 val by = if (isDragged) dragNoteY * height else ann.top * height
                 drawNoteBubble(canvas, bx, by, selected = isDragged || ann.id == activeAnnotationId)
-            } else if (ann.note.isNotBlank()) {
-                val rRight = ann.right * width
-                val rTop = ann.top * height
-                drawNoteBubble(canvas, rRight, rTop, selected = ann.id == activeAnnotationId, scale = 0.72f)
             }
         }
+        for (group in highlightGroups) {
+            if (group.none { it.note.isNotBlank() }) continue
+            val first = linesOf(group).first()
+            drawNoteBubble(
+                canvas, first.right * width, first.top * height,
+                selected = group.any { it.id == activeAnnotationId }, scale = 0.72f
+            )
+        }
 
-        // Natural 2-handle text selection overlay
-        if (selStartIdx >= 0 && selEndIdx >= selStartIdx && pageWords.isNotEmpty()) {
-            val lineRects = computeSelectedLineRects()
-            for (lr in lineRects) {
-                val r = RectF(lr.left * width, lr.top * height, lr.right * width, lr.bottom * height)
-                canvas.drawRoundRect(r, dp(2f), dp(2f), selectPaint)
-            }
-            val startWord = pageWords[selStartIdx].rect
-            val endWord = pageWords[selEndIdx.coerceAtMost(pageWords.lastIndex)].rect
-            drawTeardropHandle(canvas, startWord.left * width, startWord.bottom * height, isLeft = true)
-            drawTeardropHandle(canvas, endWord.right * width, endWord.bottom * height, isLeft = false)
+        val selected = computeSelectedLineRects()
+        if (selected.isNotEmpty()) {
+            canvas.drawPath(unionPath(selected), selectPaint)
+            drawHandle(canvas, selected.first(), isStart = true)
+            drawHandle(canvas, selected.last(), isStart = false)
         }
 
         // Pending comment icon (draggable anywhere before saving!)
@@ -353,25 +352,75 @@ class PdfPageView @JvmOverloads constructor(
         }
     }
 
-    private fun handleCenter(tipX: Float, tipY: Float, isLeft: Boolean): Pair<Float, Float> {
-        val r = dp(11f)
-        val cx = if (isLeft) tipX - r * 0.75f else tipX + r * 0.75f
-        val cy = tipY + r * 1.15f
-        return cx to cy
+    private fun handleRadius() = dp(8f) / zoomScale().coerceAtLeast(1f)
+
+    private fun drawHandle(canvas: Canvas, line: RectF, isStart: Boolean) {
+        val r = handleRadius()
+        val v = toView(line)
+        val x = if (isStart) v.left else v.right
+        val cx = if (isStart) x - r else x + r
+        val cy = v.bottom + r
+        canvas.drawRect(x - r / 8f, v.top, x + r / 8f, v.bottom, handlePaint)
+        canvas.drawCircle(cx, cy, r, handlePaint)
+        // Square corner that points at the text
+        canvas.drawRect(minOf(x, cx), v.bottom, maxOf(x, cx), cy, handlePaint)
     }
 
-    private fun drawTeardropHandle(canvas: Canvas, tipX: Float, tipY: Float, isLeft: Boolean) {
-        val r = dp(11f)
-        val (cx, cy) = handleCenter(tipX, tipY, isLeft)
-        val path = Path().apply {
-            moveTo(tipX, tipY)
-            lineTo(cx - (if (isLeft) 0f else r * 0.65f), cy - r * 0.45f)
-            lineTo(cx + (if (isLeft) r * 0.65f else 0f), cy - r * 0.45f)
-            close()
-        }
-        canvas.drawCircle(cx, cy, r, handleFillPaint)
-        canvas.drawPath(path, handleFillPaint)
-        canvas.drawCircle(cx, cy, r, handleBorderPaint)
+    /** Distance from the finger to a handle's drop or caret. */
+    private fun handleDistance(x: Float, y: Float, line: RectF, isStart: Boolean): Float {
+        val r = handleRadius()
+        val v = toView(line)
+        val edge = if (isStart) v.left else v.right
+        val cx = if (isStart) edge - r else edge + r
+        return minOf(hypot(x - cx, y - (v.bottom + r)), hypot(x - edge, y - v.centerY()))
+    }
+
+    private fun startHandleDrag(event: MotionEvent): Boolean {
+        val lines = computeSelectedLineRects()
+        if (lines.isEmpty()) return false
+        val toStart = handleDistance(event.x, event.y, lines.first(), true)
+        val toEnd = handleDistance(event.x, event.y, lines.last(), false)
+        if (minOf(toStart, toEnd) > dp(26f) / zoomScale().coerceAtLeast(1f)) return false
+        val isStart = toStart < toEnd
+        val line = toView(if (isStart) lines.first() else lines.last())
+        // Remember where the finger is relative to the text, so the selection does not jump
+        grabDx = event.x - (if (isStart) line.left else line.right)
+        grabDy = event.y - line.centerY()
+        fixedIdx = if (isStart) selEndIdx else selStartIdx
+        draggingHandle = true
+        return true
+    }
+
+    private fun dragHandle(event: MotionEvent) {
+        val index = TextSelection.nearestWord(
+            pageWords,
+            (event.x - grabDx) / width.coerceAtLeast(1),
+            (event.y - grabDy) / height.coerceAtLeast(1),
+            height.toFloat() / width.coerceAtLeast(1)
+        )
+        if (index < 0) return
+        val start = minOf(index, fixedIdx)
+        val end = maxOf(index, fixedIdx)
+        if (start == selStartIdx && end == selEndIdx) return
+        selStartIdx = start
+        selEndIdx = end
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        invalidate()
+        onSelectionRangeChanged?.invoke(start, end)
+        emitSelection()
+    }
+
+    /** Drops any half-finished gesture, including a pending long press. */
+    private fun cancelGesture(event: MotionEvent) {
+        val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        longPressDetector.onTouchEvent(cancel)
+        cancel.recycle()
+        draggingHandle = false
+        draggingNoteAnn = null
+        draggingPendingNote = false
+        dragRect = null
+        parent?.requestDisallowInterceptTouchEvent(false)
+        invalidate()
     }
 
     private fun drawNoteBubble(canvas: Canvas, cx: Float, cy: Float, selected: Boolean, scale: Float = 1f) {
@@ -384,34 +433,20 @@ class PdfPageView @JvmOverloads constructor(
         if (selected) canvas.drawCircle(cx, cy, r + dp(4.5f) * scale, selectedRingPaint)
     }
 
-    private fun findNearestWordIndex(nx: Float, ny: Float): Int {
-        if (pageWords.isEmpty()) return -1
-        var bestIdx = 0
-        var bestDist = Float.MAX_VALUE
-        for (i in pageWords.indices) {
-            val r = pageWords[i].rect
-            val dx = (r.centerX() - nx)
-            val dy = (r.centerY() - ny) * 1.6f
-            val d = dx * dx + dy * dy
-            if (d < bestDist) {
-                bestDist = d
-                bestIdx = i
-            }
-        }
-        return bestIdx
-    }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Multi-touch: let ZoomLayout take over cleanly WITHOUT clearing active text selection!
-        if (event.pointerCount > 1) {
-            if (draggingHandle != 0 || draggingNoteAnn != null) {
-                draggingHandle = 0
-                draggingNoteAnn = null
-                parent?.requestDisallowInterceptTouchEvent(false)
-                invalidate()
-            }
-            return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            multiTouch = false
+            tapHandled = false
         }
+        // A second finger means pinch zoom: cancel everything, keep the current selection
+        if (event.pointerCount > 1) {
+            if (!multiTouch) {
+                multiTouch = true
+                cancelGesture(event)
+            }
+            return true
+        }
+        if (multiTouch) return true
 
         // 0a. Active drag of an existing sticky note comment bubble
         draggingNoteAnn?.let { noteAnn ->
@@ -473,65 +508,22 @@ class PdfPageView @JvmOverloads constructor(
             }
         }
 
-        // 1. Dragging either selection teardrop handle (generous 44dp hit target!)
-        if (selStartIdx >= 0 && selEndIdx >= selStartIdx && pageWords.isNotEmpty()) {
-            val startWord = pageWords[selStartIdx].rect
-            val endWord = pageWords[selEndIdx.coerceAtMost(pageWords.lastIndex)].rect
-            val (sx, sy) = handleCenter(startWord.left * width, startWord.bottom * height, isLeft = true)
-            val (ex, ey) = handleCenter(endWord.right * width, endWord.bottom * height, isLeft = false)
-            val hitRadius = dp(44f)
-
+        // 1. Selection handles
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && startHandleDrag(event)) {
+            parent?.requestDisallowInterceptTouchEvent(true)
+            return true
+        }
+        if (draggingHandle) {
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    val dStart = minOf(
-                        hypot(event.x - sx, event.y - sy),
-                        hypot(event.x - startWord.left * width, event.y - startWord.bottom * height)
-                    )
-                    val dEnd = minOf(
-                        hypot(event.x - ex, event.y - ey),
-                        hypot(event.x - endWord.right * width, event.y - endWord.bottom * height)
-                    )
-                    when {
-                        dStart <= hitRadius && dStart <= dEnd -> {
-                            draggingHandle = 1
-                            parent?.requestDisallowInterceptTouchEvent(true)
-                            return true
-                        }
-                        dEnd <= hitRadius -> {
-                            draggingHandle = 2
-                            parent?.requestDisallowInterceptTouchEvent(true)
-                            return true
-                        }
-                    }
-                }
-                MotionEvent.ACTION_MOVE -> if (draggingHandle != 0) {
-                    val nx = (event.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val ny = ((event.y - dp(22f)) / height.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val nearest = findNearestWordIndex(nx, ny)
-                    if (nearest >= 0) {
-                        if (draggingHandle == 1) {
-                            selStartIdx = nearest.coerceAtMost(selEndIdx)
-                        } else {
-                            selEndIdx = nearest.coerceAtLeast(selStartIdx)
-                        }
-                        invalidate()
-                        onSelectionRangeChanged?.invoke(selStartIdx, selEndIdx)
-                        emitSelection()
-                    }
-                    return true
-                }
-                MotionEvent.ACTION_UP -> if (draggingHandle != 0) {
-                    draggingHandle = 0
+                MotionEvent.ACTION_MOVE -> dragHandle(event)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    draggingHandle = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     emitSelection()
-                    return true
                 }
-                MotionEvent.ACTION_CANCEL -> if (draggingHandle != 0) {
-                    draggingHandle = 0
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                    return true
-                }
+                else -> Unit
             }
+            return true
         }
 
         // 2. Highlight box-drag mode
@@ -638,7 +630,15 @@ class PdfPageView @JvmOverloads constructor(
                         return true
                     }
                     if (selStartIdx >= 0) {
+                        tapHandled = true
                         onSelectionCleared?.invoke()
+                        return true
+                    }
+                    val quick = event.eventTime - event.downTime < 400L
+                    if (quick && width > 0 && height > 0 &&
+                        onLinkTap?.invoke(event.x / width, event.y / height) == true
+                    ) {
+                        tapHandled = true
                         return true
                     }
                 }

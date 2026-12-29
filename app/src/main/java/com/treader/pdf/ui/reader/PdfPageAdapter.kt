@@ -29,7 +29,9 @@ class PdfPageAdapter(
     private val onCommentMoved: (AnnotationEntity, nx: Float, ny: Float) -> Unit,
     private val onPendingNoteMoved: (pageIndex: Int, nx: Float, ny: Float) -> Unit,
     private val onAnnotationTapped: (AnnotationEntity) -> Unit,
-    private val onSingleTapCanvas: () -> Unit
+    private val onSingleTapCanvas: () -> Unit,
+    private val onLinkTap: (pageIndex: Int, nx: Float, ny: Float) -> Boolean,
+    private val zoomScale: () -> Float
 ) : RecyclerView.Adapter<PdfPageAdapter.PageHolder>() {
 
     init {
@@ -138,6 +140,8 @@ class PdfPageAdapter(
             pv.onPendingNoteMoved = { nx, ny -> onPendingNoteMoved(pageIndex, nx, ny) }
             pv.onAnnotationTapped = onAnnotationTapped
             pv.onSingleTapCanvas = onSingleTapCanvas
+            pv.onLinkTap = { nx, ny -> onLinkTap(pageIndex, nx, ny) }
+            pv.zoomScale = zoomScale
 
             val pageAnns = annotationsByPage[pageIndex].orEmpty()
             val pageMatches = matchesByPage[pageIndex].orEmpty()

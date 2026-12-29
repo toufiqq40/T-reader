@@ -1,0 +1,87 @@
+package com.treader.pdf.ui.reader
+
+import android.graphics.RectF
+import com.treader.pdf.data.db.AnnotationEntity
+import com.treader.pdf.pdf.WordToken
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+/** Pure geometry for text selection and highlights. Rects are 0..1 page coordinates. */
+object TextSelection {
+
+    private fun sameLine(line: RectF, word: RectF): Boolean {
+        val overlap = min(line.bottom, word.bottom) - max(line.top, word.top)
+        // A big jump to the left means another column or line, even at the same height
+        return overlap > 0.5f * min(line.height(), word.height()) && word.left > line.right - 0.02f
+    }
+
+    /** One box per text line, stretched so neighbouring lines of a paragraph touch. */
+    fun lineRects(words: List<WordToken>, start: Int, end: Int): List<RectF> {
+        val lines = mutableListOf<RectF>()
+        if (start < 0 || words.isEmpty()) return lines
+        for (i in start..end.coerceAtMost(words.lastIndex)) {
+            val r = words[i].rect
+            val last = lines.lastOrNull()
+            if (last != null && sameLine(last, r)) last.union(r) else lines.add(RectF(r))
+        }
+        return join(lines)
+    }
+
+    /** Closes the small gaps between consecutive line boxes. */
+    fun join(rects: List<RectF>): List<RectF> {
+        val out = rects.map { RectF(it) }.sortedWith(compareBy<RectF>({ it.top }, { it.left }))
+        for (i in 0 until out.size - 1) {
+            val a = out[i]
+            val b = out[i + 1]
+            val gap = b.top - a.bottom
+            val sideBySide = min(a.right, b.right) - max(a.left, b.left) <= 0f
+            if (!sideBySide && gap > 0f && gap < min(a.height(), b.height())) {
+                val mid = a.bottom + gap / 2f
+                a.bottom = mid
+                b.top = mid
+            }
+        }
+        return out
+    }
+
+    /**
+     * Index of the word closest to the point, or -1 if there are no words.
+     * [aspect] is page height / width, so both axes are measured in the same unit.
+     */
+    fun nearestWord(words: List<WordToken>, x: Float, y: Float, aspect: Float, maxDistance: Float = Float.MAX_VALUE): Int {
+        var best = -1
+        var bestDistance = maxDistance
+        for (i in words.indices) {
+            val r = words[i].rect
+            val dx = max(0f, max(r.left - x, x - r.right))
+            val dy = max(0f, max(r.top - y, y - r.bottom)) * aspect
+            // Vertical distance counts more, so a drag stays on the line under the finger
+            val d = hypot(dx, dy * 3f)
+            if (d < bestDistance || (best < 0 && d <= bestDistance)) {
+                bestDistance = d
+                best = i
+            }
+        }
+        return best
+    }
+
+    /**
+     * Groups the rows that make up one highlight (one row per text line). Older versions saved
+     * each line a few milliseconds apart with the same snippet, so those are joined too.
+     */
+    fun groupHighlights(all: List<AnnotationEntity>): List<List<AnnotationEntity>> {
+        val groups = mutableListOf<MutableList<AnnotationEntity>>()
+        for (a in all.sortedWith(compareBy<AnnotationEntity>({ it.pageIndex }, { it.createdAt }, { it.id }))) {
+            val last = groups.lastOrNull()
+            val head = last?.last()
+            val joins = head != null && !a.isStickyNote && !head.isStickyNote &&
+                head.pageIndex == a.pageIndex &&
+                (head.createdAt == a.createdAt ||
+                    (a.snippet.isNotBlank() && a.snippet == head.snippet && abs(a.createdAt - head.createdAt) < 2000L))
+            if (joins) last!!.add(a) else groups.add(mutableListOf(a))
+        }
+        return groups
+    }
+}

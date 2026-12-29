@@ -21,6 +21,7 @@ interface ReaderSheetHost {
     fun showMenu()
     fun toggleBookmark()
     fun goToPage(pageIndex: Int)
+    fun goToSection(pageIndex: Int, top: Float)
     fun removeBookmark(bookmark: BookmarkEntity)
     fun removeAnnotation(annotation: AnnotationEntity)
     fun selectAnnotation(annotation: AnnotationEntity)

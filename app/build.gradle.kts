@@ -12,7 +12,7 @@ android {
         applicationId = "com.treader.pdf"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
+        versionCode = 8
         versionName = "1.5.0"
 
         ndk {

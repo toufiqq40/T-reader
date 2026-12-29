@@ -16,6 +16,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionGoTo
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDNamedDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import java.io.IOException
 
 data class TocNode(
@@ -23,8 +31,12 @@ data class TocNode(
     val pageIndex: Int,
     val depth: Int,
     val children: List<TocNode> = emptyList(),
-    var isExpanded: Boolean = false
+    var isExpanded: Boolean = false,
+    val top: Float = 0f
 )
+
+/** A tappable area in the PDF that leads to another place in it. All values are 0..1. */
+data class PageLink(val rect: RectF, val targetPage: Int, val targetTop: Float)
 
 data class SearchMatch(val pageIndex: Int, val rect: RectF, val snippet: String)
 
@@ -34,10 +46,77 @@ data class WordToken(val text: String, val rect: RectF)
 class PdfTextEngine(
     private val document: PDDocument? = null,
     preloadedWords: Map<Int, List<WordToken>> = emptyMap(),
-    private val cachedPageCount: Int = 0
+    private val cachedPageCount: Int = 0,
+    preloadedLinks: Map<Int, List<PageLink>> = emptyMap()
 ) {
 
     private val docMutex = Mutex()
+    private val linkCache = ConcurrentHashMap<Int, List<PageLink>>(preloadedLinks)
+
+    /** Links of a page if already known; null if they have not been read yet. */
+    fun linksIfReady(pageIndex: Int): List<PageLink>? =
+        if (document == null) linkCache[pageIndex].orEmpty() else linkCache[pageIndex]
+
+    fun wordsIfReady(pageIndex: Int): List<WordToken> =
+        synchronized(wordCache) { wordCache[pageIndex].orEmpty() }
+
+    fun allLinks(): Map<Int, List<PageLink>> = HashMap(linkCache)
+
+    suspend fun getLinksForPage(pageIndex: Int): List<PageLink> = withContext(Dispatchers.IO) {
+        linkCache[pageIndex]?.let { return@withContext it }
+        val doc = document ?: return@withContext emptyList()
+        docMutex.withLock {
+            if (closed || pageIndex < 0 || pageIndex >= pageCount) return@withLock emptyList()
+            val links = try { readLinks(doc, pageIndex) } catch (_: Exception) { emptyList() }
+            linkCache[pageIndex] = links
+            links
+        }
+    }
+
+    private fun readLinks(doc: PDDocument, pageIndex: Int): List<PageLink> {
+        val page = doc.getPage(pageIndex)
+        val crop = page.cropBox
+        val w = crop.width.coerceAtLeast(1f)
+        val h = crop.height.coerceAtLeast(1f)
+        val rotation = ((page.rotation % 360) + 360) % 360
+        return page.annotations.filterIsInstance<PDAnnotationLink>().mapNotNull { link ->
+            try {
+                val destination = link.destination ?: (link.action as? PDActionGoTo)?.destination
+                val target = resolve(doc, destination) ?: return@mapNotNull null
+                val area = link.rectangle
+                val a = toScreen(area.lowerLeftX - crop.lowerLeftX, crop.upperRightY - area.upperRightY, 0, rotation, w, h)
+                val b = toScreen(area.upperRightX - crop.lowerLeftX, crop.upperRightY - area.lowerLeftY, 0, rotation, w, h)
+                val rect = RectF(
+                    minOf(a.first, b.first), minOf(a.second, b.second),
+                    maxOf(a.first, b.first), maxOf(a.second, b.second)
+                )
+                PageLink(rect, target.first, target.second)
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    /** Page index and height on that page (0 = top) that a destination points to. */
+    private fun resolve(doc: PDDocument, destination: PDDestination?): Pair<Int, Float>? {
+        val target = when (destination) {
+            is PDNamedDestination -> doc.documentCatalog.findNamedDestinationPage(destination)
+            is PDPageDestination -> destination
+            else -> null
+        } ?: return null
+        val index = target.retrievePageNumber()
+        if (index < 0 || index >= pageCount) return null
+        val page = doc.getPage(index)
+        val y = when (target) {
+            is PDPageXYZDestination -> target.top
+            is PDPageFitWidthDestination -> target.top
+            else -> -1
+        }
+        val top = if (y > 0 && page.rotation == 0) {
+            ((page.cropBox.upperRightY - y) / page.cropBox.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+        } else 0f
+        return index to top
+    }
     private val wordCache = HashMap<Int, List<WordToken>>(preloadedWords)
 
     val pageCount: Int = document?.numberOfPages ?: cachedPageCount
@@ -54,7 +133,12 @@ class PdfTextEngine(
                 val list = mutableListOf<TocNode>()
                 var current = first
                 while (current != null && visited.add(current.cosObject)) {
-                    val pageIndex = try {
+                    val exact = try {
+                        resolve(doc, current.destination ?: (current.action as? PDActionGoTo)?.destination)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val pageIndex = exact?.first ?: try {
                         val destPage = current.findDestinationPage(doc)
                         if (destPage != null) doc.pages.indexOf(destPage) else -1
                     } catch (_: Exception) {
@@ -64,7 +148,7 @@ class PdfTextEngine(
                     val title = current.title?.trim().orEmpty()
                     if (title.isNotEmpty() && (pageIndex >= 0 || children.isNotEmpty())) {
                         val fallbackPage = if (pageIndex >= 0) pageIndex else children.firstOrNull()?.pageIndex ?: 0
-                        list.add(TocNode(title, fallbackPage, depth, children, isExpanded = false))
+                        list.add(TocNode(title, fallbackPage, depth, children, isExpanded = false, top = exact?.second ?: 0f))
                     }
                     current = current.nextSibling
                 }
@@ -163,6 +247,7 @@ class PdfTextEngine(
             for (i in 0 until total) {
                 ensureActive()
                 getWordsForPage(i)
+                getLinksForPage(i)
                 val pct = (((i + 1).toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
                 if (pct != lastReported) {
                     lastReported = pct
@@ -277,8 +362,7 @@ class PdfTextEngine(
             return PdfTextEngine(
                 document = null,
                 preloadedWords = cached.wordsByPage,
-                cachedPageCount = cached.pageCount
-            )
+                cachedPageCount = cached.pageCount, preloadedLinks = cached.links)
         }
 
         suspend fun open(context: Context, uri: Uri): PdfTextEngine? = withContext(Dispatchers.IO) {

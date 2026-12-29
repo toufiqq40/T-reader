@@ -3,18 +3,12 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
 import android.graphics.RectF
-import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.MotionEvent
-import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -51,6 +45,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
@@ -94,20 +89,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var searchMatches: List<SearchMatch> = emptyList()
     private var currentMatchIdx = -1
 
-    // Floating rotate suggestion (works even when system rotation is locked on Redmi/MIUI/HyperOS)
-    private val uiHandler = Handler(Looper.getMainLooper())
-    private var suggestedOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    private var lastCandidateOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-    private var candidateSinceMs: Long = 0L
-    private var orientationListener: OrientationEventListener? = null
-    private val hideRotateRunnable = Runnable {
-        binding.btnFloatingRotate.animate()
-            .alpha(0f)
-            .setDuration(180L)
-            .withEndAction { binding.btnFloatingRotate.visibility = View.GONE }
-            .start()
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityReaderBinding.inflate(layoutInflater)
@@ -116,7 +97,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         readingMode = app.preferences.defaultReadingMode
         opacityPct = app.preferences.highlightOpacityPct
 
-        setupOrientationSuggestion()
         handleIntent(intent)
         setupControls()
     }
@@ -127,68 +107,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         handleIntent(intent)
     }
 
-    private fun setupOrientationSuggestion() {
-        binding.btnFloatingRotate.setOnClickListener {
-            if (suggestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                requestedOrientation = suggestedOrientation
-            }
-            uiHandler.removeCallbacks(hideRotateRunnable)
-            binding.btnFloatingRotate.visibility = View.GONE
-        }
-
-        orientationListener = object : OrientationEventListener(this, SensorManager.SENSOR_DELAY_UI) {
-            override fun onOrientationChanged(angle: Int) {
-                if (angle == ORIENTATION_UNKNOWN) return
-                val target = when {
-                    angle in 65..115 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-                    angle in 245..295 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                    angle >= 335 || angle <= 25 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    else -> return
-                }
-                val isCurrentLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val targetIsLandscape = target == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
-                    target == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
-
-                if (targetIsLandscape == isCurrentLandscape) {
-                    lastCandidateOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                    return
-                }
-
-                val now = System.currentTimeMillis()
-                if (target != lastCandidateOrientation) {
-                    lastCandidateOrientation = target
-                    candidateSinceMs = now
-                    return
-                }
-
-                if (now - candidateSinceMs >= 400L) {
-                    suggestedOrientation = target
-                    showFloatingRotateButton()
-                    candidateSinceMs = now + 10_000L // Don't spam while held at same angle
-                }
-            }
-        }
-    }
-
-    private fun showFloatingRotateButton() {
-        uiHandler.removeCallbacks(hideRotateRunnable)
-        if (binding.btnFloatingRotate.visibility != View.VISIBLE) {
-            binding.btnFloatingRotate.alpha = 0f
-            binding.btnFloatingRotate.visibility = View.VISIBLE
-            binding.btnFloatingRotate.animate().alpha(1f).setDuration(180L).start()
-        }
-        uiHandler.postDelayed(hideRotateRunnable, 4500L)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (orientationListener?.canDetectOrientation() == true) {
-            orientationListener?.enable()
-        }
-    }
-
     override fun onPause() {
-        orientationListener?.disable()
         super.onPause()
         if (fileHash.isNotEmpty()) {
             val savedPage = currentPage
@@ -317,7 +236,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         pendingCommentPos = Triple(pageIdx, nx, ny)
                     },
                     onAnnotationTapped = { ann -> showAnnotationDialog(ann) },
-                    onSingleTapCanvas = { toggleBars() }
+                    onSingleTapCanvas = { toggleBars() },
+                    onLinkTap = { pageIdx, nx, ny -> followLink(pageIdx, nx, ny) },
+                    zoomScale = { binding.zoomLayout.scaleFactor }
                 ).also { it.readingMode = readingMode }
 
                 pageAdapter = adapter
@@ -413,7 +334,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 binding.tvIndexPercent.text = "$pct%"
             }
         }
-        PdfIndexCache.save(this, hash, te.pageCount, toc, wordsMap)
+        PdfIndexCache.save(this, hash, te.pageCount, toc, wordsMap, te.allLinks())
 
         binding.indexProgressGroup.animate()
             .alpha(0f)
@@ -447,6 +368,11 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         binding.zoomLayout.onVerticalFling = { vy ->
             binding.rvPages.fling(0, vy)
+        }
+        binding.zoomLayout.onTransform = {
+            for (i in 0 until binding.rvPages.childCount) {
+                (binding.rvPages.getChildAt(i) as? ViewGroup)?.getChildAt(0)?.invalidate()
+            }
         }
         binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
@@ -506,7 +432,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         binding.toolComment.setOnClickListener { toggleCommentPlacementMode() }
         binding.toolHighlight.setOnClickListener { toggleHighlightMode() }
         binding.toolBookmark.setOnClickListener { toggleCurrentBookmark() }
-        binding.toolToc.setOnClickListener { openIndexSheet(1) }
+        binding.toolToc.setOnClickListener { openIndexSheet(0) }
 
         // Long-press text selection floating actions
         binding.btnSelCopy.setOnClickListener {
@@ -522,6 +448,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val lines = selLineRects
             val snippet = selText.take(180)
             if (page >= 0 && lines.isNotEmpty()) {
+                val createdAt = System.currentTimeMillis() // shared by all lines of one highlight
                 lifecycleScope.launch {
                     for (lr in lines) {
                         repo.insertAnnotation(
@@ -530,7 +457,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                                 pageIndex = page,
                                 left = lr.left, top = lr.top, right = lr.right, bottom = lr.bottom,
                                 colorHex = activeColorHex,
-                                snippet = snippet
+                                snippet = snippet,
+                                createdAt = createdAt
                             )
                         )
                     }
@@ -626,18 +554,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 Toast.makeText(this@ReaderActivity, "No selectable text on this page", Toast.LENGTH_SHORT).show()
                 return@launch
             }
-            var bestIdx = 0
-            var bestDist = Float.MAX_VALUE
-            for (i in words.indices) {
-                val r = words[i].rect
-                val dx = r.centerX() - nx
-                val dy = (r.centerY() - ny) * 1.4f
-                val d = dx * dx + dy * dy
-                if (d < bestDist) {
-                    bestDist = d
-                    bestIdx = i
-                }
-            }
+            // Only words close to the finger; a long press on empty paper selects nothing
+            val aspect = renderEngine?.getEstimatedAspect(pageIndex) ?: 1.414f
+            val bestIdx = TextSelection.nearestWord(words, nx, ny, aspect, maxDistance = 0.06f)
+            if (bestIdx < 0) return@launch
             selPageIdx = pageIndex
             selText = words[bestIdx].text
             selLineRects = listOf(RectF(words[bestIdx].rect))
@@ -821,13 +741,19 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     override fun showMenu() = openMenuSheet()
     override fun toggleBookmark() = toggleCurrentBookmark()
     override fun goToPage(pageIndex: Int) = jumpToPage(pageIndex)
+    override fun goToSection(pageIndex: Int, top: Float) = jumpToPage(pageIndex, top)
 
     override fun removeBookmark(bookmark: BookmarkEntity) {
         lifecycleScope.launch { repo.deleteBookmark(bookmark.id) }
     }
 
+    /** All rows of the highlight that contains this annotation. */
+    private fun groupOf(id: Long): List<AnnotationEntity> =
+        TextSelection.groupHighlights(annotations).firstOrNull { g -> g.any { it.id == id } }.orEmpty()
+
     override fun removeAnnotation(annotation: AnnotationEntity) {
-        lifecycleScope.launch { repo.deleteAnnotation(annotation.id) }
+        val rows = groupOf(annotation.id)
+        lifecycleScope.launch { rows.forEach { repo.deleteAnnotation(it.id) } }
     }
 
     override fun selectAnnotation(annotation: AnnotationEntity) {
@@ -836,11 +762,15 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     override fun saveNote(annotation: AnnotationEntity, note: String) {
-        lifecycleScope.launch { repo.updateAnnotation(annotation.copy(note = note)) }
+        val rows = groupOf(annotation.id)
+        lifecycleScope.launch {
+            rows.forEachIndexed { i, row -> repo.updateAnnotation(row.copy(note = if (i == 0) note else "")) }
+        }
     }
 
     override fun changeColor(annotation: AnnotationEntity, hex: String) {
-        lifecycleScope.launch { repo.updateAnnotation(annotation.copy(colorHex = hex)) }
+        val rows = groupOf(annotation.id)
+        lifecycleScope.launch { rows.forEach { repo.updateAnnotation(it.copy(colorHex = hex)) } }
     }
 
     override fun annotationSheetClosed() {
@@ -959,21 +889,77 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
     }
 
+    /** One entry per highlight or comment; the first row stands for the whole group. */
     private fun orderedAnnotations(): List<AnnotationEntity> {
-        return annotations.sortedWith(compareBy<AnnotationEntity>({ it.pageIndex }, { it.top }, { it.left }))
+        return TextSelection.groupHighlights(annotations)
+            .map { g -> g.first().copy(note = g.firstOrNull { it.note.isNotBlank() }?.note.orEmpty()) }
+            .sortedWith(compareBy<AnnotationEntity>({ it.pageIndex }, { it.top }, { it.left }))
     }
 
     private fun showAnnotationDialog(ann: AnnotationEntity) {
-        AnnotationDetailBottomSheet.newInstance(ann.id).show(supportFragmentManager, "annotation_detail")
+        AnnotationDetailBottomSheet.newInstance(groupOf(ann.id).firstOrNull()?.id ?: ann.id).show(supportFragmentManager, "annotation_detail")
     }
 
-    private fun jumpToPage(pageIndex: Int) {
+    private fun jumpToPage(pageIndex: Int, top: Float = 0f) {
         val max = (renderEngine?.pageCount ?: 1) - 1
         val safe = pageIndex.coerceIn(0, max.coerceAtLeast(0))
         currentPage = safe
-        (binding.rvPages.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(safe, 0)
+        // Scroll so that the wanted height on the page lands near the top of the screen
+        val pageHeight = binding.rvPages.width * (renderEngine?.getEstimatedAspect(safe) ?: 1.414f)
+        val offset = if (top > 0f) -(top * pageHeight).toInt() + (24 * resources.displayMetrics.density).toInt() else 0
+        (binding.rvPages.layoutManager as? LinearLayoutManager)
+            ?.scrollToPositionWithOffset(safe, offset.coerceAtMost(0))
         updatePagePillPosition(safe, false)
         updateBookmarkIcon()
+    }
+
+    /** Follows a PDF link, or a printed contents line that matches the PDF's outline. */
+    private fun followLink(pageIndex: Int, nx: Float, ny: Float): Boolean {
+        val te = textEngine ?: return false
+        val links = te.linksIfReady(pageIndex)
+        if (links == null) {
+            // Not indexed yet: read this page now, so the next tap is instant
+            lifecycleScope.launch {
+                te.getLinksForPage(pageIndex).firstOrNull { it.rect.contains(nx, ny) }
+                    ?.let { jumpToPage(it.targetPage, it.targetTop) }
+            }
+            return false
+        }
+        val pad = 0.008f
+        val link = links.firstOrNull {
+            nx >= it.rect.left - pad && nx <= it.rect.right + pad &&
+                ny >= it.rect.top - pad / 2 && ny <= it.rect.bottom + pad / 2
+        }
+        if (link != null) {
+            jumpToPage(link.targetPage, link.targetTop)
+            return true
+        }
+        val words = te.wordsIfReady(pageIndex)
+        val hit = words.firstOrNull { ny >= it.rect.top && ny <= it.rect.bottom } ?: return false
+        val line = words.filter { abs(it.rect.centerY() - hit.rect.centerY()) < hit.rect.height() / 2 }
+            .joinToString(" ") { it.text }
+        // Contents entries end with a page number
+        if (!line.trim().matches(Regex(".*[\\s.\u2026]\\d{1,4}"))) return false
+        val wanted = titleKey(line.trim().replace(Regex("[\\s.\u2026]*\\d{1,4}$"), ""))
+        if (wanted.length < 4) return false
+        val node = findTocNode(tocTree, wanted) ?: return false
+        if (node.pageIndex == pageIndex) return false
+        jumpToPage(node.pageIndex, node.top)
+        return true
+    }
+
+    /** Title without numbering, dots or case, for comparing. */
+    private fun titleKey(title: String): String = title
+        .replace(Regex("^\\s*(chapter\\s+)?[\\d.]+\\s*", RegexOption.IGNORE_CASE), "")
+        .filter { it.isLetterOrDigit() }
+        .lowercase(Locale.ROOT)
+
+    private fun findTocNode(nodes: List<TocNode>, key: String): TocNode? {
+        for (node in nodes) {
+            if (titleKey(node.title) == key) return node
+            findTocNode(node.children, key)?.let { return it }
+        }
+        return null
     }
 
     private fun updateBookmarkIcon() {
@@ -1007,8 +993,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacks(hideRotateRunnable)
-        orientationListener?.disable()
         textEngine?.close()
         renderEngine?.close()
         super.onDestroy()

@@ -11,6 +11,7 @@ import java.io.File
 data class CachedPdfIndex(
     val pageCount: Int,
     val tocTree: List<TocNode>,
+    val links: Map<Int, List<PageLink>>,
     val wordsByPage: Map<Int, List<WordToken>>
 )
 
@@ -18,7 +19,7 @@ object PdfIndexCache {
 
     private fun indexFile(context: Context, fileHash: String): File {
         val dir = File(context.filesDir, "index_cache").apply { mkdirs() }
-        return File(dir, "$fileHash.v2.json")
+        return File(dir, "$fileHash.v3.json")
     }
 
     fun exists(context: Context, fileHash: String): Boolean {
@@ -60,7 +61,7 @@ object PdfIndexCache {
                 }
                 wordsMap[pageIdx] = list
             }
-            CachedPdfIndex(pageCount, toc, wordsMap)
+            CachedPdfIndex(pageCount, toc, parseLinks(root.optJSONObject("links")), wordsMap)
         } catch (_: Exception) {
             null
         } catch (_: OutOfMemoryError) {
@@ -73,7 +74,8 @@ object PdfIndexCache {
         fileHash: String,
         pageCount: Int,
         tocTree: List<TocNode>,
-        wordsByPage: Map<Int, List<WordToken>>
+        wordsByPage: Map<Int, List<WordToken>>,
+        links: Map<Int, List<PageLink>>
     ) = withContext(Dispatchers.IO) {
         try {
             val root = JSONObject()
@@ -94,6 +96,21 @@ object PdfIndexCache {
                 wordsObj.put(pageIdx.toString(), arr)
             }
             root.put("words", wordsObj)
+            val linksObj = JSONObject()
+            for ((pageIdx, list) in links) {
+                if (list.isEmpty()) continue
+                val arr = JSONArray()
+                for (l in list) {
+                    arr.put(
+                        JSONArray()
+                            .put(round4(l.rect.left)).put(round4(l.rect.top))
+                            .put(round4(l.rect.right)).put(round4(l.rect.bottom))
+                            .put(l.targetPage).put(round4(l.targetTop))
+                    )
+                }
+                linksObj.put(pageIdx.toString(), arr)
+            }
+            root.put("links", linksObj)
             val target = indexFile(context, fileHash)
             val tmp = File(target.path + ".tmp")
             tmp.writeText(root.toString(), Charsets.UTF_8)
@@ -105,6 +122,24 @@ object PdfIndexCache {
         }
     }
 
+    private fun parseLinks(obj: JSONObject?): Map<Int, List<PageLink>> {
+        val map = HashMap<Int, List<PageLink>>()
+        if (obj == null) return map
+        for (key in obj.keys()) {
+            val page = key.toIntOrNull() ?: continue
+            val arr = obj.optJSONArray(key) ?: continue
+            map[page] = (0 until arr.length()).map { i ->
+                val l = arr.getJSONArray(i)
+                val rect = RectF(
+                    l.getDouble(0).toFloat(), l.getDouble(1).toFloat(),
+                    l.getDouble(2).toFloat(), l.getDouble(3).toFloat()
+                )
+                PageLink(rect, l.getInt(4), l.getDouble(5).toFloat())
+            }
+        }
+        return map
+    }
+
     private fun round4(v: Float): Double = kotlin.math.round(v * 10000.0) / 10000.0
 
     private fun serializeTocArray(nodes: List<TocNode>): JSONArray {
@@ -114,6 +149,7 @@ object PdfIndexCache {
             o.put("t", n.title)
             o.put("p", n.pageIndex)
             o.put("d", n.depth)
+            o.put("y", n.top.toDouble())
             if (n.children.isNotEmpty()) {
                 o.put("c", serializeTocArray(n.children))
             }
@@ -133,7 +169,8 @@ object PdfIndexCache {
                     pageIndex = o.optInt("p", 0),
                     depth = o.optInt("d", 0),
                     children = children,
-                    isExpanded = false
+                    isExpanded = false,
+                    top = o.optDouble("y", 0.0).toFloat()
                 )
             )
         }

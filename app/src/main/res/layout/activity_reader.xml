@@ -394,23 +394,6 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <!-- Floating Rotate Suggestion Button (shows when phone tilts while locked) -->
-        <ImageButton
-            android:id="@+id/btnFloatingRotate"
-            android:layout_width="46dp"
-            android:layout_height="46dp"
-            android:layout_gravity="bottom|end"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="18dp"
-            android:background="@drawable/bg_fab_rotate"
-            android:contentDescription="Rotate screen"
-            android:elevation="10dp"
-            android:padding="11dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_rotate"
-            android:visibility="gone"
-            app:tint="@color/text_primary" />
-
         <!-- Loading Indicator -->
         <LinearLayout
             android:id="@+id/loadingOverlay"

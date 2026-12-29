@@ -43,6 +43,7 @@ class ZoomLayout @JvmOverloads constructor(
     private var velocityTracker: VelocityTracker? = null
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     var onVerticalFling: ((Int) -> Unit)? = null
+    var onTransform: (() -> Unit)? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -335,6 +336,8 @@ class ZoomLayout @JvmOverloads constructor(
     }
 
     private fun applyTransform() {
+        // Selection handles are redrawn so they keep the same size on screen
+        onTransform?.invoke()
         val child = getChildAt(0) ?: return
         dx = clampDx(dx, scaleFactor)
         dy = clampDy(dy, scaleFactor)

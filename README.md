@@ -7,4 +7,3 @@ A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android
 - **Natural Long-Press Text Selection (2 Draggable Handles):** Long-press any word on a PDF page to select it, then drag either blue teardrop handle across words and lines—then **Copy**, **Highlight**, or attach a **Note**.
 - **Cleaner Bottom Bar:** Removed the extra Select button; now holds just **Comment**, **Highlight**, **Bookmark**, and **Contents**.
 - **Fixed TOC Expand/Collapse Scroll Position:** Expanding or collapsing a chapter updates the list in place so it never jumps back to the top.
-- **Floating Rotate Button:** Turn the phone and tap the button that appears to rotate the reader, even with system rotation locked.
