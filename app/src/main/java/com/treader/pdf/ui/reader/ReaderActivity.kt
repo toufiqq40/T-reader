@@ -4,13 +4,19 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.RectF
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -18,6 +24,7 @@ import android.widget.SeekBar
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -27,23 +34,33 @@ import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
 import com.treader.pdf.pdf.FileHasher
+import com.treader.pdf.pdf.PdfIndexCache
 import com.treader.pdf.pdf.PdfRenderEngine
 import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
 import com.treader.pdf.pdf.TocNode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
-class ReaderActivity : AppCompatActivity() {
+class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private lateinit var binding: ActivityReaderBinding
     private val app by lazy { application as TReaderApp }
     private val repo by lazy { app.repository }
 
     private var pdfUri: Uri? = null
+    private var loadJob: Job? = null
     private var fileHash: String = ""
     private var docDisplayName: String = "Document.pdf"
     private var docMeta: String = "PDF"
@@ -57,7 +74,7 @@ class ReaderActivity : AppCompatActivity() {
     private var readingMode = ReadingMode.NORMAL
     private var activeColorHex = "#FFEA00"
     private var opacityPct = 60
-    private var autoRotate = true
+    private var barsVisible = true
 
     private var highlightActive = false
     private var commentModeActive = false
@@ -77,6 +94,20 @@ class ReaderActivity : AppCompatActivity() {
     private var searchMatches: List<SearchMatch> = emptyList()
     private var currentMatchIdx = -1
 
+    // Floating rotate suggestion (works even when system rotation is locked on Redmi/MIUI/HyperOS)
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var suggestedOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var lastCandidateOrientation: Int = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var candidateSinceMs: Long = 0L
+    private var orientationListener: OrientationEventListener? = null
+    private val hideRotateRunnable = Runnable {
+        binding.btnFloatingRotate.animate()
+            .alpha(0f)
+            .setDuration(180L)
+            .withEndAction { binding.btnFloatingRotate.visibility = View.GONE }
+            .start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityReaderBinding.inflate(layoutInflater)
@@ -84,9 +115,8 @@ class ReaderActivity : AppCompatActivity() {
 
         readingMode = app.preferences.defaultReadingMode
         opacityPct = app.preferences.highlightOpacityPct
-        autoRotate = app.preferences.autoRotateEnabled
-        applyOrientation()
 
+        setupOrientationSuggestion()
         handleIntent(intent)
         setupControls()
     }
@@ -97,15 +127,93 @@ class ReaderActivity : AppCompatActivity() {
         handleIntent(intent)
     }
 
-    private fun applyOrientation() {
-        requestedOrientation = if (autoRotate) {
-            ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    private fun setupOrientationSuggestion() {
+        binding.btnFloatingRotate.setOnClickListener {
+            if (suggestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                requestedOrientation = suggestedOrientation
+            }
+            uiHandler.removeCallbacks(hideRotateRunnable)
+            binding.btnFloatingRotate.visibility = View.GONE
         }
-        binding.btnRotate.setColorFilter(
-            getColor(if (autoRotate) R.color.accent_blue else R.color.text_primary)
-        )
+
+        orientationListener = object : OrientationEventListener(this, SensorManager.SENSOR_DELAY_UI) {
+            override fun onOrientationChanged(angle: Int) {
+                if (angle == ORIENTATION_UNKNOWN) return
+                val target = when {
+                    angle in 65..115 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                    angle in 245..295 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    angle >= 335 || angle <= 25 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    else -> return
+                }
+                val isCurrentLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val targetIsLandscape = target == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE ||
+                    target == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+
+                if (targetIsLandscape == isCurrentLandscape) {
+                    lastCandidateOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    return
+                }
+
+                val now = System.currentTimeMillis()
+                if (target != lastCandidateOrientation) {
+                    lastCandidateOrientation = target
+                    candidateSinceMs = now
+                    return
+                }
+
+                if (now - candidateSinceMs >= 400L) {
+                    suggestedOrientation = target
+                    showFloatingRotateButton()
+                    candidateSinceMs = now + 10_000L // Don't spam while held at same angle
+                }
+            }
+        }
+    }
+
+    private fun showFloatingRotateButton() {
+        uiHandler.removeCallbacks(hideRotateRunnable)
+        if (binding.btnFloatingRotate.visibility != View.VISIBLE) {
+            binding.btnFloatingRotate.alpha = 0f
+            binding.btnFloatingRotate.visibility = View.VISIBLE
+            binding.btnFloatingRotate.animate().alpha(1f).setDuration(180L).start()
+        }
+        uiHandler.postDelayed(hideRotateRunnable, 4500L)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (orientationListener?.canDetectOrientation() == true) {
+            orientationListener?.enable()
+        }
+    }
+
+    override fun onPause() {
+        orientationListener?.disable()
+        super.onPause()
+        if (fileHash.isNotEmpty()) {
+            val savedPage = currentPage
+            lifecycleScope.launch { repo.saveProgress(fileHash, savedPage) }
+        }
+    }
+
+    private fun toggleBars() {
+        if (highlightActive || commentModeActive || binding.findBar.visibility == View.VISIBLE || binding.commentInputBar.visibility == View.VISIBLE) {
+            return
+        }
+        barsVisible = !barsVisible
+        if (barsVisible) {
+            binding.topBar.visibility = View.VISIBLE
+            binding.bottomBar.visibility = View.VISIBLE
+            binding.topBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+            binding.bottomBar.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+        } else {
+            binding.topBar.animate().alpha(0f).translationY(-binding.topBar.height.toFloat()).setDuration(180L)
+                .withEndAction { if (!barsVisible) binding.topBar.visibility = View.GONE }
+                .start()
+            binding.bottomBar.animate().alpha(0f).translationY(binding.bottomBar.height.toFloat()).setDuration(180L)
+                .withEndAction { if (!barsVisible) binding.bottomBar.visibility = View.GONE }
+                .start()
+        }
     }
 
     private fun handleIntent(incoming: Intent?) {
@@ -121,18 +229,54 @@ class ReaderActivity : AppCompatActivity() {
         loadPdf(uri)
     }
 
+    /** Drops everything belonging to the previously open document. */
+    private fun releaseDocument() {
+        loadJob?.cancel()
+        supportFragmentManager.fragments.filterIsInstance<DialogFragment>()
+            .forEach { it.dismissAllowingStateLoss() }
+        if (pageAdapter != null) {
+            clearAllModes()
+            binding.findBar.visibility = View.GONE
+            binding.topBar.visibility = View.VISIBLE
+        }
+        binding.rvPages.adapter = null
+        pageAdapter = null
+        renderEngine?.close()
+        renderEngine = null
+        textEngine?.close()
+        textEngine = null
+        fileHash = ""
+        currentPage = 0
+        tocTree = emptyList()
+        bookmarks = emptyList()
+        annotations = emptyList()
+        searchMatches = emptyList()
+        currentMatchIdx = -1
+        binding.tvMatchCount.text = ""
+        binding.indexProgressGroup.visibility = View.GONE
+    }
+
     private fun loadPdf(uri: Uri) {
+        releaseDocument()
         binding.loadingOverlay.visibility = View.VISIBLE
-        lifecycleScope.launch {
+        loadJob = lifecycleScope.launch {
+            var opened: PdfRenderEngine? = null
             try {
-                val displayName = resolveDisplayName(uri)
-                docDisplayName = displayName.removeSuffix(".pdf").removeSuffix(".PDF")
-                val (hash, size) = FileHasher.computeFingerprint(this@ReaderActivity, uri)
+                // coroutineScope lets the catch below handle a failure in either task
+                val (hash, size) = coroutineScope {
+                    val hashTask = async { FileHasher.computeFingerprint(this@ReaderActivity, uri) }
+                    val engineTask = async {
+                        PdfRenderEngine.open(this@ReaderActivity, uri).also { opened = it }
+                    }
+                    engineTask.await()
+                    hashTask.await()
+                }
+                val engine = opened ?: error("Cannot open PDF")
+                renderEngine = engine
                 fileHash = hash
 
-                val engine = PdfRenderEngine.open(this@ReaderActivity, uri)
-                renderEngine?.close()
-                renderEngine = engine
+                val displayName = resolveDisplayName(uri)
+                docDisplayName = displayName.removeSuffix(".pdf").removeSuffix(".PDF")
 
                 val doc = repo.registerOpenedDocument(
                     hash = hash,
@@ -146,10 +290,12 @@ class ReaderActivity : AppCompatActivity() {
                 docMeta = "PDF • $dateStr"
 
                 val screenW = resources.displayMetrics.widthPixels.coerceIn(720, 1440)
+                // Cancelled together with loadJob, so old renders never outlive their document
+                val renderScope = CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job))
                 val adapter = PdfPageAdapter(
                     engine = engine,
-                    scope = lifecycleScope,
-                    targetWidth = screenW,
+                    scope = renderScope,
+                    baseWidth = screenW,
                     initialOpacityPct = opacityPct,
                     onHighlightCreated = { pageIdx, rect -> createHighlight(pageIdx, rect) },
                     onLongPressSelect = { pageIdx, nx, ny -> startWordSelection(pageIdx, nx, ny) },
@@ -162,11 +308,21 @@ class ReaderActivity : AppCompatActivity() {
                     },
                     onSelectionCleared = { clearActiveSelection() },
                     onCommentPlaced = { pageIdx, nx, ny -> beginCommentInput(pageIdx, nx, ny) },
-                    onAnnotationTapped = { ann -> showAnnotationDialog(ann) }
+                    onCommentMoved = { ann, nx, ny ->
+                        lifecycleScope.launch {
+                            repo.updateAnnotation(ann.copy(left = nx, top = ny, right = nx + 0.05f, bottom = ny + 0.05f))
+                        }
+                    },
+                    onPendingNoteMoved = { pageIdx, nx, ny ->
+                        pendingCommentPos = Triple(pageIdx, nx, ny)
+                    },
+                    onAnnotationTapped = { ann -> showAnnotationDialog(ann) },
+                    onSingleTapCanvas = { toggleBars() }
                 ).also { it.readingMode = readingMode }
 
                 pageAdapter = adapter
                 binding.rvPages.layoutManager = LinearLayoutManager(this@ReaderActivity)
+                binding.rvPages.itemAnimator = null
                 binding.rvPages.setItemViewCacheSize(4)
                 binding.rvPages.adapter = adapter
 
@@ -188,33 +344,89 @@ class ReaderActivity : AppCompatActivity() {
                     }
                 }
                 launch { PdfRenderEngine.renderThumbnailIfNeeded(this@ReaderActivity, uri, hash) }
+
+                // Load persistent cached index instantly OR index once in background with circular % ring!
                 launch {
-                    val te = PdfTextEngine.open(this@ReaderActivity, uri)
-                    textEngine?.close()
-                    textEngine = te
-                    if (te != null) tocTree = te.extractTocTree()
+                    try {
+                        loadOrBuildIndex(uri, hash)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        binding.indexProgressGroup.visibility = View.GONE
+                    } catch (_: OutOfMemoryError) {
+                        binding.indexProgressGroup.visibility = View.GONE
+                    }
                 }
+            } catch (e: CancellationException) {
+                if (renderEngine !== opened) opened?.close()
+                throw e
             } catch (e: Exception) {
-                binding.loadingOverlay.visibility = View.GONE
-                Toast.makeText(this@ReaderActivity, "Could not open PDF: ${e.message}", Toast.LENGTH_LONG).show()
-                finish()
+                showOpenError(opened, e.message)
+            } catch (e: OutOfMemoryError) {
+                showOpenError(opened, "Not enough memory")
             }
         }
     }
 
+    private fun showOpenError(opened: PdfRenderEngine?, message: String?) {
+        if (renderEngine !== opened) opened?.close()
+        binding.loadingOverlay.visibility = View.GONE
+        Toast.makeText(this, "Could not open PDF: $message", Toast.LENGTH_LONG).show()
+        finish()
+    }
+
+    private suspend fun loadOrBuildIndex(uri: Uri, hash: String) {
+        val cached = PdfIndexCache.load(this, hash)
+        if (cached != null) {
+            tocTree = cached.tocTree
+            textEngine = PdfTextEngine.fromCache(cached)
+            binding.indexProgressGroup.visibility = View.GONE
+            return
+        }
+
+        // First time opening this PDF: show circular % ring in top bar while indexing once
+        binding.progressIndexCircle.progress = 0
+        binding.tvIndexPercent.text = "0%"
+        binding.indexProgressGroup.alpha = 1f
+        binding.indexProgressGroup.visibility = View.VISIBLE
+
+        val te = PdfTextEngine.open(this, uri)
+        if (te == null) {
+            binding.indexProgressGroup.visibility = View.GONE
+            return
+        }
+        textEngine = te
+
+        // A broken outline must not stop text indexing
+        val toc = try {
+            te.extractTocTree()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        tocTree = toc
+
+        val wordsMap = te.buildFullIndex { pct ->
+            runOnUiThread {
+                binding.progressIndexCircle.progress = pct
+                binding.tvIndexPercent.text = "$pct%"
+            }
+        }
+        PdfIndexCache.save(this, hash, te.pageCount, toc, wordsMap)
+
+        binding.indexProgressGroup.animate()
+            .alpha(0f)
+            .setDuration(250L)
+            .withEndAction {
+                binding.indexProgressGroup.visibility = View.GONE
+                binding.indexProgressGroup.alpha = 1f
+            }
+            .start()
+    }
+
     private fun setupControls() {
         binding.btnBack.setOnClickListener { finish() }
-
-        binding.btnRotate.setOnClickListener {
-            autoRotate = !autoRotate
-            app.preferences.autoRotateEnabled = autoRotate
-            applyOrientation()
-            Toast.makeText(
-                this,
-                if (autoRotate) "Auto-rotate ON" else "Rotation locked (Portrait)",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
 
         binding.zoomLayout.isRecyclerScrolling = {
             binding.rvPages.scrollState != RecyclerView.SCROLL_STATE_IDLE
@@ -227,13 +439,22 @@ class ReaderActivity : AppCompatActivity() {
                 binding.tvZoomReset.visibility = View.GONE
             }
         }
+        binding.zoomLayout.onZoomSettled = { scale ->
+            pageAdapter?.updateZoomResolution(scale)
+        }
+        binding.zoomLayout.onVerticalOverflow = { dy ->
+            binding.rvPages.scrollBy(0, dy)
+        }
+        binding.zoomLayout.onVerticalFling = { vy ->
+            binding.rvPages.fling(0, vy)
+        }
         binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (isDraggingPagePill) return
                 val lm = rv.layoutManager as? LinearLayoutManager ?: return
-                val pos = lm.findFirstVisibleItemPosition()
+                val pos = currentVisiblePage(rv, lm, dy)
                 if (pos >= 0) {
                     currentPage = pos
                     updatePagePillPosition(pos, false)
@@ -245,7 +466,8 @@ class ReaderActivity : AppCompatActivity() {
         // Hold & drag movable right-edge page number pill
         binding.tvPagePill.setOnTouchListener { v, ev ->
             val total = renderEngine?.pageCount ?: 1
-            val maxY = (binding.canvasContainer.height - v.height - 24).coerceAtLeast(1)
+            val margin = (v.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+            val travel = (binding.canvasContainer.height - v.height - 2 * margin).coerceAtLeast(1)
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     isDraggingPagePill = true
@@ -253,11 +475,12 @@ class ReaderActivity : AppCompatActivity() {
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val newY = (ev.rawY - binding.canvasContainer.top - v.height / 2f)
-                        .coerceIn(12f, maxY.toFloat())
-                    v.translationY = newY - 12f
-                    val frac = ((newY - 12f) / maxY.toFloat()).coerceIn(0f, 1f)
-                    val target = (frac * (total - 1)).toInt().coerceIn(0, (total - 1).coerceAtLeast(0))
+                    // rawY is a screen coordinate, so compare with the container's screen position
+                    val location = IntArray(2)
+                    binding.canvasContainer.getLocationOnScreen(location)
+                    val y = (ev.rawY - location[1] - margin - v.height / 2f).coerceIn(0f, travel.toFloat())
+                    v.translationY = y
+                    val target = (y / travel * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
                     binding.tvPagePill.text = "${target + 1} / $total"
                     if (target != currentPage) {
                         currentPage = target
@@ -359,11 +582,12 @@ class ReaderActivity : AppCompatActivity() {
         })
 
         // Inline comment bar
-        binding.btnCommentCancel.setOnClickListener { cancelCommentInput() }
+        binding.btnCommentCancel.setOnClickListener { clearAllModes() }
         binding.btnCommentSend.setOnClickListener { savePendingComment() }
 
         // Find bar
         binding.btnFind.setOnClickListener {
+            barsVisible = true
             binding.topBar.visibility = View.GONE
             binding.findBar.visibility = View.VISIBLE
             binding.etFindQuery.requestFocus()
@@ -373,6 +597,8 @@ class ReaderActivity : AppCompatActivity() {
             hideKeyboard(binding.etFindQuery)
             binding.findBar.visibility = View.GONE
             binding.topBar.visibility = View.VISIBLE
+            binding.topBar.alpha = 1f
+            binding.topBar.translationY = 0f
             searchMatches = emptyList()
             currentMatchIdx = -1
             binding.tvMatchCount.text = ""
@@ -429,19 +655,40 @@ class ReaderActivity : AppCompatActivity() {
         binding.selectionActionBar.visibility = View.GONE
     }
 
+    /** The page covering most of the screen, not just the first one with a visible sliver. */
+    private fun currentVisiblePage(rv: RecyclerView, lm: LinearLayoutManager, dy: Int): Int {
+        val first = lm.findFirstVisibleItemPosition()
+        val last = lm.findLastVisibleItemPosition()
+        if (first < 0) return first
+        if (dy > 0 && !rv.canScrollVertically(1)) return last
+        var best = first
+        var bestPx = 0
+        for (i in first..last) {
+            val child = lm.findViewByPosition(i) ?: continue
+            val px = minOf(child.bottom, rv.height) - maxOf(child.top, 0)
+            if (px > bestPx) {
+                bestPx = px
+                best = i
+            }
+        }
+        return best
+    }
+
     private fun updatePagePillPosition(pageIndex: Int, expanded: Boolean) {
         val total = renderEngine?.pageCount ?: 1
         binding.tvPagePill.text = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
         val containerH = binding.canvasContainer.height
         val pillH = binding.tvPagePill.height
-        if (containerH > pillH + 24 && total > 1) {
+        val margin = (binding.tvPagePill.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+        if (containerH > pillH + 2 * margin && total > 1) {
             val frac = pageIndex.toFloat() / (total - 1).toFloat()
-            val travel = (containerH - pillH - 24).toFloat()
+            val travel = (containerH - pillH - 2 * margin).toFloat()
             binding.tvPagePill.translationY = frac * travel
         }
     }
 
     private fun clearAllModes() {
+        if (pendingCommentPos != null) cancelCommentInput()
         if (highlightActive) {
             highlightActive = false
             pageAdapter?.highlightMode = false
@@ -464,6 +711,11 @@ class ReaderActivity : AppCompatActivity() {
         val enable = !highlightActive
         clearAllModes()
         if (enable) {
+            barsVisible = true
+            binding.topBar.visibility = View.VISIBLE
+            binding.bottomBar.visibility = View.VISIBLE
+            binding.topBar.alpha = 1f; binding.topBar.translationY = 0f
+            binding.bottomBar.alpha = 1f; binding.bottomBar.translationY = 0f
             highlightActive = true
             pageAdapter?.highlightMode = true
             binding.zoomLayout.interactionLocked = true
@@ -477,26 +729,31 @@ class ReaderActivity : AppCompatActivity() {
         val enable = !commentModeActive
         clearAllModes()
         if (enable) {
+            barsVisible = true
+            binding.topBar.visibility = View.VISIBLE
+            binding.bottomBar.visibility = View.VISIBLE
+            binding.topBar.alpha = 1f; binding.topBar.translationY = 0f
+            binding.bottomBar.alpha = 1f; binding.bottomBar.translationY = 0f
             commentModeActive = true
             pageAdapter?.commentPlacementMode = true
             binding.zoomLayout.interactionLocked = true
-            binding.tvModeHint.text = "Tap anywhere on the page to add comment"
+            binding.tvModeHint.text = "Tap to place or drag the yellow bubble"
             binding.tvModeHint.visibility = View.VISIBLE
             binding.ivToolComment.setColorFilter(getColor(R.color.accent_blue))
             binding.tvToolComment.setTextColor(getColor(R.color.accent_blue))
-        } else {
-            cancelCommentInput()
         }
     }
 
     private fun beginCommentInput(pageIndex: Int, nx: Float, ny: Float, snippet: String = "") {
+        val alreadyTyping = pendingCommentPos != null
         pendingCommentPos = Triple(pageIndex, nx, ny)
         pendingSnippet = snippet
         pageAdapter?.pendingNote = pendingCommentPos
-        binding.tvModeHint.visibility = View.GONE
+        binding.tvModeHint.text = "Drag bubble to adjust position"
+        binding.tvModeHint.visibility = View.VISIBLE
         binding.bottomBar.visibility = View.GONE
         binding.commentInputBar.visibility = View.VISIBLE
-        binding.etCommentInput.text?.clear()
+        if (!alreadyTyping) binding.etCommentInput.text?.clear()
         binding.etCommentInput.requestFocus()
         showKeyboard(binding.etCommentInput)
     }
@@ -533,39 +790,61 @@ class ReaderActivity : AppCompatActivity() {
         pageAdapter?.pendingNote = null
         binding.commentInputBar.visibility = View.GONE
         binding.bottomBar.visibility = View.VISIBLE
+        binding.bottomBar.alpha = 1f; binding.bottomBar.translationY = 0f
     }
 
     private fun openMenuSheet() {
-        ReaderMenuBottomSheet(
-            docTitle = docDisplayName,
-            docMeta = docMeta,
-            isStarred = isStarred,
-            isCurrentPageBookmarked = bookmarks.any { it.pageIndex == currentPage },
-            onToggleStar = {
-                isStarred = !isStarred
-                lifecycleScope.launch { repo.setStarred(fileHash, isStarred) }
-            },
-            onViewSettings = { showReadingModeDialog() },
-            onPages = { showJumpToPageDialog() },
-            onBookmarksAndToc = { openIndexSheet(0) },
-            onCommentList = { openIndexSheet(2) },
-            onToggleBookmark = { toggleCurrentBookmark() }
-        ).show(supportFragmentManager, "menu")
+        ReaderMenuBottomSheet().show(supportFragmentManager, "menu")
     }
 
     private fun openIndexSheet(tab: Int) {
-        IndexBottomSheet(
-            initialTab = tab,
-            currentPageBookmarked = bookmarks.any { it.pageIndex == currentPage },
-            tocTree = tocTree,
-            bookmarks = bookmarks,
-            annotations = annotations,
-            onBackToMenu = { openMenuSheet() },
-            onToggleCurrentBookmark = { toggleCurrentBookmark() },
-            onJumpToPage = { jumpToPage(it) },
-            onDeleteBookmark = { bm -> lifecycleScope.launch { repo.deleteBookmark(bm.id) } },
-            onDeleteAnnotation = { ann -> lifecycleScope.launch { repo.deleteAnnotation(ann.id) } }
-        ).show(supportFragmentManager, "index")
+        IndexBottomSheet.newInstance(tab).show(supportFragmentManager, "index")
+    }
+
+    override val sheetTitle get() = docDisplayName
+    override val sheetMeta get() = docMeta
+    override val sheetStarred get() = isStarred
+    override val sheetPageBookmarked get() = bookmarks.any { it.pageIndex == currentPage }
+    override val sheetToc get() = tocTree
+    override val sheetBookmarks get() = bookmarks
+    override val sheetAnnotations get() = orderedAnnotations()
+
+    override fun toggleStar() {
+        isStarred = !isStarred
+        val starred = isStarred
+        lifecycleScope.launch { repo.setStarred(fileHash, starred) }
+    }
+
+    override fun showViewSettings() = showReadingModeDialog()
+    override fun showPagePicker() = showJumpToPageDialog()
+    override fun showIndex(tab: Int) = openIndexSheet(tab)
+    override fun showMenu() = openMenuSheet()
+    override fun toggleBookmark() = toggleCurrentBookmark()
+    override fun goToPage(pageIndex: Int) = jumpToPage(pageIndex)
+
+    override fun removeBookmark(bookmark: BookmarkEntity) {
+        lifecycleScope.launch { repo.deleteBookmark(bookmark.id) }
+    }
+
+    override fun removeAnnotation(annotation: AnnotationEntity) {
+        lifecycleScope.launch { repo.deleteAnnotation(annotation.id) }
+    }
+
+    override fun selectAnnotation(annotation: AnnotationEntity) {
+        pageAdapter?.activeAnnotationId = annotation.id
+        if (annotation.pageIndex != currentPage) jumpToPage(annotation.pageIndex)
+    }
+
+    override fun saveNote(annotation: AnnotationEntity, note: String) {
+        lifecycleScope.launch { repo.updateAnnotation(annotation.copy(note = note)) }
+    }
+
+    override fun changeColor(annotation: AnnotationEntity, hex: String) {
+        lifecycleScope.launch { repo.updateAnnotation(annotation.copy(colorHex = hex)) }
+    }
+
+    override fun annotationSheetClosed() {
+        pageAdapter?.activeAnnotationId = -1L
     }
 
     private fun cycleReadingMode() {
@@ -680,23 +959,12 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    private fun orderedAnnotations(): List<AnnotationEntity> {
+        return annotations.sortedWith(compareBy<AnnotationEntity>({ it.pageIndex }, { it.top }, { it.left }))
+    }
+
     private fun showAnnotationDialog(ann: AnnotationEntity) {
-        val input = EditText(this).apply {
-            setText(ann.note)
-            hint = "Add or edit comment…"
-            setPadding(48, 32, 48, 32)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(if (ann.snippet.isNotBlank()) ann.snippet.take(60) else "Comment")
-            .setView(input)
-            .setPositiveButton("Save") { _, _ ->
-                lifecycleScope.launch { repo.updateAnnotation(ann.copy(note = input.text.toString().trim())) }
-            }
-            .setNeutralButton("Delete") { _, _ ->
-                lifecycleScope.launch { repo.deleteAnnotation(ann.id) }
-            }
-            .setNegativeButton("Close", null)
-            .show()
+        AnnotationDetailBottomSheet.newInstance(ann.id).show(supportFragmentManager, "annotation_detail")
     }
 
     private fun jumpToPage(pageIndex: Int) {
@@ -738,15 +1006,9 @@ class ReaderActivity : AppCompatActivity() {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
     }
 
-    override fun onPause() {
-        super.onPause()
-        if (fileHash.isNotEmpty()) {
-            val savedPage = currentPage
-            lifecycleScope.launch { repo.saveProgress(fileHash, savedPage) }
-        }
-    }
-
     override fun onDestroy() {
+        uiHandler.removeCallbacks(hideRotateRunnable)
+        orientationListener?.disable()
         textEngine?.close()
         renderEngine?.close()
         super.onDestroy()

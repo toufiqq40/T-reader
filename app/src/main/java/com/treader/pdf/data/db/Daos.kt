@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface DocumentDao {
-    @Query("SELECT * FROM documents ORDER BY lastOpenedAt DESC")
+    @Query("SELECT * FROM documents WHERE isHidden = 0 ORDER BY lastOpenedAt DESC")
     fun observeAll(): Flow<List<PdfDocumentEntity>>
 
     @Query("SELECT * FROM documents ORDER BY lastOpenedAt DESC")
@@ -24,14 +24,14 @@ interface DocumentDao {
     @Query("UPDATE documents SET lastPage = :page, lastOpenedAt = :timestamp WHERE fileHash = :hash")
     suspend fun updateProgress(hash: String, page: Int, timestamp: Long = System.currentTimeMillis())
 
-    @Query("UPDATE documents SET lastUri = :uri, displayName = :name, lastOpenedAt = :timestamp WHERE fileHash = :hash")
+    @Query("UPDATE documents SET lastUri = :uri, displayName = :name, isHidden = 0, lastOpenedAt = :timestamp WHERE fileHash = :hash")
     suspend fun updateLocation(hash: String, uri: String, name: String, timestamp: Long = System.currentTimeMillis())
 
     @Query("UPDATE documents SET isStarred = :starred WHERE fileHash = :hash")
     suspend fun setStarred(hash: String, starred: Boolean)
 
-    @Query("DELETE FROM documents WHERE fileHash = :hash")
-    suspend fun deleteByHash(hash: String)
+    @Query("UPDATE documents SET isHidden = 1 WHERE fileHash = :hash")
+    suspend fun hide(hash: String)
 }
 
 @Dao

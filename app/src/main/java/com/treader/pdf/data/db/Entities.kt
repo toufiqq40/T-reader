@@ -1,5 +1,6 @@
 package com.treader.pdf.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -14,7 +15,8 @@ data class PdfDocumentEntity(
     val pageCount: Int,
     val lastPage: Int = 0,
     val isStarred: Boolean = false,
-    val lastOpenedAt: Long = System.currentTimeMillis()
+    val lastOpenedAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "0") val isHidden: Boolean = false
 )
 
 @Entity(

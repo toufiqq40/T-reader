@@ -3,11 +3,18 @@ package com.treader.pdf.pdf
 import android.content.Context
 import android.graphics.RectF
 import android.net.Uri
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -21,165 +28,197 @@ data class TocNode(
 
 data class SearchMatch(val pageIndex: Int, val rect: RectF, val snippet: String)
 
-/** Word token with exact normalized bounds (0f..1f) for 2-handle text selection */
+/** Word token with full-height normalized bounds (0f..1f) for crisp highlighting & selection */
 data class WordToken(val text: String, val rect: RectF)
 
-data class TextSelectionResult(
-    val pageIndex: Int,
-    val text: String,
-    val lineRects: List<RectF>,
-    val startHandle: Pair<Float, Float>,
-    val endHandle: Pair<Float, Float>
-)
+class PdfTextEngine(
+    private val document: PDDocument? = null,
+    preloadedWords: Map<Int, List<WordToken>> = emptyMap(),
+    private val cachedPageCount: Int = 0
+) {
 
-class PdfTextEngine(private val document: PDDocument) {
+    private val docMutex = Mutex()
+    private val wordCache = HashMap<Int, List<WordToken>>(preloadedWords)
 
-    private val wordCache = HashMap<Int, List<WordToken>>()
+    val pageCount: Int = document?.numberOfPages ?: cachedPageCount
+    @Volatile private var closed = false
 
     suspend fun extractTocTree(): List<TocNode> = withContext(Dispatchers.IO) {
-        val outline = document.documentCatalog.documentOutline ?: return@withContext emptyList()
+        val doc = document ?: return@withContext emptyList()
+        docMutex.withLock {
+            if (closed) return@withLock emptyList()
+            val visited = HashSet<Any>() // guards against looping outlines
+            val outline = doc.documentCatalog.documentOutline ?: return@withLock emptyList()
 
-        fun buildChildren(first: PDOutlineItem?, depth: Int): List<TocNode> {
-            val list = mutableListOf<TocNode>()
-            var current = first
-            while (current != null) {
-                val pageIndex = try {
-                    val destPage = current.findDestinationPage(document)
-                    if (destPage != null) document.pages.indexOf(destPage) else -1
-                } catch (_: Exception) {
-                    -1
+            fun buildChildren(first: PDOutlineItem?, depth: Int): List<TocNode> {
+                val list = mutableListOf<TocNode>()
+                var current = first
+                while (current != null && visited.add(current.cosObject)) {
+                    val pageIndex = try {
+                        val destPage = current.findDestinationPage(doc)
+                        if (destPage != null) doc.pages.indexOf(destPage) else -1
+                    } catch (_: Exception) {
+                        -1
+                    }
+                    val children = if (depth < 4) buildChildren(current.firstChild, depth + 1) else emptyList()
+                    val title = current.title?.trim().orEmpty()
+                    if (title.isNotEmpty() && (pageIndex >= 0 || children.isNotEmpty())) {
+                        val fallbackPage = if (pageIndex >= 0) pageIndex else children.firstOrNull()?.pageIndex ?: 0
+                        list.add(TocNode(title, fallbackPage, depth, children, isExpanded = false))
+                    }
+                    current = current.nextSibling
                 }
-                val children = if (depth < 4) buildChildren(current.firstChild, depth + 1) else emptyList()
-                val title = current.title?.trim().orEmpty()
-                if (title.isNotEmpty() && (pageIndex >= 0 || children.isNotEmpty())) {
-                    val fallbackPage = if (pageIndex >= 0) pageIndex else children.firstOrNull()?.pageIndex ?: 0
-                    list.add(TocNode(title, fallbackPage, depth, children, isExpanded = false))
-                }
-                current = current.nextSibling
+                return list
             }
-            return list
-        }
 
-        buildChildren(outline.firstChild, 0)
+            buildChildren(outline.firstChild, 0)
+        }
     }
 
     suspend fun getWordsForPage(pageIndex: Int): List<WordToken> = withContext(Dispatchers.IO) {
-        wordCache[pageIndex]?.let { return@withContext it }
-        if (pageIndex < 0 || pageIndex >= document.numberOfPages) return@withContext emptyList()
+        synchronized(wordCache) { wordCache[pageIndex]?.let { return@withContext it } }
+        val doc = document ?: return@withContext emptyList()
+        if (closed || pageIndex < 0 || pageIndex >= pageCount) return@withContext emptyList()
 
-        val page = document.getPage(pageIndex)
-        val pw = page.mediaBox.width.coerceAtLeast(1f)
-        val ph = page.mediaBox.height.coerceAtLeast(1f)
-        val words = mutableListOf<WordToken>()
+        docMutex.withLock {
+            synchronized(wordCache) { wordCache[pageIndex]?.let { return@withLock it } }
+            if (closed) return@withLock emptyList()
+            val page = try { doc.getPage(pageIndex) } catch (_: Exception) { return@withLock emptyList() }
+            // The renderer shows the crop box, turned by the page's /Rotate value
+            val pw = page.cropBox.width.coerceAtLeast(1f)
+            val ph = page.cropBox.height.coerceAtLeast(1f)
+            val rotation = ((page.rotation % 360) + 360) % 360
+            val words = mutableListOf<WordToken>()
 
-        val stripper = object : PDFTextStripper() {
-            @Throws(IOException::class)
-            override fun writeString(text: String, textPositions: List<TextPosition>) {
-                val sb = StringBuilder()
-                var box: RectF? = null
-
-                fun flushWord() {
-                    val w = sb.toString().trim()
-                    val b = box
-                    if (w.isNotEmpty() && b != null && b.width() > 0f) {
-                        words.add(WordToken(w, RectF(b)))
-                    }
-                    sb.clear()
-                    box = null
-                }
-
-                for (tp in textPositions) {
-                    val ch = tp.unicode.orEmpty()
-                    if (ch.isBlank()) {
-                        flushWord()
-                        continue
-                    }
-                    val l = (tp.xDirAdj / pw).coerceIn(0f, 1f)
-                    val t = ((tp.yDirAdj - tp.heightDir) / ph).coerceIn(0f, 1f)
-                    val r = ((tp.xDirAdj + tp.widthDirAdj) / pw).coerceIn(0f, 1f)
-                    val b = ((tp.yDirAdj + 2f) / ph).coerceIn(0f, 1f)
-                    sb.append(ch)
-                    val cur = box
-                    if (cur == null) box = RectF(l, t, r, b) else cur.union(l, t, r, b)
-                }
-                flushWord()
-            }
-        }
-        stripper.startPage = pageIndex + 1
-        stripper.endPage = pageIndex + 1
-        try {
-            stripper.getText(document)
-        } catch (_: Exception) {
-            return@withContext emptyList()
-        }
-
-        wordCache[pageIndex] = words
-        words
-    }
-
-    suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
-        val needle = query.trim()
-        if (needle.length < 2) return@withContext emptyList()
-        val matches = mutableListOf<SearchMatch>()
-        val lowerNeedle = needle.lowercase()
-
-        for (pageIdx in 0 until document.numberOfPages) {
-            val page = document.getPage(pageIdx)
-            val pw = page.mediaBox.width.coerceAtLeast(1f)
-            val ph = page.mediaBox.height.coerceAtLeast(1f)
-
-            val positionedChars = mutableListOf<Pair<Char, RectF>>()
             val stripper = object : PDFTextStripper() {
                 @Throws(IOException::class)
                 override fun writeString(text: String, textPositions: List<TextPosition>) {
+                    val sb = StringBuilder()
+                    var box: RectF? = null
+
+                    fun flushWord() {
+                        val w = sb.toString().trim()
+                        val b = box
+                        if (w.isNotEmpty() && b != null && b.width() > 0f) {
+                            val padded = RectF(
+                                (b.left - 0.0015f).coerceIn(0f, 1f),
+                                (b.top - 0.001f).coerceIn(0f, 1f),
+                                (b.right + 0.0015f).coerceIn(0f, 1f),
+                                (b.bottom + 0.001f).coerceIn(0f, 1f)
+                            )
+                            words.add(WordToken(w, padded))
+                        }
+                        sb.clear()
+                        box = null
+                    }
+
                     for (tp in textPositions) {
-                        val ch = tp.unicode?.firstOrNull() ?: continue
-                        val rect = RectF(
-                            (tp.xDirAdj / pw).coerceIn(0f, 1f),
-                            ((tp.yDirAdj - tp.heightDir) / ph).coerceIn(0f, 1f),
-                            ((tp.xDirAdj + tp.widthDirAdj) / pw).coerceIn(0f, 1f),
-                            ((tp.yDirAdj + 2f) / ph).coerceIn(0f, 1f)
-                        )
-                        positionedChars.add(ch to rect)
+                        val ch = tp.unicode.orEmpty()
+                        if (ch.isBlank()) {
+                            flushWord()
+                            continue
+                        }
+                        val fs = maxOf(tp.fontSizeInPt, tp.heightDir)
+                        val ascender = maxOf(tp.heightDir * 1.25f, fs * 0.98f)
+                        val descender = maxOf(fs * 0.28f, 2.2f)
+                        val x0 = tp.xDirAdj
+                        val x1 = tp.xDirAdj + tp.widthDirAdj
+                        val y0 = tp.yDirAdj - ascender
+                        val y1 = tp.yDirAdj + descender
+                        val p = toScreen(x0, y0, tp.dir.toInt(), rotation, pw, ph)
+                        val q = toScreen(x1, y1, tp.dir.toInt(), rotation, pw, ph)
+                        val l = minOf(p.first, q.first).coerceIn(0f, 1f)
+                        val t = minOf(p.second, q.second).coerceIn(0f, 1f)
+                        val r = maxOf(p.first, q.first).coerceIn(0f, 1f)
+                        val b = maxOf(p.second, q.second).coerceIn(0f, 1f)
+                        sb.append(ch)
+                        val cur = box
+                        if (cur == null) box = RectF(l, t, r, b) else cur.union(l, t, r, b)
                     }
-                    positionedChars.add(' ' to RectF())
+                    flushWord()
                 }
             }
-            stripper.startPage = pageIdx + 1
-            stripper.endPage = pageIdx + 1
+            stripper.startPage = pageIndex + 1
+            stripper.endPage = pageIndex + 1
             try {
-                stripper.getText(document)
+                stripper.getText(doc)
             } catch (_: Exception) {
-                continue
+                return@withLock emptyList()
             }
 
-            if (positionedChars.isEmpty()) continue
-            val fullText = buildString(positionedChars.size) { positionedChars.forEach { append(it.first) } }
-            val lowerText = fullText.lowercase()
-            var start = 0
-            while (true) {
-                val found = lowerText.indexOf(lowerNeedle, start)
-                if (found < 0) break
-                val end = (found + lowerNeedle.length - 1).coerceAtMost(positionedChars.lastIndex)
+            synchronized(wordCache) { wordCache[pageIndex] = words }
+            words
+        }
+    }
 
-                var minL = 1f; var minT = 1f; var maxR = 0f; var maxB = 0f; var valid = false
-                for (i in found..end) {
-                    val r = positionedChars[i].second
-                    if (r.width() > 0f && r.height() > 0f) {
-                        minL = minOf(minL, r.left); minT = minOf(minT, r.top)
-                        maxR = maxOf(maxR, r.right); maxB = maxOf(maxB, r.bottom)
-                        valid = true
+    /** Indexes every page once and emits progress percentages (0..100). */
+    suspend fun buildFullIndex(onProgress: suspend (Int) -> Unit): Map<Int, List<WordToken>> =
+        withContext(Dispatchers.IO) {
+            val total = pageCount
+            if (total <= 0) {
+                onProgress(100)
+                return@withContext emptyMap()
+            }
+            var lastReported = -1
+            for (i in 0 until total) {
+                ensureActive()
+                getWordsForPage(i)
+                val pct = (((i + 1).toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                if (pct != lastReported) {
+                    lastReported = pct
+                    onProgress(pct)
+                }
+            }
+            synchronized(wordCache) { HashMap(wordCache) }
+        }
+
+    /** Fast word-cache search (works immediately from cached JSON without loading PDFBox!). */
+    suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
+        val needle = query.trim().lowercase()
+        if (needle.length < 2) return@withContext emptyList()
+        val matches = mutableListOf<SearchMatch>()
+        val total = pageCount
+
+        for (pageIdx in 0 until total) {
+            val words = getWordsForPage(pageIdx)
+            if (words.isEmpty()) continue
+            val sb = StringBuilder()
+            val ranges = ArrayList<Pair<Int, Int>>(words.size)
+            for (w in words) {
+                val start = sb.length
+                sb.append(w.text)
+                ranges.add(start to sb.length)
+                sb.append(' ')
+            }
+            val lower = sb.toString().lowercase()
+            var pos = 0
+            while (true) {
+                val found = lower.indexOf(needle, pos)
+                if (found < 0) break
+                val end = found + needle.length
+                var union: RectF? = null
+                var snippetStart = 0
+                var snippetEnd = words.lastIndex
+                var firstWord = -1
+                var lastWord = -1
+                for (i in ranges.indices) {
+                    val (ws, we) = ranges[i]
+                    if (we > found && ws < end) {
+                        if (firstWord < 0) firstWord = i
+                        lastWord = i
+                        val r = words[i].rect
+                        if (union == null) union = RectF(r) else union.union(r)
                     }
                 }
-                if (valid) {
-                    val ctxStart = (found - 18).coerceAtLeast(0)
-                    val ctxEnd = (end + 24).coerceAtMost(fullText.length)
-                    val snippet = fullText.substring(ctxStart, ctxEnd).replace(Regex("\\s+"), " ").trim()
-                    matches.add(SearchMatch(pageIdx, RectF(minL, minT, maxR, maxB), snippet))
+                if (union != null && firstWord >= 0) {
+                    snippetStart = (firstWord - 3).coerceAtLeast(0)
+                    snippetEnd = (lastWord + 4).coerceAtMost(words.lastIndex)
+                    val snippet = (snippetStart..snippetEnd).joinToString(" ") { words[it].text }
+                    matches.add(SearchMatch(pageIdx, union, snippet))
                 }
-                start = found + lowerNeedle.length
+                pos = end
+                if (matches.size >= 300) return@withContext matches
             }
-            if (matches.size >= 300) break
         }
         matches
     }
@@ -191,18 +230,66 @@ class PdfTextEngine(private val document: PDDocument) {
             .take(180)
     }
 
+    /** Waits for any running page read before closing the document. */
     fun close() {
-        wordCache.clear()
-        try { document.close() } catch (_: Exception) {}
+        closed = true
+        CoroutineScope(Dispatchers.IO).launch {
+            docMutex.withLock {
+                try { document?.close() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /** Maps a point from PDFBox's text-upright space to 0..1 coordinates of the displayed page. */
+    private fun toScreen(x: Float, y: Float, dir: Int, rotation: Int, w: Float, h: Float): Pair<Float, Float> {
+        val (u, v) = when (dir) {
+            90 -> y to h - x
+            180 -> w - x to h - y
+            270 -> w - y to x
+            else -> x to y
+        }
+        val a = u / w
+        val b = v / h
+        return when (rotation) {
+            90 -> 1f - b to a
+            180 -> 1f - a to 1f - b
+            270 -> b to 1f - a
+            else -> a to b
+        }
     }
 
     companion object {
+        @Volatile
+        private var pdfBoxInitialized = false
+
+        private fun ensurePdfBox(context: Context) {
+            if (!pdfBoxInitialized) {
+                synchronized(this) {
+                    if (!pdfBoxInitialized) {
+                        PDFBoxResourceLoader.init(context.applicationContext)
+                        pdfBoxInitialized = true
+                    }
+                }
+            }
+        }
+
+        fun fromCache(cached: CachedPdfIndex): PdfTextEngine {
+            return PdfTextEngine(
+                document = null,
+                preloadedWords = cached.wordsByPage,
+                cachedPageCount = cached.pageCount
+            )
+        }
+
         suspend fun open(context: Context, uri: Uri): PdfTextEngine? = withContext(Dispatchers.IO) {
             try {
+                ensurePdfBox(context)
                 context.contentResolver.openInputStream(uri)?.use { stream ->
-                    PdfTextEngine(PDDocument.load(stream))
+                    PdfTextEngine(PDDocument.load(stream, MemoryUsageSetting.setupMixed(32L * 1024 * 1024)))
                 }
             } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
                 null
             }
         }

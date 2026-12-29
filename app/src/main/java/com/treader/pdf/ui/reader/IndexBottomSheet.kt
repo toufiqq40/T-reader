@@ -15,18 +15,18 @@ import com.treader.pdf.databinding.ItemIndexRowBinding
 import com.treader.pdf.databinding.SheetIndexBinding
 import com.treader.pdf.pdf.TocNode
 
-class IndexBottomSheet(
-    private val initialTab: Int,
-    private val currentPageBookmarked: Boolean,
-    private val tocTree: List<TocNode>,
-    private val bookmarks: List<BookmarkEntity>,
-    private val annotations: List<AnnotationEntity>,
-    private val onBackToMenu: () -> Unit,
-    private val onToggleCurrentBookmark: () -> Unit,
-    private val onJumpToPage: (Int) -> Unit,
-    private val onDeleteBookmark: (BookmarkEntity) -> Unit,
-    private val onDeleteAnnotation: (AnnotationEntity) -> Unit
-) : BottomSheetDialogFragment() {
+class IndexBottomSheet : BottomSheetDialogFragment() {
+
+    private val host get() = requireActivity() as ReaderSheetHost
+
+    private val tocTree get() = host.sheetToc
+
+    companion object {
+        private const val ARG_TAB = "tab"
+        fun newInstance(tab: Int) = IndexBottomSheet().apply {
+            arguments = Bundle().apply { putInt(ARG_TAB, tab) }
+        }
+    }
 
     private var _binding: SheetIndexBinding? = null
     private val binding get() = _binding!!
@@ -40,18 +40,24 @@ class IndexBottomSheet(
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        // Restored after the screen was recreated: the document is still loading, so close
+        if (savedInstanceState != null) {
+            dismissAllowingStateLoss()
+            return
+        }
         binding.rvIndexItems.layoutManager = LinearLayoutManager(requireContext())
         binding.rvIndexItems.adapter = rowAdapter
 
         binding.btnIndexBack.setOnClickListener {
+            val h = host
             dismiss()
-            onBackToMenu()
+            h.showMenu()
         }
         binding.rowAddCurrentBookmark.setOnClickListener {
-            onToggleCurrentBookmark()
+            host.toggleBookmark()
             dismiss()
         }
-        binding.tvSheetAddBm.text = if (currentPageBookmarked) {
+        binding.tvSheetAddBm.text = if (host.sheetPageBookmarked) {
             "Remove bookmark from this page"
         } else {
             "Add bookmark to this page"
@@ -60,7 +66,7 @@ class IndexBottomSheet(
         binding.tabBookmarks.setOnClickListener { showTab(0) }
         binding.tabToc.setOnClickListener { showTab(1) }
 
-        showTab(initialTab)
+        showTab(requireArguments().getInt(ARG_TAB))
     }
 
     private fun flattenVisibleToc(nodes: List<TocNode>, out: MutableList<TocNode>) {
@@ -83,7 +89,7 @@ class IndexBottomSheet(
             binding.tabBookmarks.visibility = View.GONE
             binding.tabToc.visibility = View.GONE
             binding.rowAddCurrentBookmark.visibility = View.GONE
-            val rows = annotations.map { Row.Ann(it) }
+            val rows = host.sheetAnnotations.map { Row.Ann(it) }
             binding.tvEmptyTab.text = "No comments or highlights yet."
             binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
@@ -99,7 +105,7 @@ class IndexBottomSheet(
         binding.rowAddCurrentBookmark.visibility = if (isBm) View.VISIBLE else View.GONE
 
         if (isBm) {
-            val rows = bookmarks.map { Row.Bm(it) }
+            val rows = host.sheetBookmarks.map { Row.Bm(it) }
             binding.tvEmptyTab.text = "No bookmarks yet."
             binding.tvEmptyTab.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
             binding.rvIndexItems.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
@@ -147,8 +153,8 @@ class IndexBottomSheet(
                     b.btnRowExpand.visibility = View.GONE
                     b.btnRowDelete.visibility = View.VISIBLE
                     b.tvRowTitle.text = row.item.label
-                    b.root.setOnClickListener { onJumpToPage(row.item.pageIndex); dismiss() }
-                    b.btnRowDelete.setOnClickListener { onDeleteBookmark(row.item); dismiss() }
+                    b.root.setOnClickListener { host.goToPage(row.item.pageIndex); dismiss() }
+                    b.btnRowDelete.setOnClickListener { host.removeBookmark(row.item); dismiss() }
                 }
                 is Row.Toc -> {
                     val indent = 36 + (row.node.depth * 36)
@@ -174,7 +180,7 @@ class IndexBottomSheet(
                     } else {
                         b.btnRowExpand.visibility = View.GONE
                     }
-                    b.root.setOnClickListener { onJumpToPage(row.node.pageIndex); dismiss() }
+                    b.root.setOnClickListener { host.goToPage(row.node.pageIndex); dismiss() }
                 }
                 is Row.Ann -> {
                     b.rowContainer.setPaddingRelative(44, 28, 24, 28)
@@ -189,8 +195,8 @@ class IndexBottomSheet(
                     b.tvRowPage.text = "p. ${row.item.pageIndex + 1}"
                     b.btnRowExpand.visibility = View.GONE
                     b.btnRowDelete.visibility = View.VISIBLE
-                    b.root.setOnClickListener { onJumpToPage(row.item.pageIndex); dismiss() }
-                    b.btnRowDelete.setOnClickListener { onDeleteAnnotation(row.item); dismiss() }
+                    b.root.setOnClickListener { host.goToPage(row.item.pageIndex); dismiss() }
+                    b.btnRowDelete.setOnClickListener { host.removeAnnotation(row.item); dismiss() }
                 }
             }
         }

@@ -27,7 +27,7 @@ class PdfRepository(
         val existing = documentDao.getByHash(hash)
         return if (existing != null) {
             documentDao.updateLocation(hash, uri, displayName, System.currentTimeMillis())
-            existing.copy(lastUri = uri, displayName = displayName, pageCount = pageCount)
+            existing.copy(lastUri = uri, displayName = displayName, pageCount = pageCount, isHidden = false)
         } else {
             val fresh = PdfDocumentEntity(
                 fileHash = hash,
@@ -46,7 +46,7 @@ class PdfRepository(
     }
 
     suspend fun setStarred(hash: String, starred: Boolean) = documentDao.setStarred(hash, starred)
-    suspend fun deleteDocument(hash: String) = documentDao.deleteByHash(hash)
+    suspend fun hideFromRecents(hash: String) = documentDao.hide(hash)
     suspend fun upsertDocumentRaw(doc: PdfDocumentEntity) = documentDao.upsert(doc)
 
     fun observeBookmarks(hash: String): Flow<List<BookmarkEntity>> = bookmarkDao.observeForDoc(hash)

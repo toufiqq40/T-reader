@@ -37,6 +37,7 @@ object BackupManager {
                             put("lastPage", d.lastPage)
                             put("isStarred", d.isStarred)
                             put("lastOpenedAt", d.lastOpenedAt)
+                            put("isHidden", d.isHidden)
                         })
                     }
                 })
@@ -98,7 +99,8 @@ object BackupManager {
                             pageCount = o.optInt("pageCount", 1),
                             lastPage = o.optInt("lastPage", 0),
                             isStarred = o.optBoolean("isStarred", false),
-                            lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis())
+                            lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis()),
+                            isHidden = o.optBoolean("isHidden", false)
                         )
                     )
                 }
@@ -109,6 +111,7 @@ object BackupManager {
                 val o = bmArr.getJSONObject(i)
                 val hash = o.getString("fileHash")
                 val page = o.getInt("pageIndex")
+                if (repo.getDocument(hash) == null) continue
                 if (repo.getBookmarks(hash).none { it.pageIndex == page }) {
                     repo.insertBookmark(
                         BookmarkEntity(
@@ -127,7 +130,18 @@ object BackupManager {
                 val hash = o.getString("fileHash")
                 val page = o.getInt("pageIndex")
                 val created = o.optLong("createdAt", System.currentTimeMillis())
-                if (repo.getAnnotations(hash).none { it.pageIndex == page && it.createdAt == created }) {
+                if (repo.getDocument(hash) == null) continue
+                val sticky = o.optBoolean("isStickyNote", false)
+                val l = o.getDouble("left").toFloat()
+                val t = o.getDouble("top").toFloat()
+                val r = o.getDouble("right").toFloat()
+                val b = o.getDouble("bottom").toFloat()
+                val duplicate = repo.getAnnotations(hash).any {
+                    it.pageIndex == page && it.createdAt == created && it.isStickyNote == sticky &&
+                        (sticky || (kotlin.math.abs(it.left - l) < 0.001f && kotlin.math.abs(it.top - t) < 0.001f &&
+                            kotlin.math.abs(it.right - r) < 0.001f && kotlin.math.abs(it.bottom - b) < 0.001f))
+                }
+                if (!duplicate) {
                     repo.insertAnnotation(
                         AnnotationEntity(
                             fileHash = hash,

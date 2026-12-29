@@ -38,13 +38,34 @@
             android:contentDescription="Reading mode"
             android:src="@drawable/ic_dark_mode" />
 
-        <ImageButton
-            android:id="@+id/btnRotate"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Auto-rotate toggle"
-            android:src="@drawable/ic_rotate" />
+        <!-- Circular Indexing Progress Ring with % inside -->
+        <FrameLayout
+            android:id="@+id/indexProgressGroup"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="6dp"
+            android:visibility="gone">
+
+            <ProgressBar
+                android:id="@+id/progressIndexCircle"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:indeterminate="false"
+                android:max="100"
+                android:progress="0"
+                android:progressDrawable="@drawable/progress_circle_index" />
+
+            <TextView
+                android:id="@+id/tvIndexPercent"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:text="0%"
+                android:textColor="@color/text_primary"
+                android:textSize="8sp"
+                android:textStyle="bold" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/tvZoomReset"
@@ -372,6 +393,23 @@
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone" />
+
+        <!-- Floating Rotate Suggestion Button (shows when phone tilts while locked) -->
+        <ImageButton
+            android:id="@+id/btnFloatingRotate"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_gravity="bottom|end"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="18dp"
+            android:background="@drawable/bg_fab_rotate"
+            android:contentDescription="Rotate screen"
+            android:elevation="10dp"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_rotate"
+            android:visibility="gone"
+            app:tint="@color/text_primary" />
 
         <!-- Loading Indicator -->
         <LinearLayout

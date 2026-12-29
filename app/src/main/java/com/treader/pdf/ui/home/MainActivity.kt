@@ -17,7 +17,9 @@ import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ActivityMainBinding
 import com.treader.pdf.ui.reader.ReaderActivity
 import com.treader.pdf.ui.settings.SettingsActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -55,7 +57,7 @@ class MainActivity : AppCompatActivity() {
                         when (item.itemId) {
                             1 -> openRecentDocument(doc)
                             2 -> lifecycleScope.launch { repo.setStarred(doc.fileHash, !doc.isStarred) }
-                            3 -> lifecycleScope.launch { repo.deleteDocument(doc.fileHash) }
+                            3 -> lifecycleScope.launch { repo.hideFromRecents(doc.fileHash) }
                         }
                         true
                     }
@@ -138,13 +140,17 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val uri = Uri.parse(doc.lastUri)
-        val canRead = try {
-            contentResolver.openInputStream(uri)?.use { true } ?: false
-        } catch (_: Exception) {
-            false
+        lifecycleScope.launch {
+            val canRead = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { true } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (canRead) launchReader(uri)
+            else Toast.makeText(this@MainActivity, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
         }
-        if (canRead) launchReader(uri)
-        else Toast.makeText(this, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
     }
 
     private fun launchReader(uri: Uri) {

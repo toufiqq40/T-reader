@@ -8,22 +8,12 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.treader.pdf.R
 import com.treader.pdf.databinding.SheetReaderMenuBinding
 
-class ReaderMenuBottomSheet(
-    private val docTitle: String,
-    private val docMeta: String,
-    private val isStarred: Boolean,
-    private val isCurrentPageBookmarked: Boolean,
-    private val onToggleStar: () -> Unit,
-    private val onViewSettings: () -> Unit,
-    private val onPages: () -> Unit,
-    private val onBookmarksAndToc: () -> Unit,
-    private val onCommentList: () -> Unit,
-    private val onToggleBookmark: () -> Unit
-) : BottomSheetDialogFragment() {
+class ReaderMenuBottomSheet : BottomSheetDialogFragment() {
 
+    private val host get() = requireActivity() as ReaderSheetHost
     private var _binding: SheetReaderMenuBinding? = null
     private val binding get() = _binding!!
-    private var starred = isStarred
+    private var starred = false
 
     override fun getTheme(): Int = R.style.TReaderBottomSheet
 
@@ -33,23 +23,29 @@ class ReaderMenuBottomSheet(
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        binding.tvMenuTitle.text = docTitle
-        binding.tvMenuMeta.text = docMeta
+        // Restored after the screen was recreated: the document is still loading, so close
+        if (savedInstanceState != null) {
+            dismissAllowingStateLoss()
+            return
+        }
+        starred = host.sheetStarred
+        binding.tvMenuTitle.text = host.sheetTitle
+        binding.tvMenuMeta.text = host.sheetMeta
         updateStarIcon()
 
         binding.btnMenuStar.setOnClickListener {
             starred = !starred
             updateStarIcon()
-            onToggleStar()
+            host.toggleStar()
         }
 
-        binding.tvAddBookmarkLabel.text = if (isCurrentPageBookmarked) "Remove bookmark" else "Add bookmark"
+        binding.tvAddBookmarkLabel.text = if (host.sheetPageBookmarked) "Remove bookmark" else "Add bookmark"
 
-        binding.rowViewSettings.setOnClickListener { dismiss(); onViewSettings() }
-        binding.rowPages.setOnClickListener { dismiss(); onPages() }
-        binding.rowBookmarksToc.setOnClickListener { dismiss(); onBookmarksAndToc() }
-        binding.rowCommentList.setOnClickListener { dismiss(); onCommentList() }
-        binding.rowAddBookmark.setOnClickListener { dismiss(); onToggleBookmark() }
+        binding.rowViewSettings.setOnClickListener { val h = host; dismiss(); h.showViewSettings() }
+        binding.rowPages.setOnClickListener { val h = host; dismiss(); h.showPagePicker() }
+        binding.rowBookmarksToc.setOnClickListener { val h = host; dismiss(); h.showIndex(0) }
+        binding.rowCommentList.setOnClickListener { val h = host; dismiss(); h.showIndex(2) }
+        binding.rowAddBookmark.setOnClickListener { val h = host; dismiss(); h.toggleBookmark() }
     }
 
     private fun updateStarIcon() {
