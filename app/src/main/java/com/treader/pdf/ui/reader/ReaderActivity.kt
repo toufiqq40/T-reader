@@ -68,6 +68,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private var currentPage = 0
     private var readingMode = ReadingMode.NORMAL
+    private var currentZoomPct = 100
     private var activeColorHex = "#FFEA00"
     private var opacityPct = 60
     private var barsVisible = true
@@ -381,12 +382,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             binding.rvPages.scrollState != RecyclerView.SCROLL_STATE_IDLE
         }
         binding.zoomLayout.onZoomChanged = { scale ->
-            if (scale > 1.05f) {
-                binding.tvZoomReset.text = "${(scale * 100).toInt()}% ↺"
-                binding.tvZoomReset.visibility = View.VISIBLE
-            } else {
-                binding.tvZoomReset.visibility = View.GONE
-            }
+            currentZoomPct = (scale * 100).toInt()
             if (selPageIdx >= 0) positionSelectionBar()
         }
         binding.zoomLayout.onZoomSettled = { scale ->
@@ -398,7 +394,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         binding.zoomLayout.onVerticalFling = { vy ->
             binding.rvPages.fling(0, vy)
         }
-        binding.tvZoomReset.setOnClickListener { binding.zoomLayout.resetZoom() }
 
         binding.rvPages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
@@ -551,7 +546,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             clearActiveSelection()
             if (p >= 0) beginCommentInput(p, anchor.first, anchor.second, snip)
         }
-        binding.btnSelClose.setOnClickListener { clearActiveSelection() }
+        binding.btnSelCloseIcon.setOnClickListener { clearActiveSelection() }
+        binding.btnSelHighlightIcon.setOnClickListener { binding.btnSelHighlight.performClick() }
+        binding.btnSelCopyIcon.setOnClickListener { binding.btnSelCopy.performClick() }
+        binding.btnSelNoteIcon.setOnClickListener { binding.btnSelNote.performClick() }
 
         // Highlight colors + opacity slider
         val dots = listOf(
@@ -898,6 +896,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         isStarred = !isStarred
         val starred = isStarred
         lifecycleScope.launch { repo.setStarred(fileHash, starred) }
+    }
+
+    override val sheetZoomPercent: Int get() = currentZoomPct
+
+    override fun resetZoom() {
+        binding.zoomLayout.resetZoom()
     }
 
     override fun showViewSettings() = showReadingModeDialog()

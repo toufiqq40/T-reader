@@ -37,6 +37,10 @@ object TextSelection {
     fun handleCapsuleHeight(wordHeight: Float, minHeight: Float): Float =
         max(wordHeight, minHeight)
 
+    /** Which selection caret (start or end) a finger position is closer to, horizontally. */
+    fun isStartHandleNear(fingerX: Float, startCaretX: Float, endCaretX: Float): Boolean =
+        abs(fingerX - startCaretX) <= abs(fingerX - endCaretX)
+
     /**
      * Top edge of the magnifier loupe shown while dragging a selection handle. Preferred above
      * the caret; if that would leave the page, the loupe drops below the caret instead. Always

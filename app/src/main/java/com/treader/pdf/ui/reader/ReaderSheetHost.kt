@@ -10,6 +10,7 @@ interface ReaderSheetHost {
     val sheetMeta: String
     val sheetStarred: Boolean
     val sheetPageBookmarked: Boolean
+    val sheetZoomPercent: Int
     val sheetToc: List<TocNode>
     val sheetBookmarks: List<BookmarkEntity>
     val sheetAnnotations: List<AnnotationEntity>
@@ -20,6 +21,7 @@ interface ReaderSheetHost {
     fun showIndex(tab: Int)
     fun showMenu()
     fun toggleBookmark()
+    fun resetZoom()
     fun goToPage(pageIndex: Int)
     fun goToSection(pageIndex: Int, top: Float)
     fun removeBookmark(bookmark: BookmarkEntity)

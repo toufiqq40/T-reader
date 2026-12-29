@@ -53,6 +53,16 @@ class PdfPageView @JvmOverloads constructor(
     private var loupeAnchorX = 0f
     private var loupeAnchorY = 0f
     private val loupeRect = RectF()
+    // Long-press selection gesture state. Acrobat behaviour: the moment a long-pressed word's
+    // selection lands while the finger is still down, the nearest handle drag begins, so the
+    // user can keep sliding to extend the selection. Releasing the finger after a long press
+    // must NOT be treated as a "tap away" that clears the selection.
+    private var gestureLongPressed = false
+    private var fingerDown = false
+    private var lastFingerX = 0f
+    private var lastFingerY = 0f
+    private var pendingLongPressDrag = false
+    private var loupeActive = false
 
     // ---- Cached drawing geometry -------------------------------------------------------------
     // onDraw used to rebuild union Paths (Path.op) and parse colours for every highlight on
@@ -188,6 +198,7 @@ class PdfPageView @JvmOverloads constructor(
             }
 
             override fun onLongPress(e: MotionEvent) {
+                gestureLongPressed = true
                 if (highlightMode || width <= 0 || height <= 0) return
                 // Hold & drag existing sticky note bubble
                 val hitNote = findNoteBubbleAt(e.x, e.y)
@@ -206,6 +217,7 @@ class PdfPageView @JvmOverloads constructor(
                 }
                 if (commentPlacementMode) return
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                pendingLongPressDrag = true
                 onLongPressSelect?.invoke(
                     (e.x / width).coerceIn(0f, 1f),
                     (e.y / height).coerceIn(0f, 1f)
@@ -254,9 +266,16 @@ class PdfPageView @JvmOverloads constructor(
         searchRects = matches
         pageWords = words
         if (selectedRange != null && words.isNotEmpty()) {
-            selStartIdx = selectedRange.first.coerceIn(0, words.lastIndex)
-            selEndIdx = selectedRange.second.coerceIn(selStartIdx, words.lastIndex)
-        } else {
+            if (!draggingHandle) {
+                selStartIdx = selectedRange.first.coerceIn(0, words.lastIndex)
+                selEndIdx = selectedRange.second.coerceIn(selStartIdx, words.lastIndex)
+            } else {
+                // Rebind mid handle-drag (e.g. the long-press word list arriving while the
+                // user is already sliding): keep the live drag range, just clamp it.
+                selStartIdx = selStartIdx.coerceIn(0, words.lastIndex)
+                selEndIdx = selEndIdx.coerceIn(selStartIdx, words.lastIndex)
+            }
+        } else if (!draggingHandle) {
             selStartIdx = -1
             selEndIdx = -1
         }
@@ -264,6 +283,12 @@ class PdfPageView @JvmOverloads constructor(
 
         pathsDirty = true
         rebuildSelectionCache()
+        // Long-press slide (Acrobat): if the finger is still down from the press that
+        // requested this selection, go straight into handle-drag mode at the nearer caret.
+        if (pendingLongPressDrag && fingerDown && !draggingHandle && selStartIdx >= 0) {
+            pendingLongPressDrag = false
+            beginHandleDragFromFinger()
+        }
         if (aspectChanged) requestLayout()
         invalidate()
     }
@@ -477,8 +502,8 @@ class PdfPageView @JvmOverloads constructor(
             endWordViewRect?.let { drawHandle(canvas, it, isStart = false) }
         }
 
-        // Acrobat-style magnifier loupe while a handle is being dragged
-        if (draggingHandle) drawLoupe(canvas)
+        // Acrobat-style magnifier loupe while a handle is being dragged (only once moving)
+        if (draggingHandle && loupeActive) drawLoupe(canvas)
 
         // Pending comment icon (draggable anywhere before saving!)
         pendingNotePoint?.let { (nx, ny) ->
@@ -553,13 +578,40 @@ class PdfPageView @JvmOverloads constructor(
         grabDy = event.y - edgeRect.centerY()
         fixedIdx = if (isStart) selEndIdx else selStartIdx
         draggingHandle = true
+        loupeActive = false
         loupeAnchorX = if (isStart) edgeRect.left else edgeRect.right
         loupeAnchorY = edgeRect.centerY()
         onSelectionDragStateChanged?.invoke(true)
         return true
     }
 
+    /**
+     * Begins a handle drag at whichever caret the finger is closer to. Used when a long-press
+     * selection lands while the finger is still down, so sliding extends the selection
+     * immediately (Acrobat-style) instead of requiring lift + re-grab of a capsule.
+     */
+    private fun beginHandleDragFromFinger() {
+        val startRect = startWordViewRect ?: return
+        val endRect = endWordViewRect ?: return
+        if (selStartIdx < 0 || selEndIdx < selStartIdx || width <= 0) return
+        val isStart = TextSelection.isStartHandleNear(lastFingerX, startRect.left, endRect.right)
+        draggingIsStart = isStart
+        val edgeRect = if (isStart) startRect else endRect
+        val caretX = if (isStart) edgeRect.left else edgeRect.right
+        grabDx = lastFingerX - caretX
+        grabDy = lastFingerY - edgeRect.centerY()
+        fixedIdx = if (isStart) selEndIdx else selStartIdx
+        draggingHandle = true
+        loupeActive = false
+        loupeAnchorX = caretX
+        loupeAnchorY = edgeRect.centerY()
+        parent?.requestDisallowInterceptTouchEvent(true)
+        onSelectionDragStateChanged?.invoke(true)
+        invalidate()
+    }
+
     private fun dragHandle(event: MotionEvent) {
+        loupeActive = true
         val targetX = event.x - grabDx
         val targetY = event.y - grabDy
         // The loupe follows the finger target even while the caret stays on the same word.
@@ -657,6 +709,10 @@ class PdfPageView @JvmOverloads constructor(
         cancel.recycle()
         val wasDraggingHandle = draggingHandle
         draggingHandle = false
+        loupeActive = false
+        fingerDown = false
+        gestureLongPressed = false
+        pendingLongPressDrag = false
         if (wasDraggingHandle) onSelectionDragStateChanged?.invoke(false)
         draggingNoteAnn = null
         draggingPendingNote = false
@@ -676,9 +732,24 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            multiTouch = false
-            tapHandled = false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                multiTouch = false
+                tapHandled = false
+                fingerDown = true
+                gestureLongPressed = false
+                pendingLongPressDrag = false
+                lastFingerX = event.x
+                lastFingerY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                lastFingerX = event.x
+                lastFingerY = event.y
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                fingerDown = false
+                pendingLongPressDrag = false
+            }
         }
         // A second finger means pinch zoom: cancel everything, keep the current selection
         if (event.pointerCount > 1) {
@@ -760,6 +831,8 @@ class PdfPageView @JvmOverloads constructor(
                 MotionEvent.ACTION_MOVE -> dragHandle(event)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     draggingHandle = false
+                    loupeActive = false
+                    gestureLongPressed = false
                     parent?.requestDisallowInterceptTouchEvent(false)
                     onSelectionDragStateChanged?.invoke(false)
                     invalidate() // dismisses the loupe
@@ -868,13 +941,17 @@ class PdfPageView @JvmOverloads constructor(
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                // Releasing after a long press is not a "tap away": Acrobat keeps the
+                // selection (and its handles) when the finger lifts.
+                val wasLongPress = gestureLongPressed
+                gestureLongPressed = false
                 if (abs(event.x - downTouchX) < dp(12f) && abs(event.y - downTouchY) < dp(12f)) {
                     val hit = hitTest(event.x, event.y)
                     if (hit != null) {
                         onAnnotationTapped?.invoke(hit)
                         return true
                     }
-                    if (selStartIdx >= 0) {
+                    if (selStartIdx >= 0 && !wasLongPress) {
                         tapHandled = true
                         onSelectionCleared?.invoke()
                         return true
