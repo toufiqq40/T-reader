@@ -44,9 +44,41 @@ class PdfPageView @JvmOverloads constructor(
     private var selEndIdx: Int = -1
     // Handle drag: the other end stays fixed, so the two ends may cross freely
     private var draggingHandle = false
+    private var draggingIsStart = true
     private var fixedIdx = -1
     private var grabDx = 0f
     private var grabDy = 0f
+    // While the auto-zoom-on-grab animation runs, the finger's *local* coordinates shift even
+    // if the finger is still, so grab offsets are re-anchored from the last touch point and
+    // the selection itself is not updated until the zoom lands (see onHandleDragStarted).
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var reanchoringForZoom = false
+    private val reanchorRunnable = Runnable {
+        if (draggingHandle) reanchorGrab(lastTouchX, lastTouchY)
+        reanchoringForZoom = false
+    }
+
+    // ---- Cached drawing geometry -------------------------------------------------------------
+    // onDraw used to rebuild union Paths (Path.op) and parse colours for every highlight on
+    // every frame — including every frame of a pinch/scroll. Paths/colours are now built once
+    // per data/size change and reused by onDraw.
+    private var pathsDirty = true
+    private var cachedHighlightPaths: List<Path> = emptyList()
+    private var cachedHighlightPaintColors: List<Int> = emptyList()
+    private var cachedActivePaths: List<Path> = emptyList()
+    // (x, y, selected) view-space anchors for the small note bubbles on commented highlights
+    private var cachedCommentAnchors: List<Triple<Float, Float, Boolean>> = emptyList()
+    private var cachedSearchViewRects: List<Pair<RectF, Boolean>> = emptyList()
+    private var cachedSelectionLines: List<RectF> = emptyList()
+    private var cachedSelectionPath: Path? = null
+    private var startWordViewRect: RectF? = null
+    private var endWordViewRect: RectF? = null
+    private val pageDestRect = RectF()
+    private val parsedColorCache = mutableMapOf<String, Int>()
+    private var bgColor: Int = Color.WHITE
+    private val searchCurrentColor = Color.argb(170, 250, 15, 0)
+    private val searchOtherColor = Color.argb(120, 255, 159, 28)
     private var tapHandled = false
     private var multiTouch = false
     private var highlightGroups: List<List<AnnotationEntity>> = emptyList()
@@ -55,7 +87,9 @@ class PdfPageView @JvmOverloads constructor(
     private var dragNoteX: Float = 0f
     private var dragNoteY: Float = 0f
 
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    // FILTER_BITMAP keeps scaled pages smooth; DITHER_FLAG is deliberately gone — it speckles
+    // gradients/photos and slightly roughens thin diagram strokes and formula rules.
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val multiplyXfer = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val activeHighlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,6 +103,10 @@ class PdfPageView @JvmOverloads constructor(
         style = Paint.Style.FILL
     }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1A73E8") }
+    private val handleOutlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+    }
     private val noteFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#FFD60A")
         style = Paint.Style.FILL
@@ -100,6 +138,8 @@ class PdfPageView @JvmOverloads constructor(
     var onSelectionUpdated: ((text: String, lineRects: List<RectF>, startPt: Pair<Float, Float>) -> Unit)? = null
     var onSelectionCleared: (() -> Unit)? = null
     var onSelectionRangeChanged: ((start: Int, end: Int) -> Unit)? = null
+    /** Fired when a handle is grabbed; returns true if the host zoomed the page to the handle. */
+    var onHandleDragStarted: ((rawX: Float, rawY: Float) -> Boolean)? = null
     var onCommentPlaced: ((nx: Float, ny: Float) -> Unit)? = null
     var onCommentMoved: ((AnnotationEntity, nx: Float, ny: Float) -> Unit)? = null
     var onPendingNoteMoved: ((nx: Float, ny: Float) -> Unit)? = null
@@ -191,7 +231,8 @@ class PdfPageView @JvmOverloads constructor(
         matches: List<Pair<RectF, Boolean>>,
         words: List<WordToken>,
         selectedRange: Pair<Int, Int>?,
-        pendingNote: Pair<Float, Float>? = null
+        pendingNote: Pair<Float, Float>? = null,
+        highlightGroupsOverride: List<List<AnnotationEntity>>? = null
     ) {
         val nextAspect = if (bmp != null && bmp.width > 0) {
             bmp.height.toFloat() / bmp.width.toFloat()
@@ -200,16 +241,12 @@ class PdfPageView @JvmOverloads constructor(
         val aspectChanged = abs(nextAspect - aspectRatio) > 0.02f
         aspectRatio = nextAspect
         bitmap = bmp
-        readingMode = mode
-        // Use fuller alpha on light paper with MULTIPLY so yellow is rich & vibrant
-        highlightAlpha = if (mode == ReadingMode.INVERTED_DARK) {
-            ((opacityPct.coerceIn(25, 95) / 100f) * 145f).toInt()
-        } else {
-            ((opacityPct.coerceIn(25, 95) / 100f) * 255f).toInt().coerceIn(85, 255)
-        }
-        bitmapPaint.colorFilter = mode.createColorFilter()
+        applyReadingAppearance(mode, opacityPct)
         annotations = pageAnnotations
-        highlightGroups = TextSelection.groupHighlights(pageAnnotations.filter { !it.isStickyNote })
+        // The adapter caches groups per page (grouping sorts a copy on every bind otherwise);
+        // compute here only when no cached groups were supplied.
+        highlightGroups = highlightGroupsOverride
+            ?: TextSelection.groupHighlights(pageAnnotations.filter { !it.isStickyNote })
         activeAnnotationId = selectedAnnotationId
         searchRects = matches
         pageWords = words
@@ -222,8 +259,51 @@ class PdfPageView @JvmOverloads constructor(
         }
         pendingNotePoint = pendingNote
 
+        pathsDirty = true
+        rebuildSelectionCache()
         if (aspectChanged) requestLayout()
         invalidate()
+    }
+
+    /** Lightweight reading-mode/opacity update: repaints this page without re-rendering it. */
+    fun setReadingAppearance(mode: ReadingMode, opacityPct: Int) {
+        applyReadingAppearance(mode, opacityPct)
+        pathsDirty = true
+        invalidate()
+    }
+
+    fun setActiveAnnotationId(id: Long) {
+        if (activeAnnotationId == id) return
+        activeAnnotationId = id
+        pathsDirty = true
+        invalidate()
+    }
+
+    fun refreshForModeFlags() {
+        invalidate()
+    }
+
+    private fun applyReadingAppearance(mode: ReadingMode, opacityPct: Int) {
+        readingMode = mode
+        // Use fuller alpha on light paper with MULTIPLY so yellow is rich & vibrant
+        highlightAlpha = if (mode == ReadingMode.INVERTED_DARK) {
+            ((opacityPct.coerceIn(25, 95) / 100f) * 145f).toInt()
+        } else {
+            ((opacityPct.coerceIn(25, 95) / 100f) * 255f).toInt().coerceIn(85, 255)
+        }
+        bitmapPaint.colorFilter = mode.createColorFilter()
+        bgColor = if (mode == ReadingMode.INVERTED_DARK) COLOR_DARK_BG else Color.WHITE
+    }
+
+    private fun parseColorCached(hex: String): Int =
+        parsedColorCache.getOrPut(hex) { try { Color.parseColor(hex) } catch (_: Exception) { Color.YELLOW } }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw || h != oldh) {
+            pathsDirty = true
+            pageDestRect.set(0f, 0f, w.toFloat(), h.toFloat())
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -241,6 +321,10 @@ class PdfPageView @JvmOverloads constructor(
     /** A single outline for all lines, so overlapping boxes are painted only once. */
     private fun unionPath(rects: List<RectF>): Path {
         val path = Path()
+        if (rects.size == 1) {
+            path.addRect(toView(rects[0]), Path.Direction.CW)
+            return path
+        }
         for (r in rects) {
             val part = Path().apply { addRect(toView(r), Path.Direction.CW) }
             path.op(part, Path.Op.UNION)
@@ -251,47 +335,104 @@ class PdfPageView @JvmOverloads constructor(
     private fun linesOf(group: List<AnnotationEntity>) =
         TextSelection.join(group.map { RectF(it.left, it.top, it.right, it.bottom) })
 
+    /** Paint colour for a highlight group under the current mode/opacity. Cached per rebuild. */
+    private fun highlightPaintColor(baseColor: Int, useMultiply: Boolean): Int =
+        if (useMultiply) {
+            // Blend toward white based on the opacity slider so MULTIPLY yields a crisp,
+            // vibrant highlight while text underneath stays pitch black.
+            val t = (highlightAlpha / 255f).coerceIn(0.3f, 1f)
+            val r = (255 - ((255 - Color.red(baseColor)) * t)).toInt()
+            val g = (255 - ((255 - Color.green(baseColor)) * t)).toInt()
+            val b = (255 - ((255 - Color.blue(baseColor)) * t)).toInt()
+            Color.rgb(r, g, b)
+        } else {
+            Color.argb(highlightAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+        }
+
+    /** Rebuilds every cached path/colour from the current data at the current size. */
+    private fun rebuildPaths() {
+        pathsDirty = false
+        if (width <= 0 || height <= 0) {
+            pathsDirty = true
+            return
+        }
+        pageDestRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        val useMultiply = readingMode != ReadingMode.INVERTED_DARK
+
+        val paths = ArrayList<Path>(highlightGroups.size)
+        val colors = ArrayList<Int>(highlightGroups.size)
+        val active = mutableListOf<Path>()
+        for (group in highlightGroups) {
+            val path = unionPath(linesOf(group))
+            paths.add(path)
+            colors.add(highlightPaintColor(parseColorCached(group.first().colorHex), useMultiply))
+            if (group.any { it.id == activeAnnotationId }) active.add(path)
+        }
+        cachedHighlightPaths = paths
+        cachedHighlightPaintColors = colors
+        cachedActivePaths = active
+        cachedCommentAnchors = highlightGroups.mapNotNull { group ->
+            if (group.none { it.note.isNotBlank() }) null
+            else {
+                val first = linesOf(group).first()
+                Triple(first.right * width, first.top * height, group.any { it.id == activeAnnotationId })
+            }
+        }
+
+        cachedSearchViewRects = searchRects.map { (r, current) ->
+            RectF(r.left * width, r.top * height, r.right * width, r.bottom * height) to current
+        }
+        rebuildSelectionCache()
+    }
+
+    /** Selection overlay + the two handle word-rects, at the current size. */
+    private fun rebuildSelectionCache() {
+        if (selEndIdx < selStartIdx || pageWords.isEmpty()) {
+            cachedSelectionLines = emptyList()
+            cachedSelectionPath = null
+            startWordViewRect = null
+            endWordViewRect = null
+            return
+        }
+        val start = selStartIdx.coerceIn(0, pageWords.lastIndex)
+        val end = selEndIdx.coerceIn(start, pageWords.lastIndex)
+        cachedSelectionLines = TextSelection.lineRects(pageWords, start, end)
+        cachedSelectionPath = if (width > 0 && height > 0) unionPath(cachedSelectionLines) else null
+        // Handles anchor to the edge WORD's own box, not the joined line box: the joined box
+        // is stretched halfway into the next line, which made the caret bars visibly taller
+        // than the selected text (and taller still next to formulas with mixed symbol sizes).
+        startWordViewRect = TextSelection.handleWordRect(pageWords, start)?.let { toView(it) }
+        endWordViewRect = TextSelection.handleWordRect(pageWords, end)?.let { toView(it) }
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        if (pathsDirty) rebuildPaths()
         val bmp = bitmap
         val useMultiply = readingMode != ReadingMode.INVERTED_DARK
 
-        // Isolate PDF bitmap + MULTIPLY highlights inside a layer so black text stays razor sharp!
-        val layerId = if (useMultiply && bmp != null && !bmp.isRecycled) {
-            canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-        } else -1
-
+        // No full-screen saveLayer: the bitmap is drawn first and completely covers the view,
+        // so MULTIPLY highlights blend against its pixels directly. The old saveLayer allocated
+        // a full-size offscreen buffer on every frame (scroll/pinch jank).
         if (bmp != null && !bmp.isRecycled) {
-            canvas.drawBitmap(bmp, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bitmapPaint)
+            canvas.drawBitmap(bmp, null, pageDestRect, bitmapPaint)
         } else {
-            canvas.drawColor(
-                if (readingMode == ReadingMode.INVERTED_DARK) Color.parseColor("#181A1F")
-                else Color.WHITE
-            )
+            canvas.drawColor(bgColor)
         }
 
         // Highlights with Acrobat-style MULTIPLY blending (keeps text pitch black underneath)
-        highlightPaint.xfermode = if (useMultiply) multiplyXfer else null
-        for (group in highlightGroups) {
-            val ann = group.first()
-            val baseColor = try { Color.parseColor(ann.colorHex) } catch (_: Exception) { Color.YELLOW }
-            highlightPaint.color = if (useMultiply) {
-                // Blend toward white slightly based on opacity slider so MULTIPLY yields crisp vibrant highlight
-                val t = (highlightAlpha / 255f).coerceIn(0.3f, 1f)
-                val r = (255 - ((255 - Color.red(baseColor)) * t)).toInt()
-                val g = (255 - ((255 - Color.green(baseColor)) * t)).toInt()
-                val b = (255 - ((255 - Color.blue(baseColor)) * t)).toInt()
-                Color.rgb(r, g, b)
-            } else {
-                Color.argb(highlightAlpha, Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
+        if (cachedHighlightPaths.isNotEmpty()) {
+            highlightPaint.xfermode = if (useMultiply) multiplyXfer else null
+            for (i in cachedHighlightPaths.indices) {
+                highlightPaint.color = cachedHighlightPaintColors.getOrElse(i) { Color.YELLOW }
+                canvas.drawPath(cachedHighlightPaths[i], highlightPaint)
             }
-            canvas.drawPath(unionPath(linesOf(group)), highlightPaint)
+            highlightPaint.xfermode = null
         }
-        highlightPaint.xfermode = null
 
-        // Highlight drag preview inside the same multiply layer
+        // Highlight drag preview (same MULTIPLY treatment)
         dragRect?.let { r ->
-            val baseColor = try { Color.parseColor(activeHighlightColorHex) } catch (_: Exception) { Color.YELLOW }
+            val baseColor = parseColorCached(activeHighlightColorHex)
             previewPaint.xfermode = if (useMultiply) multiplyXfer else null
             previewPaint.color = if (useMultiply) {
                 Color.rgb(Color.red(baseColor), Color.green(baseColor), Color.blue(baseColor))
@@ -302,20 +443,14 @@ class PdfPageView @JvmOverloads constructor(
             previewPaint.xfermode = null
         }
 
-        if (layerId >= 0) {
-            canvas.restoreToCount(layerId)
-        }
-
         // Blue outline around the whole active highlight
-        highlightGroups.filter { g -> g.any { it.id == activeAnnotationId } }.forEach {
-            canvas.drawPath(unionPath(linesOf(it)), activeHighlightStrokePaint)
+        for (path in cachedActivePaths) {
+            canvas.drawPath(path, activeHighlightStrokePaint)
         }
 
         // Search match boxes
-        for ((normRect, isCurrent) in searchRects) {
-            searchPaint.color = if (isCurrent) Color.argb(170, 250, 15, 0)
-            else Color.argb(120, 255, 159, 28)
-            val r = RectF(normRect.left * width, normRect.top * height, normRect.right * width, normRect.bottom * height)
+        for ((r, isCurrent) in cachedSearchViewRects) {
+            searchPaint.color = if (isCurrent) searchCurrentColor else searchOtherColor
             canvas.drawRoundRect(r, dp(2f), dp(2f), searchPaint)
         }
 
@@ -328,20 +463,14 @@ class PdfPageView @JvmOverloads constructor(
                 drawNoteBubble(canvas, bx, by, selected = isDragged || ann.id == activeAnnotationId)
             }
         }
-        for (group in highlightGroups) {
-            if (group.none { it.note.isNotBlank() }) continue
-            val first = linesOf(group).first()
-            drawNoteBubble(
-                canvas, first.right * width, first.top * height,
-                selected = group.any { it.id == activeAnnotationId }, scale = 0.72f
-            )
+        for ((x, y, selected) in cachedCommentAnchors) {
+            drawNoteBubble(canvas, x, y, selected = selected, scale = 0.72f)
         }
 
-        val selected = computeSelectedLineRects()
-        if (selected.isNotEmpty()) {
-            canvas.drawPath(unionPath(selected), selectPaint)
-            drawHandle(canvas, selected.first(), isStart = true)
-            drawHandle(canvas, selected.last(), isStart = false)
+        cachedSelectionPath?.let { path ->
+            canvas.drawPath(path, selectPaint)
+            startWordViewRect?.let { drawHandle(canvas, it, isStart = true) }
+            endWordViewRect?.let { drawHandle(canvas, it, isStart = false) }
         }
 
         // Pending comment icon (draggable anywhere before saving!)
@@ -352,46 +481,84 @@ class PdfPageView @JvmOverloads constructor(
         }
     }
 
-    private fun handleRadius() = dp(8f) / zoomScale().coerceAtLeast(1f)
-
-    private fun drawHandle(canvas: Canvas, line: RectF, isStart: Boolean) {
-        val r = handleRadius()
-        val v = toView(line)
-        val x = if (isStart) v.left else v.right
-        val cx = if (isStart) x - r else x + r
-        val cy = v.bottom + r
-        canvas.drawRect(x - r / 8f, v.top, x + r / 8f, v.bottom, handlePaint)
-        canvas.drawCircle(cx, cy, r, handlePaint)
-        // Square corner that points at the text
-        canvas.drawRect(minOf(x, cx), v.bottom, maxOf(x, cx), cy, handlePaint)
+    companion object {
+        private val COLOR_DARK_BG = Color.parseColor("#181A1F")
     }
 
-    /** Distance from the finger to a handle's drop or caret. */
-    private fun handleDistance(x: Float, y: Float, line: RectF, isStart: Boolean): Float {
+    private fun handleRadius() = dp(8f) / zoomScale().coerceAtLeast(1f)
+
+    /**
+     * Caret bar + teardrop for one selection end. [wordView] is the edge word's own box in
+     * view coordinates, so the bar spans exactly that word's height (top..bottom) — never the
+     * height of its whole (joined) line. The drop sits just below the bar's foot, pointing at
+     * the caret, with a white outline so it stays visible over yellow highlights/dark text.
+     */
+    private fun drawHandle(canvas: Canvas, wordView: RectF, isStart: Boolean) {
+        val zoom = zoomScale().coerceAtLeast(1f)
+        val r = dp(8f) / zoom
+        val edgeX = if (isStart) wordView.left else wordView.right
+        val barHalfW = (dp(1.5f) / zoom).coerceAtLeast(r * 0.16f)
+        // The bar: exactly the selected edge word's height.
+        canvas.drawRect(edgeX - barHalfW, wordView.top, edgeX + barHalfW, wordView.bottom, handlePaint)
+        // Teardrop drop overlapping the foot of the bar, offset outward/down.
+        val out = if (isStart) -1f else 1f
+        val cx = edgeX + out * r * 0.72f
+        val cy = wordView.bottom + r * 0.72f
+        canvas.drawCircle(cx, cy, r, handlePaint)
+        handleOutlinePaint.strokeWidth = dp(1.3f) / zoom
+        canvas.drawCircle(cx, cy, r, handleOutlinePaint)
+    }
+
+    /** Distance from the finger to a handle's drop or caret. [wordView] is in view coords. */
+    private fun handleDistance(x: Float, y: Float, wordView: RectF, isStart: Boolean): Float {
         val r = handleRadius()
-        val v = toView(line)
-        val edge = if (isStart) v.left else v.right
-        val cx = if (isStart) edge - r else edge + r
-        return minOf(hypot(x - cx, y - (v.bottom + r)), hypot(x - edge, y - v.centerY()))
+        val edge = if (isStart) wordView.left else wordView.right
+        val cx = edge + (if (isStart) -1f else 1f) * r * 0.72f
+        val cy = wordView.bottom + r * 0.72f
+        return minOf(hypot(x - cx, y - cy), hypot(x - edge, y - wordView.centerY()))
+    }
+
+    /** Recomputes grab offsets from a touch point against the moving edge's current word. */
+    private fun reanchorGrab(touchX: Float, touchY: Float) {
+        val idx = if (draggingIsStart) selStartIdx else selEndIdx
+        val wordView = (if (draggingIsStart) startWordViewRect else endWordViewRect) ?: return
+        if (idx < 0 || pageWords.isEmpty()) return
+        grabDx = touchX - (if (draggingIsStart) wordView.left else wordView.right)
+        grabDy = touchY - wordView.centerY()
     }
 
     private fun startHandleDrag(event: MotionEvent): Boolean {
-        val lines = computeSelectedLineRects()
-        if (lines.isEmpty()) return false
-        val toStart = handleDistance(event.x, event.y, lines.first(), true)
-        val toEnd = handleDistance(event.x, event.y, lines.last(), false)
+        val startRect = startWordViewRect ?: return false
+        val endRect = endWordViewRect ?: return false
+        if (selStartIdx < 0 || selEndIdx < selStartIdx) return false
+        val toStart = handleDistance(event.x, event.y, startRect, true)
+        val toEnd = handleDistance(event.x, event.y, endRect, false)
         if (minOf(toStart, toEnd) > dp(26f) / zoomScale().coerceAtLeast(1f)) return false
         val isStart = toStart < toEnd
-        val line = toView(if (isStart) lines.first() else lines.last())
+        draggingIsStart = isStart
         // Remember where the finger is relative to the text, so the selection does not jump
-        grabDx = event.x - (if (isStart) line.left else line.right)
-        grabDy = event.y - line.centerY()
+        val edgeRect = if (isStart) startRect else endRect
+        grabDx = event.x - (if (isStart) edgeRect.left else edgeRect.right)
+        grabDy = event.y - edgeRect.centerY()
         fixedIdx = if (isStart) selEndIdx else selStartIdx
         draggingHandle = true
+        // Zoom the page into the handle so the word being grabbed is easy to see. If the host
+        // actually started a zoom animation, hold selection updates (re-anchoring the grab
+        // offset) until it lands, otherwise the changing scale would make the caret jump.
+        val zoomStarted = onHandleDragStarted?.invoke(event.rawX, event.rawY) == true
+        if (zoomStarted) {
+            reanchoringForZoom = true
+            removeCallbacks(reanchorRunnable)
+            postDelayed(reanchorRunnable, 320L)
+        }
         return true
     }
 
     private fun dragHandle(event: MotionEvent) {
+        if (reanchoringForZoom) {
+            reanchorGrab(event.x, event.y)
+            return
+        }
         val index = TextSelection.nearestWord(
             pageWords,
             (event.x - grabDx) / width.coerceAtLeast(1),
@@ -404,6 +571,7 @@ class PdfPageView @JvmOverloads constructor(
         if (start == selStartIdx && end == selEndIdx) return
         selStartIdx = start
         selEndIdx = end
+        rebuildSelectionCache()
         performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
         onSelectionRangeChanged?.invoke(start, end)
@@ -416,6 +584,8 @@ class PdfPageView @JvmOverloads constructor(
         longPressDetector.onTouchEvent(cancel)
         cancel.recycle()
         draggingHandle = false
+        reanchoringForZoom = false
+        removeCallbacks(reanchorRunnable)
         draggingNoteAnn = null
         draggingPendingNote = false
         dragRect = null
@@ -434,6 +604,12 @@ class PdfPageView @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.pointerCount == 1 &&
+            (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE)
+        ) {
+            lastTouchX = event.x
+            lastTouchY = event.y
+        }
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             multiTouch = false
             tapHandled = false
@@ -517,8 +693,14 @@ class PdfPageView @JvmOverloads constructor(
             when (event.actionMasked) {
                 MotionEvent.ACTION_MOVE -> dragHandle(event)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val wasReanchoring = reanchoringForZoom
                     draggingHandle = false
+                    reanchoringForZoom = false
+                    removeCallbacks(reanchorRunnable)
                     parent?.requestDisallowInterceptTouchEvent(false)
+                    // If the finger lifted mid-zoom-animation the grab was never applied;
+                    // settle offsets once so a final emit uses the landed scale.
+                    if (wasReanchoring) reanchorGrab(lastTouchX, lastTouchY)
                     emitSelection()
                 }
                 else -> Unit
@@ -552,7 +734,8 @@ class PdfPageView @JvmOverloads constructor(
                     dragRect = null
                     invalidate()
                     parent?.requestDisallowInterceptTouchEvent(false)
-                    if (finalRect != null && finalRect.width() > dp(10f) && finalRect.height() > dp(8f) && width > 0 && height > 0) {
+                    // A cancelled drag (system/pinch takeover) must not create a highlight
+                    if (event.actionMasked == MotionEvent.ACTION_UP && finalRect != null && finalRect.width() > dp(10f) && finalRect.height() > dp(8f) && width > 0 && height > 0) {
                         onHighlightCreated?.invoke(
                             RectF(
                                 (finalRect.left / width).coerceIn(0f, 1f),

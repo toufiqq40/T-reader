@@ -2,12 +2,13 @@ name: Build T-reader APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, "arena/**" ]
+  pull_request:
   workflow_dispatch:
 
 jobs:
   build:
-    name: Compile Android APK
+    name: Test + Compile Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -25,8 +26,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Run unit tests and build debug APK
+        run: |
+          set +e
+          set -o pipefail
+          gradle testDebugUnitTest assembleDebug --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Surface compiler/test errors as step annotations (visible without raw logs)
+            grep -E "^e: |error:|FAILED|What went wrong" "$RUNNER_TEMP/build.log" | head -n 60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

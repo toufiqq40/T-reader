@@ -106,59 +106,70 @@ object BackupManager {
                 }
             }
 
+            // Fetch existing rows ONCE and batch the inserts: the old loop ran a DB query
+            // per bookmark/annotation (O(n^2) on import) plus one transaction per row.
+            val knownHashes = repo.getAllDocuments().map { it.fileHash }.toMutableSet()
+            val bookmarkPages = repo.getAllBookmarks()
+                .groupBy({ it.fileHash }, { it.pageIndex }).mapValues { it.value.toMutableSet() }.toMutableMap()
+            val existingAnns = repo.getAllAnnotations()
+                .groupBy { it.fileHash }.mapValues { it.value.toMutableList() }.toMutableMap()
+
             val bmArr = root.optJSONArray("bookmarks") ?: JSONArray()
+            val bookmarksToInsert = mutableListOf<BookmarkEntity>()
             for (i in 0 until bmArr.length()) {
                 val o = bmArr.getJSONObject(i)
                 val hash = o.getString("fileHash")
                 val page = o.getInt("pageIndex")
-                if (repo.getDocument(hash) == null) continue
-                if (repo.getBookmarks(hash).none { it.pageIndex == page }) {
-                    repo.insertBookmark(
-                        BookmarkEntity(
-                            fileHash = hash,
-                            pageIndex = page,
-                            label = o.optString("label", "Page ${page + 1}"),
-                            createdAt = o.optLong("createdAt", System.currentTimeMillis())
-                        )
+                if (hash !in knownHashes) continue
+                val pages = bookmarkPages.getOrPut(hash) { mutableSetOf() }
+                if (page in pages) continue
+                pages.add(page)
+                bookmarksToInsert.add(
+                    BookmarkEntity(
+                        fileHash = hash,
+                        pageIndex = page,
+                        label = o.optString("label", "Page ${page + 1}"),
+                        createdAt = o.optLong("createdAt", System.currentTimeMillis())
                     )
-                }
+                )
             }
+            if (bookmarksToInsert.isNotEmpty()) repo.insertBookmarks(bookmarksToInsert)
 
             val anArr = root.optJSONArray("annotations") ?: JSONArray()
+            val annotationsToInsert = mutableListOf<AnnotationEntity>()
             for (i in 0 until anArr.length()) {
                 val o = anArr.getJSONObject(i)
                 val hash = o.getString("fileHash")
                 val page = o.getInt("pageIndex")
                 val created = o.optLong("createdAt", System.currentTimeMillis())
-                if (repo.getDocument(hash) == null) continue
+                if (hash !in knownHashes) continue
                 val sticky = o.optBoolean("isStickyNote", false)
                 val l = o.getDouble("left").toFloat()
                 val t = o.getDouble("top").toFloat()
                 val r = o.getDouble("right").toFloat()
                 val b = o.getDouble("bottom").toFloat()
-                val duplicate = repo.getAnnotations(hash).any {
+                val known = existingAnns.getOrPut(hash) { mutableListOf() }
+                val duplicate = known.any {
                     it.pageIndex == page && it.createdAt == created && it.isStickyNote == sticky &&
                         (sticky || (kotlin.math.abs(it.left - l) < 0.001f && kotlin.math.abs(it.top - t) < 0.001f &&
                             kotlin.math.abs(it.right - r) < 0.001f && kotlin.math.abs(it.bottom - b) < 0.001f))
                 }
                 if (!duplicate) {
-                    repo.insertAnnotation(
-                        AnnotationEntity(
-                            fileHash = hash,
-                            pageIndex = page,
-                            left = o.getDouble("left").toFloat(),
-                            top = o.getDouble("top").toFloat(),
-                            right = o.getDouble("right").toFloat(),
-                            bottom = o.getDouble("bottom").toFloat(),
-                            colorHex = o.optString("colorHex", "#FFEA00"),
-                            snippet = o.optString("snippet", ""),
-                            note = o.optString("note", ""),
-                            isStickyNote = o.optBoolean("isStickyNote", false),
-                            createdAt = created
-                        )
+                    val ann = AnnotationEntity(
+                        fileHash = hash,
+                        pageIndex = page,
+                        left = l, top = t, right = r, bottom = b,
+                        colorHex = o.optString("colorHex", "#FFEA00"),
+                        snippet = o.optString("snippet", ""),
+                        note = o.optString("note", ""),
+                        isStickyNote = sticky,
+                        createdAt = created
                     )
+                    known.add(ann)
+                    annotationsToInsert.add(ann)
                 }
             }
+            if (annotationsToInsert.isNotEmpty()) repo.insertAnnotations(annotationsToInsert)
 
             BackupResult(docsArr.length(), bmArr.length(), anArr.length())
         }

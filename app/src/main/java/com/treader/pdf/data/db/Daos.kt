@@ -51,6 +51,9 @@ interface BookmarkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(bookmarks: List<BookmarkEntity>)
+
     @Update
     suspend fun update(bookmark: BookmarkEntity)
 
@@ -71,6 +74,10 @@ interface AnnotationDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(annotation: AnnotationEntity): Long
+
+    /** One transaction for all lines of a highlight, instead of N inserts / N Flow emissions. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(annotations: List<AnnotationEntity>)
 
     @Update
     suspend fun update(annotation: AnnotationEntity)

@@ -203,8 +203,12 @@ class PdfTextEngine(
                             continue
                         }
                         val fs = maxOf(tp.fontSizeInPt, tp.heightDir)
-                        val ascender = maxOf(tp.heightDir * 1.25f, fs * 0.98f)
-                        val descender = maxOf(fs * 0.28f, 2.2f)
+                        // True font ascent/descent (~0.90em / ~0.25em). The old 0.98em/0.28em box
+                        // made every word look ~20% taller than its glyphs, so highlights and the
+                        // selection caret bars overshot the actual text (worst on formulas, where
+                        // a tiny superscript shared a "line" box with full-size symbols).
+                        val ascender = fs * 0.90f
+                        val descender = fs * 0.25f
                         val x0 = tp.xDirAdj
                         val x1 = tp.xDirAdj + tp.widthDirAdj
                         val y0 = tp.yDirAdj - ascender
@@ -260,7 +264,7 @@ class PdfTextEngine(
     /** Fast word-cache search (works immediately from cached JSON without loading PDFBox!). */
     suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
         val needle = query.trim().lowercase()
-        if (needle.length < 2) return@withContext emptyList()
+        if (needle.isEmpty()) return@withContext emptyList()
         val matches = mutableListOf<SearchMatch>()
         val total = pageCount
 
