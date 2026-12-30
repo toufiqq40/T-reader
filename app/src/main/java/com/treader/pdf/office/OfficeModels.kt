@@ -224,8 +224,8 @@ sealed interface PptxItem {
         val hasShadow: Boolean = false,
         /** Vertical text direction (bodyPr vert): 0 = horizontal, 1 = top-to-bottom, 2 = bottom-to-top. */
         val vertText: Int = 0,
-        /** Preset-geometry adjustment adj1 as a fraction (avLst gd); -1 = use the preset default. */
-        val adj1: Float = -1f
+        /** Preset-geometry adjustments from the shape's avLst: guide name to raw value as written. */
+        val adjs: Map<String, Float> = emptyMap()
     ) : PptxItem
 
     data class Image(

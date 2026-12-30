@@ -544,15 +544,20 @@ object OfficeParsers {
     }
 
     /**
-     * Preset-geometry adjustment adj1 (prstGeom/avLst gd name="adj1", fmla "val N" in
-     * 1/100000 units of the smaller side) as a fraction; -1 when the shape carries none.
+     * Preset-geometry adjustments from the shape's prstGeom/avLst: guide name to
+     * the raw value as written (only plain `val N` formulas are taken; anything
+     * else falls back to the preset's own default in the evaluator).
      */
-    private fun presetAdj1(parent: Element?): Float {
-        val gd = parent?.kid("prstGeom")?.kid("avLst")?.kids("gd")
-            ?.firstOrNull { it.attr("name") == "adj1" } ?: return -1f
-        val raw = gd.attr("fmla") ?: return -1f
-        val v = raw.trim().split(Regex("\\s+")).lastOrNull()?.toFloatOrNull() ?: return -1f
-        return (v / 100000f).coerceIn(0f, 0.5f)
+    private fun presetAdjs(parent: Element?): Map<String, Float> {
+        val avLst = parent?.kid("prstGeom")?.kid("avLst") ?: return emptyMap()
+        val out = LinkedHashMap<String, Float>()
+        for (gd in avLst.kids("gd")) {
+            val name = gd.attr("name") ?: continue
+            val fmla = gd.attr("fmla")?.trim() ?: continue
+            val v = fmla.removePrefix("val ").trim().toFloatOrNull() ?: continue
+            out[name] = v
+        }
+        return out
     }
 
     private fun parseCustPath(path: Element?): List<PathSeg> {
@@ -2285,7 +2290,7 @@ object OfficeParsers {
                             lineWidthPt = lineW,
                             geometry = geometry,
                             pathSegs = pathSegs,
-                            adj1 = presetAdj1(spPr),
+                            adjs = presetAdjs(spPr),
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
                             flipV = rect.flipV,

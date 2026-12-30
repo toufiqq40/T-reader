@@ -1000,7 +1000,16 @@ object OfficePdfWriter {
         }
     }
 
-    private fun presetSegs(geometry: String, adj1: Float = -1f, w: Float = 0f, h: Float = 0f): List<PathSeg> {
+    private fun presetSegs(
+        geometry: String,
+        adjs: Map<String, Float> = emptyMap(),
+        w: Float = 0f,
+        h: Float = 0f
+    ): List<PathSeg> {
+        // Full ECMA-376 preset definitions (guide formulas evaluated per
+        // instance) cover most shapes; hand-coded branches below remain as
+        // fallback for basic geometries the definitions omit.
+        PresetGeometry.segs(geometry, adjs, w, h)?.let { return it }
         fun poly(points: List<Pair<Float, Float>>): List<PathSeg> {
             if (points.isEmpty()) return emptyList()
             val segs = ArrayList<PathSeg>()
@@ -1029,7 +1038,7 @@ object OfficePdfWriter {
             "roundRect", "round2SameRect", "roundSameRect" -> {
                 // adj1 is the corner radius as a fraction of the smaller side; the
                 // unit-space radii differ per axis unless the box is square.
-                val adj = if (adj1 >= 0f) adj1 else 0.16667f
+                val adj = (adjs["adj1"] ?: 16667f) / 100000f
                 val minDim = minOf(w, h)
                 val rx = if (w > 0f) (adj * minDim / w).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
                 val ry = if (h > 0f) (adj * minDim / h).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
@@ -1174,10 +1183,10 @@ object OfficePdfWriter {
         flipV: Boolean = false,
         lineDash: List<Float> = emptyList(),
         hasShadow: Boolean = false,
-        adj1: Float = -1f
+        adjs: Map<String, Float> = emptyMap()
     ) {
         if (w <= 0f && h <= 0f) return
-        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry, adj1, w, h)
+        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry, adjs, w, h)
         val isLine = geometry == "line"
         fun traceShadow() {
             if (!hasShadow || isLine) return
@@ -2483,7 +2492,7 @@ object OfficePdfWriter {
                     item.geometry, item.pathSegs,
                     bx, by, bw, bh, model.pageHeightPt,
                     0f, item.flipH, item.flipV, lineDash = item.lineDash,
-                    hasShadow = item.hasShadow, adj1 = item.adj1
+                    hasShadow = item.hasShadow, adjs = item.adjs
                 )
             }
 

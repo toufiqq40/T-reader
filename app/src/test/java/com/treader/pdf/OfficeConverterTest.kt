@@ -332,6 +332,14 @@ class OfficeConverterTest {
                     </a:graphicData>
                   </a:graphic>
                 </p:graphicFrame>
+                <p:sp>
+                  <p:nvSpPr><p:cNvPr id="7" name="Star"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+                  <p:spPr>
+                    <a:xfrm><a:off x="457200" y="3657600"/><a:ext cx="1828800" cy="1828800"/></a:xfrm>
+                    <a:prstGeom prst="star5"><a:avLst><a:gd name="adj1" fmla="val 25000"/><a:gd name="adj2" fmla="val 2700000"/></a:avLst></a:prstGeom>
+                  </p:spPr>
+                  <p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>
+                </p:sp>
               </p:spTree></p:cSld>
             </p:sld>
         """.trimIndent()
@@ -366,6 +374,71 @@ class OfficeConverterTest {
         assertEquals("centred paragraph kept", 1, head.paragraphs.single().align)
         assertEquals(2, table.rows[0][1].rowSpan)
         assertTrue("vMerge cell is covered", table.rows[1][1].covered)
+
+        // Preset adjustments are retained raw, keyed by avLst guide name.
+        val star = model.slides[0].items.filterIsInstance<PptxItem.Text>()
+            .single { it.geometry == "star5" }
+        assertEquals(mapOf("adj1" to 25000f, "adj2" to 2700000f), star.adjs)
+    }
+
+    // ------------------------------------------------------------------ preset geometry
+
+    private fun segPoints(segs: List<com.treader.pdf.office.PathSeg>): List<Pair<Float, Float>> =
+        segs.flatMap { seg ->
+            when (seg) {
+                is com.treader.pdf.office.PathSeg.MoveTo -> listOf(seg.x to seg.y)
+                is com.treader.pdf.office.PathSeg.LineTo -> listOf(seg.x to seg.y)
+                is com.treader.pdf.office.PathSeg.CurveTo -> listOf(seg.x3 to seg.y3)
+                com.treader.pdf.office.PathSeg.Close -> emptyList()
+            }
+        }
+
+    @Test
+    fun presetStar5DefaultsAndAdjustment() {
+        val defSegs = com.treader.pdf.office.PresetGeometry.segs("star5", emptyMap(), 100f, 100f)
+        assertNotNull(defSegs)
+        val pts = segPoints(defSegs!!)
+        assertEquals(11, pts.size)
+        // Path starts at the left outer vertex; the top vertex is third.
+        assertEquals(0f, pts[0].first, 0.03f)
+        assertTrue("top vertex", pts.any { it.second < 0.05f && kotlin.math.abs(it.first - 0.5f) < 0.03f })
+        // adj1 = 0 pulls the inner vertices onto the vertical centre line.
+        val flat = segPoints(
+            com.treader.pdf.office.PresetGeometry.segs("star5", mapOf("adj1" to 0f), 100f, 100f)!!
+        )
+        assertEquals(0.5f, flat[1].first, 0.03f)
+        assertEquals(0.553f, flat[1].second, 0.03f)
+    }
+
+    @Test
+    fun presetArrowAndRoundedRectAdjustments() {
+        // Default right arrow on a 2:1 box: head reaches the right edge at mid
+        // height, shaft is centred with half the small side as thickness.
+        val arrow = segPoints(
+            com.treader.pdf.office.PresetGeometry.segs("rightArrow", emptyMap(), 200f, 100f)!!
+        )
+        assertTrue("arrow tip", arrow.any { it.first > 0.98f && kotlin.math.abs(it.second - 0.5f) < 0.03f })
+        assertTrue("shaft top", arrow.any { kotlin.math.abs(it.second - 0.25f) < 0.03f })
+
+        // Rounded rectangle radius follows adj1 (fraction of the smaller side);
+        // the path starts at (0, r) on the left edge.
+        val defFirst = com.treader.pdf.office.PresetGeometry.segs("roundRect", emptyMap(), 100f, 100f)!!.first()
+        assertEquals(0.16667f, (defFirst as com.treader.pdf.office.PathSeg.MoveTo).y, 0.02f)
+        val bigFirst = com.treader.pdf.office.PresetGeometry.segs(
+            "roundRect", mapOf("adj1" to 50000f), 100f, 100f
+        )!!.first() as com.treader.pdf.office.PathSeg.MoveTo
+        assertEquals(0.5f, bigFirst.y, 0.02f)
+    }
+
+    @Test
+    fun presetDonutArcsAndUnknownGeometry() {
+        val donut = com.treader.pdf.office.PresetGeometry.segs("donut", emptyMap(), 100f, 100f)
+        assertNotNull(donut)
+        assertTrue("arcs become curves", donut!!.any { it is com.treader.pdf.office.PathSeg.CurveTo })
+        assertTrue("donut reaches edges", segPoints(donut).any { it.first > 0.98f })
+        assertTrue(
+            com.treader.pdf.office.PresetGeometry.segs("definitelyNotAShape", emptyMap(), 100f, 100f) == null
+        )
     }
 
     @Test
