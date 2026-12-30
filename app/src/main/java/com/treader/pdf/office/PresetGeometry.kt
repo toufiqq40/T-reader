@@ -251,9 +251,9 @@ internal object PresetGeometry {
         // ------------------------------------------------------------ formulas
 
         /**
-         * Evaluates a prefix guide formula. `*/` and `+-` take 2 or 3 operands;
-         * the parse chosen is the first that consumes the whole token stream
-         * (the same unambiguity rule the format relies on).
+         * Evaluates a prefix guide formula. The muldiv and plusminus operators
+         * take 2 or 3 operands; the parse chosen is the first that consumes the
+         * whole token stream (the same unambiguity rule the format relies on).
          */
         private fun evalFormula(fmla: String): Float {
             val tokens = fmla.trim().split(WHITESPACE).filter { it.isNotEmpty() }
