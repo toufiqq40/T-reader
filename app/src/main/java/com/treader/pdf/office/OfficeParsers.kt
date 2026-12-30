@@ -2376,13 +2376,14 @@ object OfficeParsers {
                         val cells = ArrayList<PptxTableCell>()
                         for (tc in tr.kids("tc")) {
                             val tcPr = tc.kid("tcPr")
-                            var fillHex = tcPr?.kid("solidFill")?.let { solidFillColor(it, ctx.theme) }
-                            if (fillHex == null) {
-                                fillHex = when {
+                            // Any explicit tcPr fill (incl. noFill) wins over table-style defaults.
+                            var cellFill = tcPr?.let { parseFill(it, ctx.theme) { rid -> resolveMedia(rid) } }
+                            if (cellFill == null) {
+                                cellFill = when {
                                     firstRow && rowIndex == 0 ->
-                                        applyColorMods(accent1, listOf("shade" to 0.72f))
+                                        PptxFill.Solid(applyColorMods(accent1, listOf("shade" to 0.72f)))
                                     bandRow && rowIndex % 2 == 1 ->
-                                        applyColorMods(accent1, listOf("tint" to 0.82f))
+                                        PptxFill.Solid(applyColorMods(accent1, listOf("tint" to 0.82f)))
                                     else -> null
                                 }
                             }
@@ -2390,7 +2391,7 @@ object OfficeParsers {
                             var paragraphs = tx?.let {
                                 parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f, rels)
                             } ?: emptyList()
-                            if (firstRow && rowIndex == 0 && fillHex != null) {
+                            if (firstRow && rowIndex == 0 && cellFill != null && cellFill !is PptxFill.None) {
                                 // Default table-style headers are white bold unless a run says otherwise.
                                 paragraphs = paragraphs.map { para ->
                                     para.copy(runs = para.runs.map { run ->
@@ -2410,7 +2411,7 @@ object OfficeParsers {
                             cells.add(
                                 PptxTableCell(
                                     paragraphs = paragraphs,
-                                    fillHex = fillHex,
+                                    fill = cellFill,
                                     gridSpan = tc.attr("gridSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                     rowSpan = tc.attr("rowSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                     covered = tc.attr("hMerge") == "1" || tc.attr("vMerge") == "1",

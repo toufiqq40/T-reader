@@ -267,7 +267,8 @@ sealed interface PptxItem {
 
 data class PptxTableCell(
     val paragraphs: List<DocParagraph> = emptyList(),
-    val fillHex: String? = null,
+    /** Explicit tcPr fill (solid/gradient/picture/pattern/none); null = table-style default. */
+    val fill: PptxFill? = null,
     val gridSpan: Int = 1,
     val rowSpan: Int = 1,
     val covered: Boolean = false,

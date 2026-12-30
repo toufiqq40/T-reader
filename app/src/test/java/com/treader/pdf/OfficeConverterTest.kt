@@ -296,11 +296,37 @@ class OfficeConverterTest {
                         </a:tr>
                         <a:tr h="457200">
                           <a:tc>
+                            <a:tcPr>
+                              <a:gradFill>
+                                <a:gsLst>
+                                  <a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>
+                                  <a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>
+                                </a:gsLst>
+                                <a:lin ang="0"/>
+                              </a:gradFill>
+                            </a:tcPr>
                             <a:txBody><a:bodyPr/><a:lstStyle/>
                               <a:p><a:r><a:rPr sz="1400"/><a:t>Cell</a:t></a:r></a:p>
                             </a:txBody>
                           </a:tc>
                           <a:tc vMerge="1"/>
+                        </a:tr>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>Plain</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc/>
+                        </a:tr>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:tcPr><a:noFill/></a:tcPr>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>None</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc/>
                         </a:tr>
                       </a:tbl>
                     </a:graphicData>
@@ -321,7 +347,14 @@ class OfficeConverterTest {
         val model = OfficeParsers.parsePptx(OfficeParsers.readZipXml(ByteArrayInputStream(bytes)))
         val table = model.slides[0].items.filterIsInstance<PptxItem.Table>().single()
 
-        assertEquals(listOf(36f, 36f), table.rowHeightsPt)
+        assertEquals(listOf(36f, 36f, 36f, 36f), table.rowHeightsPt)
+        // Explicit gradient fill wins over the banded-row default.
+        val gradient = table.rows[1][0].fill as PptxFill.Gradient
+        assertEquals(listOf(0f to "FF0000", 1f to "0000FF"), gradient.stops)
+        // Explicit noFill suppresses the banded-row default (odd row).
+        assertEquals(PptxFill.None, table.rows[3][0].fill)
+        // Header cell keeps its first-row default shading.
+        assertTrue(table.rows[0][0].fill is PptxFill.Solid)
         val head = table.rows[0][0]
         assertEquals("FF0000", head.borders?.top?.hex)
         assertEquals(1.5f, head.borders?.top?.widthPt ?: -1f, 0.01f)

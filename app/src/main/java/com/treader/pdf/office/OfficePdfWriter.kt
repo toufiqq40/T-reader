@@ -157,7 +157,7 @@ object OfficePdfWriter {
                         item.cropL, item.cropT, item.cropR, item.cropB
                     )
                 }
-                is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor, runLinks)
+                is PptxItem.Table -> drawPptxTable(cs, document, model, item, imageCache, defaultColor, runLinks)
                 is PptxItem.Chart -> drawChart(
                     cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
                     model.pageHeightPt, defaultColor
@@ -2596,8 +2596,10 @@ object OfficePdfWriter {
 
     private fun drawPptxTable(
         cs: PDPageContentStream,
+        document: PDDocument,
         model: PptxModel,
         item: PptxItem.Table,
+        imageCache: MutableMap<String, PDImageXObject>,
         defaultColor: FloatArray,
         linkSink: MutableList<PptxLink>? = null
     ) {
@@ -2693,10 +2695,39 @@ object OfficePdfWriter {
                 val yTop = item.yPt + rowY[r]
                 val w = layout.w
                 val h = rowY[lastRow + 1] - rowY[r]
-                cell.fillHex?.let(::hexRgb)?.let { rgb ->
-                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
-                    cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
-                    cs.fill()
+                when (val f = cell.fill) {
+                    is PptxFill.Solid -> hexRgb(f.hex)?.let { rgb ->
+                        cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                        cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                        cs.fill()
+                    }
+                    is PptxFill.Gradient -> {
+                        cs.saveGraphicsState()
+                        cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                        cs.clip()
+                        drawGradientRect(
+                            cs, f.stops, f.angleDeg, x, yTop, w, h,
+                            model.pageHeightPt, f.radial
+                        )
+                        cs.restoreGraphicsState()
+                    }
+                    is PptxFill.Picture -> {
+                        val bytes = model.media[f.mediaPath]
+                        if (bytes != null && w > 0f && h > 0f) {
+                            cs.saveGraphicsState()
+                            cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                            cs.clip()
+                            drawImagePlaced(
+                                cs, document, bytes, f.mediaPath, imageCache,
+                                x, yTop, w, h, model.pageHeightPt
+                            )
+                            cs.restoreGraphicsState()
+                        }
+                    }
+                    is PptxFill.Pattern -> fillPatternRect(
+                        cs, f, x, yTop, w, h, model.pageHeightPt
+                    )
+                    null, PptxFill.None -> Unit
                 }
                 drawCellBorders(cs, cell.borders, x, yTop, w, h, model.pageHeightPt)
                 val textH = layout.textHeight()
