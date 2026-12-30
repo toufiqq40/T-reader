@@ -49,7 +49,7 @@ internal object PresetGeometry {
         is PathSeg.LineTo -> x.isFinite() && y.isFinite()
         is PathSeg.CurveTo ->
             x1.isFinite() && y1.isFinite() && x2.isFinite() && y2.isFinite() &&
-                x3.isFinite() && y3.isFinite()
+                x.isFinite() && y.isFinite()
         PathSeg.Close -> true
     }
 

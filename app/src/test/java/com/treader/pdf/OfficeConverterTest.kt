@@ -388,7 +388,7 @@ class OfficeConverterTest {
             when (seg) {
                 is com.treader.pdf.office.PathSeg.MoveTo -> listOf(seg.x to seg.y)
                 is com.treader.pdf.office.PathSeg.LineTo -> listOf(seg.x to seg.y)
-                is com.treader.pdf.office.PathSeg.CurveTo -> listOf(seg.x3 to seg.y3)
+                is com.treader.pdf.office.PathSeg.CurveTo -> listOf(seg.x to seg.y)
                 com.treader.pdf.office.PathSeg.Close -> emptyList()
             }
         }
