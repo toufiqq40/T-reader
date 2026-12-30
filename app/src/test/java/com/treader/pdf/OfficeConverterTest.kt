@@ -442,6 +442,113 @@ class OfficeConverterTest {
     }
 
     @Test
+    fun allPresetGeometriesEvaluate() {
+        val names = com.treader.pdf.office.PRESET_GEOMETRIES.keys
+        assertTrue("expected ~187 presets, got ${names.size}", names.size >= 180)
+        for (name in names) {
+            val segs = com.treader.pdf.office.PresetGeometry.segs(name, emptyMap(), 200f, 120f)
+            assertNotNull("preset $name evaluates", segs)
+            assertTrue("preset $name has segments", segs!!.isNotEmpty())
+        }
+    }
+
+    // ------------------------------------------------------------ metafiles
+
+    private fun emfSample(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun u32(v: Int) {
+            out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+            out.write((v shr 16) and 0xFF); out.write((v shr 24) and 0xFF)
+        }
+        // Header record: 88 bytes, bounds (0,0,120,80), " EMF" signature at 40.
+        u32(1); u32(88)
+        u32(0); u32(0); u32(120); u32(80)
+        repeat(4) { u32(0) } // frame
+        u32(0x464D4520)
+        repeat(88 - out.size()) { out.write(0) }
+        // Rectangle (43): (10, 20) - (110, 70)
+        u32(43); u32(24); u32(10); u32(20); u32(110); u32(70)
+        // EOF (14)
+        u32(14); u32(8)
+        return out.toByteArray()
+    }
+
+    private fun wmfSample(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun u16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
+        fun u32(v: Int) { u16(v and 0xFFFF); u16((v shr 16) and 0xFFFF) }
+        fun rec(words: Int, func: Int, vararg params: Int) {
+            u32(words); u16(func); for (prm in params) u16(prm)
+        }
+        // Standard METAHEADER: type 1, 9-word header, version 0x0300 at offset 4.
+        u16(1); u16(9); u16(0x0300); u32(24); u16(0); u32(7); u16(0)
+        // SetWindowExt (cy=100, cx=120), Rectangle (bottom,right,top,left), EOF.
+        rec(5, 0x020C, 100, 120)
+        rec(7, 0x041B, 80, 120, 0, 0)
+        rec(3, 0x0000, 0)
+        return out.toByteArray()
+    }
+
+    private fun renderToPdfText(bytes: ByteArray): Pair<Boolean, String> {
+        val doc = PDDocument()
+        val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.LETTER)
+        doc.addPage(page)
+        val cs = com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page)
+        val drawn = com.treader.pdf.office.MetafileRenderer.draw(cs, doc, bytes, 36f, 700f, 240f, 160f)
+        cs.close()
+        val baos = java.io.ByteArrayOutputStream()
+        doc.save(baos)
+        doc.close()
+        return drawn to String(baos.toByteArray(), Charsets.ISO_8859_1)
+    }
+
+    @Test
+    fun emfRectangleRendersToPdf() {
+        val bytes = emfSample()
+        assertEquals(
+            com.treader.pdf.office.MetafileRenderer.Kind.EMF,
+            com.treader.pdf.office.MetafileRenderer.detect(bytes)
+        )
+        val (drawn, pdf) = renderToPdfText(bytes)
+        assertTrue("emf drawn", drawn)
+        assertTrue("moveto emitted", Regex("""\d+\.?\d*\s+\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted", Regex("""\d+\.?\d*\s+\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+    }
+
+    @Test
+    fun wmfRectangleRendersToPdf() {
+        val bytes = wmfSample()
+        // Standard (non-placeable) WMF: the version word lives at offset 4.
+        assertEquals(
+            com.treader.pdf.office.MetafileRenderer.Kind.WMF,
+            com.treader.pdf.office.MetafileRenderer.detect(bytes)
+        )
+        val (drawn, pdf) = renderToPdfText(bytes)
+        assertTrue("wmf drawn", drawn)
+        assertTrue("moveto emitted", Regex("""\d+\.?\d*\s+\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted", Regex("""\d+\.?\d*\s+\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+    }
+
+    @Test
+    fun placeableWmfHeaderBounds() {
+        val b = ByteArray(22)
+        b[0] = 0xCD.toByte(); b[1] = 0xD7.toByte(); b[2] = 0xC6.toByte(); b[3] = 0x9A.toByte()
+        fun i16(off: Int, v: Int) {
+            b[off] = (v and 0xFF).toByte(); b[off + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        i16(6, 999) // inch decoy -- not part of the bounding box
+        i16(14, 5); i16(16, 7); i16(18, 105); i16(20, 57) // left, top, right, bottom
+        val bounds = com.treader.pdf.office.MetafileRenderer.headerBounds(
+            b, com.treader.pdf.office.MetafileRenderer.Kind.WMF
+        )
+        assertNotNull(bounds)
+        assertEquals(5f, bounds!![0], 0.001f)
+        assertEquals(7f, bounds[1], 0.001f)
+        assertEquals(105f, bounds[2], 0.001f)
+        assertEquals(57f, bounds[3], 0.001f)
+    }
+
+    @Test
     fun pptxParsesNotesCommentsAndLinks() {
         val slide = parseDeck().slides[0]
 

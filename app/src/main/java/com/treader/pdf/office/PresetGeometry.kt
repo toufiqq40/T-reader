@@ -290,7 +290,8 @@ internal object PresetGeometry {
                 }
                 "+/" -> triple(t, pos) { a, b, c -> if (c == 0f) 0f else (a + b) / c }
                 "?:" , "ifelse" -> triple(t, pos) { a, b, c -> if (a != 0f) b else c }
-                "pin" -> triple(t, pos) { a, b, c -> when { a < b -> b; a > c -> c; else -> a } }
+                // pin lo val hi: clamp the value into [lo, hi].
+                "pin" -> triple(t, pos) { lo, v, hi -> if (v < lo) lo else if (v > hi) hi else v }
                 "mod" -> triple(t, pos) { a, b, c -> sqrt(a * a + b * b + c * c) }
                 "cat2" -> triple(t, pos) { a, b, c ->
                     val d = sqrt(b * b + c * c)

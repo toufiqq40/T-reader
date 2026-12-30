@@ -48,7 +48,7 @@ internal object MetafileRenderer {
         ) return Kind.WMF
         // Standard WMF: type 1|2, header size 9 words, version 0x0300.
         if (bytes.size >= 18 && (u16At(bytes, 0) == 1 || u16At(bytes, 0) == 2) &&
-            u16At(bytes, 2) == 9 && u16At(bytes, 6) == 0x0300
+            u16At(bytes, 2) == 9 && u16At(bytes, 4) == 0x0300
         ) return Kind.WMF
         return null
     }
@@ -61,10 +61,10 @@ internal object MetafileRenderer {
                 i32At(bytes, 16).toFloat(), i32At(bytes, 20).toFloat()
             ) else null
         Kind.WMF ->
-            if (bytes.size >= 14 && bytes[0] == 0xCD.toByte() && bytes[1] == 0xD7.toByte()) {
+            if (bytes.size >= 22 && bytes[0] == 0xCD.toByte() && bytes[1] == 0xD7.toByte()) {
                 floatArrayOf(
-                    i16At(bytes, 6).toFloat(), i16At(bytes, 8).toFloat(),
-                    i16At(bytes, 10).toFloat(), i16At(bytes, 12).toFloat()
+                    i16At(bytes, 14).toFloat(), i16At(bytes, 16).toFloat(),
+                    i16At(bytes, 18).toFloat(), i16At(bytes, 20).toFloat()
                 )
             } else null
     }
@@ -217,6 +217,7 @@ internal object MetafileRenderer {
         private var subStartX = 0f
         private var subStartY = 0f
         private var dibCounter = 0
+        private var hasCurrent = false
 
         fun play(kind: Kind) {
             val device0 = scanInitialRect(kind)
@@ -418,15 +419,33 @@ internal object MetafileRenderer {
         // -------------------------------------------------------- painting
 
         private fun emitOps(ops: List<Op>, m: Ctm) {
+            var started = false
+            fun ensureStarted() {
+                if (!started) {
+                    // A path may begin by joining the current point
+                    // (AngleArc/ArcTo/Poly*To); PDF needs a moveto first.
+                    cs.moveTo(pdfX(m.mapX(curX, curY)), pdfY(m.mapY(curX, curY)))
+                    started = true
+                }
+            }
             for (op in ops) {
                 when (op) {
-                    is Op.M -> cs.moveTo(pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y)))
-                    is Op.L -> cs.lineTo(pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y)))
-                    is Op.C -> cs.curveTo(
-                        pdfX(m.mapX(op.x1, op.y1)), pdfY(m.mapY(op.x1, op.y1)),
-                        pdfX(m.mapX(op.x2, op.y2)), pdfY(m.mapY(op.x2, op.y2)),
-                        pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y))
-                    )
+                    is Op.M -> {
+                        cs.moveTo(pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y)))
+                        started = true
+                    }
+                    is Op.L -> {
+                        ensureStarted()
+                        cs.lineTo(pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y)))
+                    }
+                    is Op.C -> {
+                        ensureStarted()
+                        cs.curveTo(
+                            pdfX(m.mapX(op.x1, op.y1)), pdfY(m.mapY(op.x1, op.y1)),
+                            pdfX(m.mapX(op.x2, op.y2)), pdfY(m.mapY(op.x2, op.y2)),
+                            pdfX(m.mapX(op.x, op.y)), pdfY(m.mapY(op.x, op.y))
+                        )
+                    }
                     Op.Z -> cs.closePath()
                 }
             }
@@ -451,7 +470,7 @@ internal object MetafileRenderer {
             if (ops.isEmpty()) return
             val brush = state.brush
             val pen = state.pen
-            val doFill = fill && brush != null && brush.style != 1
+            val doFill = fill && brush != null && (brush.style == 0 || brush.style == 2 || brush.style == 4)
             val doStroke = stroke && pen != null && pen.style != 5
             if (!doFill && !doStroke) return
             val m = ctmOf(state)
@@ -487,7 +506,7 @@ internal object MetafileRenderer {
 
         private fun appendMove(x: Float, y: Float) {
             pathOps += Op.M(x, y)
-            curX = x; curY = y; subStartX = x; subStartY = y
+            curX = x; curY = y; subStartX = x; subStartY = y; hasCurrent = true
             if (!inPath) {
                 // Standalone move: repaint bookkeeping only; nothing emitted.
             }
@@ -927,7 +946,7 @@ internal object MetafileRenderer {
                 27 -> { // MoveToEx
                     val x = i32At(b, p).toFloat(); val y = i32At(b, p + 4).toFloat()
                     if (inPath) appendMove(x, y)
-                    curX = x; curY = y; subStartX = x; subStartY = y
+                    curX = x; curY = y; subStartX = x; subStartY = y; hasCurrent = true
                 }
                 30 -> { // IntersectClipRect
                     val rc = rectL(p)
@@ -951,8 +970,8 @@ internal object MetafileRenderer {
                     val xf = xformAt(p)
                     state.world = when (i32At(b, p + 24)) {
                         4 -> Ctm.IDENTITY // MWT_IDENTITY
-                        2 -> state.world?.then(xf) ?: xf // LEFTMULTIPLY: new first, then current world
-                        3 -> xf.then(state.world ?: Ctm.IDENTITY) // RIGHTMULTIPLY
+                        2 -> xf.then(state.world ?: Ctm.IDENTITY) // LEFTMULTIPLY: new first, then current world
+                        3 -> state.world?.then(xf) ?: xf // RIGHTMULTIPLY: current first, then new
                         else -> xf // MWT_SET
                     }
                 }
@@ -977,10 +996,11 @@ internal object MetafileRenderer {
                     val sweep = Math.toRadians(sweepDeg.toDouble()).toFloat()
                     val ops = ArrayList<Op>()
                     val sx = cx + rad * cos(startAng); val sy = cy + rad * sin(startAng)
-                    if (pathOps.isEmpty() && !inPath) ops += Op.M(sx, sy) else ops += Op.L(sx, sy)
+                    if (!hasCurrent && pathOps.isEmpty()) ops += Op.M(sx, sy) else ops += Op.L(sx, sy)
                     arcInto(ops, cx, cy, rad, rad, startAng, sweep)
                     curX = ops.lastOrNull().let { endOf(it) ?: curX }
                     curY = ops.lastOrNull().let { endOfY(it) ?: curY }
+                    hasCurrent = true
                     if (inPath) pathOps.addAll(ops) else paint(ops, fill = false, stroke = true)
                 }
                 42 -> { // Ellipse
@@ -1031,6 +1051,9 @@ internal object MetafileRenderer {
                         ops
                     }
                     lineOps(joined)
+                    val arcEnd = ops.lastOrNull()
+                    val ex = endOf(arcEnd); val ey = endOfY(arcEnd)
+                    if (ex != null && ey != null) { curX = ex; curY = ey; hasCurrent = true }
                 }
                 54 -> { // LineTo
                     val x = i32At(b, p).toFloat(); val y = i32At(b, p + 4).toFloat()
@@ -1040,7 +1063,7 @@ internal object MetafileRenderer {
                     } else {
                         paint(listOf(Op.M(curX, curY), Op.L(x, y)), fill = false, stroke = true)
                     }
-                    curX = x; curY = y
+                    curX = x; curY = y; hasCurrent = true
                 }
                 59 -> { // BeginPath
                     inPath = true
@@ -1069,6 +1092,7 @@ internal object MetafileRenderer {
                     if (ops.isNotEmpty()) {
                         curX = endOf(ops.last()) ?: curX
                         curY = endOfY(ops.last()) ?: curY
+                        hasCurrent = true
                     }
                 }
                 3, 4, 6 -> { // Polygon / Polyline / PolylineTo
@@ -1083,7 +1107,7 @@ internal object MetafileRenderer {
                         }
                         for (i in 1 until pts.size) ops += Op.L(pts[i].first, pts[i].second)
                         if (type == 3) ops += Op.Z
-                        curX = pts.last().first; curY = pts.last().second
+                        curX = pts.last().first; curY = pts.last().second; hasCurrent = true
                         if (type != 6) { subStartX = pts[0].first; subStartY = pts[0].second }
                     }
                     if (inPath) pathOps.addAll(ops)
@@ -1134,20 +1158,26 @@ internal object MetafileRenderer {
                         val t = if (typesOff + i < recEnd) b[typesOff + i].toInt() and 0xFF else 1
                         val (x, y) = pts[i]
                         when {
-                            t and 6 == 6 -> {
+                            t and 6 == 6 -> { // PT_MOVETO
                                 flushBez()
                                 ops += Op.M(x, y)
                                 curX = x; curY = y; subStartX = x; subStartY = y
                             }
-                            t and 2 != 0 -> {
+                            t and 4 != 0 -> { // PT_BEZIERTO
                                 bez += x to y
                                 if (bez.size == 3) flushBez()
                             }
-                            else -> {
+                            else -> { // PT_LINETO
                                 flushBez()
                                 ops += Op.L(x, y)
                                 curX = x; curY = y
                             }
+                        }
+                        if (t and 1 != 0) { // PT_CLOSEFIGURE
+                            flushBez()
+                            ops += Op.L(subStartX, subStartY)
+                            ops += Op.Z
+                            curX = subStartX; curY = subStartY
                         }
                     }
                     flushBez()
@@ -1216,6 +1246,7 @@ internal object MetafileRenderer {
                     if (ops.isNotEmpty()) {
                         curX = endOf(ops.last()) ?: curX
                         curY = endOfY(ops.last()) ?: curY
+                        hasCurrent = true
                     }
                 }
                 86, 87, 89 -> { // Polygon16 / Polyline16 / PolylineTo16
@@ -1230,7 +1261,7 @@ internal object MetafileRenderer {
                         }
                         for (i in 1 until pts.size) ops += Op.L(pts[i].first, pts[i].second)
                         if (type == 86) ops += Op.Z
-                        curX = pts.last().first; curY = pts.last().second
+                        curX = pts.last().first; curY = pts.last().second; hasCurrent = true
                         if (type != 89) { subStartX = pts[0].first; subStartY = pts[0].second }
                     }
                     if (inPath) pathOps.addAll(ops)
@@ -1281,20 +1312,26 @@ internal object MetafileRenderer {
                         val t = if (typesOff + i < recEnd) b[typesOff + i].toInt() and 0xFF else 1
                         val (x, y) = pts[i]
                         when {
-                            t and 6 == 6 -> {
+                            t and 6 == 6 -> { // PT_MOVETO
                                 flushBez()
                                 ops += Op.M(x, y)
                                 curX = x; curY = y; subStartX = x; subStartY = y
                             }
-                            t and 2 != 0 -> {
+                            t and 4 != 0 -> { // PT_BEZIERTO
                                 bez += x to y
                                 if (bez.size == 3) flushBez()
                             }
-                            else -> {
+                            else -> { // PT_LINETO
                                 flushBez()
                                 ops += Op.L(x, y)
                                 curX = x; curY = y
                             }
+                        }
+                        if (t and 1 != 0) { // PT_CLOSEFIGURE
+                            flushBez()
+                            ops += Op.L(subStartX, subStartY)
+                            ops += Op.Z
+                            curX = subStartX; curY = subStartY
                         }
                     }
                     flushBez()
@@ -1303,12 +1340,12 @@ internal object MetafileRenderer {
                 93 -> { // CreateMonoBrush: no portable colour; create a null brush placeholder
                     objects[i32At(b, p)] = Brush(1, 0)
                 }
-                95 -> { // ExtCreatePen (basic parse; custom dash arrays approximated by style)
-                    val style = i32At(b, p + 20)
-                    val widthX = i32At(b, p + 24).toFloat()
-                    val brushStyle = i32At(b, p + 32)
-                    val color = i32At(b, p + 36) and 0xFFFFFF
-                    objects[i32At(b, p)] = if (brushStyle == 1 || brushStyle == 3 || brushStyle == 5 || brushStyle == 6) {
+                95 -> { // ExtCreatePen: ih, dwSize, offBits, cbBits, EXTLOGPEN32 (custom dash arrays approximated by style)
+                    val style = i32At(b, p + 16) and 0x0F
+                    val widthX = i32At(b, p + 20).toFloat()
+                    val brushStyle = i32At(b, p + 24)
+                    val color = i32At(b, p + 28) and 0xFFFFFF
+                    objects[i32At(b, p)] = if (brushStyle == 1 || brushStyle == 3 || brushStyle == 5 || brushStyle == 6 || brushStyle == 7) {
                         Pen(widthX, 5, color) // pattern/bitmap brush pen: draw nothing
                     } else {
                         Pen(widthX, style, color)
@@ -1459,7 +1496,7 @@ internal object MetafileRenderer {
                 0x0214 -> { // MoveTo: y, x
                     val x = i16At(b, p + 2).toFloat(); val y = i16At(b, p).toFloat()
                     if (inPath) appendMove(x, y)
-                    curX = x; curY = y; subStartX = x; subStartY = y
+                    curX = x; curY = y; subStartX = x; subStartY = y; hasCurrent = true
                 }
                 0x0213 -> { // LineTo: y, x
                     val x = i16At(b, p + 2).toFloat(); val y = i16At(b, p).toFloat()
@@ -1469,7 +1506,7 @@ internal object MetafileRenderer {
                     } else {
                         paint(listOf(Op.M(curX, curY), Op.L(x, y)), fill = false, stroke = true)
                     }
-                    curX = x; curY = y
+                    curX = x; curY = y; hasCurrent = true
                 }
                 0x0325 -> { // Polyline: count, points (x, y)
                     val count = u16At(b, p)
@@ -1509,6 +1546,7 @@ internal object MetafileRenderer {
                     if (ops.isNotEmpty()) {
                         curX = endOf(ops.last()) ?: curX
                         curY = endOfY(ops.last()) ?: curY
+                        hasCurrent = true
                     }
                 }
                 0x0418 -> { // Ellipse: bottom, right, top, left
@@ -1636,20 +1674,39 @@ internal object MetafileRenderer {
                         0x00CC0020
                     )
                 }
+                0x0940 -> { // DIBBitBlt: rop, ySrc, xSrc, cyDst, cxDst, yDst, xDst, BITMAPINFO
+                    if (recEnd - p > 20) { // embedded DIB present
+                        val infoOff = p + 16
+                        drawDib(
+                            infoOff, dibBitsOffset(infoOff), recEnd,
+                            i16At(b, p + 14).toFloat(), i16At(b, p + 12).toFloat(),
+                            i16At(b, p + 10).toFloat(), i16At(b, p + 8).toFloat(),
+                            i16At(b, p + 6).toFloat(), i16At(b, p + 4).toFloat(),
+                            i16At(b, p + 10).toFloat(), i16At(b, p + 8).toFloat(),
+                            i32At(b, p)
+                        )
+                    }
+                }
+                0x041F -> { // SetPixel: color, y, x
+                    val x = i16At(b, p + 6).toFloat(); val y = i16At(b, p + 4).toFloat()
+                    val rgb = rgbOf(i32At(b, p) and 0xFFFFFF)
+                    emitOps(rectOps(x, y, x + 1f, y + 1f), ctmOf(state))
+                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                    cs.fill()
+                }
                 else -> Unit // unsupported record: skip
             }
         }
 
-        private var wmfHandleCounter = 0
-
         /** WMF object handles are implicit: created objects take the next free index. */
         private fun nextWmfHandle(): Int {
-            while (objects.containsKey(wmfHandleCounter)) wmfHandleCounter++
-            val handle = wmfHandleCounter
+            // Wine fills the first free slot, so a deleted index is reused
+            // by the next created object (matching the file's SelectObject).
+            var handle = 0
+            while (objects.containsKey(handle)) handle++
             // Reserve the slot so the following creation gets the next index;
             // the caller stores the object immediately after.
             objects[handle] = Brush(1, 0)
-            wmfHandleCounter++
             return handle
         }
 
