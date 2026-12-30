@@ -888,7 +888,7 @@ object OfficePdfWriter {
             val fL = cy - (bL * cx + dL * cy)
             cs.saveGraphicsState()
             try {
-                cs.concatMatrix(Matrix(aL, bL, cL, dL, eL, fL))
+                cs.transform(Matrix(aL, bL, cL, dL, eL, fL))
                 runCatching {
                     MetafileRenderer.draw(cs, document, bytes, ix, pageHeight - iyTop, fullW, fullH)
                 }

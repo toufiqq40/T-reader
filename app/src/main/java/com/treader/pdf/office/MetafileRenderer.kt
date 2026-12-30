@@ -347,12 +347,16 @@ internal object MetafileRenderer {
             if (dcStack.isEmpty()) return
             val pops = if (level < 0) 1 else level.coerceAtLeast(1)
             var snapshot: DcState? = null
-            repeat(minOf(pops, dcStack.size)) {
+            var popsDone = 0
+            val popsTotal = minOf(pops, dcStack.size)
+            while (popsDone < popsTotal) {
                 snapshot = dcStack.removeAt(dcStack.lastIndex)
+                popsDone++
             }
-            if (snapshot != null) {
-                state = snapshot
-                while (pdfClipSaves > snapshot.clipLevel) {
+            val snap = snapshot
+            if (snap != null) {
+                state = snap
+                while (pdfClipSaves > snap.clipLevel) {
                     runCatching { cs.restoreGraphicsState() }
                     pdfClipSaves--
                 }
