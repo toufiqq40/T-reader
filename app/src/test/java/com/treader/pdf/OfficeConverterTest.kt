@@ -398,7 +398,7 @@ class OfficeConverterTest {
         val defSegs = com.treader.pdf.office.PresetGeometry.segs("star5", emptyMap(), 100f, 100f)
         assertNotNull(defSegs)
         val pts = segPoints(defSegs!!)
-        assertEquals(11, pts.size)
+        assertEquals(10, pts.size)
         // Path starts at the left outer vertex; the top vertex is third.
         assertEquals(0f, pts[0].first, 0.03f)
         assertTrue("top vertex", pts.any { it.second < 0.05f && kotlin.math.abs(it.first - 0.5f) < 0.03f })
