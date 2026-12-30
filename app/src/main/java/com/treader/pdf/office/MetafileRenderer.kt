@@ -636,7 +636,7 @@ internal object MetafileRenderer {
         private fun drawTextOp(textIn: String, x: Float, y: Float, opaqueOverride: Boolean? = null) {
             if (inPath) return // text is not part of a recording path in this subset
             val clean = sanitizeForStandardFont(textIn)
-                .replace('\n', ' ').replace('\r', '').replace('\t', ' ')
+                .replace('\n', ' ').replace("\r", "").replace('\t', ' ')
             if (clean.isBlank()) return
             val font = state.font ?: FontInfo(-12f, 400, false, "")
             val m = ctmOf(state)
