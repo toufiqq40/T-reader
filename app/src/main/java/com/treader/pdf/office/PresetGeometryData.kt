@@ -2,7 +2,12 @@ package com.treader.pdf.office
 
 /** Preset geometry definitions (ECMA-376 guide formulas and paths) for DrawingML
  *  preset shapes, generated from the standard presetShapeDefinitions data.
- *  Evaluated by [PresetGeometry]. */
+ *  Evaluated by [PresetGeometry].
+ *
+ *  The definitions are stored as a line-based text blob ([PRESET_BLOB]) and
+ *  parsed once, lazily, into [PRESET_GEOMETRIES]. Literal constructors for
+ *  187 shapes in one mapOf proved heavy enough to crash the Kotlin compiler
+ *  daemon during codegen, while a single string constant compiles cheaply. */
 internal data class PresetGeomDef(
     val avLst: List<Pair<String, String>>,
     val guides: List<Pair<String, String>>,
@@ -11,192 +16,7079 @@ internal data class PresetGeomDef(
     val path: List<Pair<String, List<String>>>
 )
 
-internal val PRESET_GEOMETRIES: Map<String, PresetGeomDef> = mapOf(
-    "accentBorderCallout1" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 112500", "adj4" to "val -38333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"))),
-    "accentBorderCallout2" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 112500", "adj6" to "val -46667"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"))),
-    "accentBorderCallout3" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 100000", "adj6" to "val -16667", "adj7" to "val 112963", "adj8" to "val -8333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000", "y4" to "*/ h adj7 100000", "x4" to "*/ w adj8 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x4", "y4"))),
-    "accentCallout1" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 112500", "adj4" to "val -38333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"))),
-    "accentCallout2" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 112500", "adj6" to "val -46667"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"))),
-    "accentCallout3" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 100000", "adj6" to "val -16667", "adj7" to "val 112963", "adj8" to "val -8333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000", "y4" to "*/ h adj7 100000", "x4" to "*/ w adj8 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "close" to listOf(), "lnTo" to listOf("x1", "b"), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x4", "y4"))),
-    "actionButtonBackPrevious" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g11", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("g11", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("g11", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonBeginning" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1 8", "g15" to "*/ g13 1 4", "g16" to "+- g11 g14 0", "g17" to "+- g11 g15 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g17", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("g16", "g9"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "lnTo" to listOf("g16", "g10"), "close" to listOf(), "moveTo" to listOf("g17", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("g16", "g9"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "lnTo" to listOf("g16", "g10"), "close" to listOf(), "moveTo" to listOf("g17", "vc"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "close" to listOf(), "moveTo" to listOf("g16", "g9"), "lnTo" to listOf("g16", "g10"), "lnTo" to listOf("g11", "g10"), "lnTo" to listOf("g11", "g9"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonBlank" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonDocument" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "dx1" to "*/ ss 9 32", "g11" to "+- hc 0 dx1", "g12" to "+- hc dx1 0", "g13" to "*/ ss 3 16", "g14" to "+- g12 0 g13", "g15" to "+- g9 g13 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g11", "g9"), "lnTo" to listOf("g14", "g9"), "lnTo" to listOf("g12", "g15"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g11", "g9"), "lnTo" to listOf("g14", "g9"), "lnTo" to listOf("g14", "g15"), "lnTo" to listOf("g12", "g15"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g14", "g9"), "lnTo" to listOf("g14", "g15"), "lnTo" to listOf("g12", "g15"), "close" to listOf(), "moveTo" to listOf("g11", "g9"), "lnTo" to listOf("g14", "g9"), "lnTo" to listOf("g12", "g15"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g12", "g15"), "lnTo" to listOf("g14", "g15"), "lnTo" to listOf("g14", "g9"), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonEnd" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 3 4", "g15" to "*/ g13 7 8", "g16" to "+- g11 g14 0", "g17" to "+- g11 g15 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g16", "vc"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g17", "g9"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g17", "g10"), "close" to listOf(), "moveTo" to listOf("g16", "vc"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g17", "g9"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g17", "g10"), "close" to listOf(), "moveTo" to listOf("g16", "vc"), "lnTo" to listOf("g11", "g10"), "lnTo" to listOf("g11", "g9"), "close" to listOf(), "moveTo" to listOf("g17", "g9"), "lnTo" to listOf("g12", "g9"), "lnTo" to listOf("g12", "g10"), "lnTo" to listOf("g17", "g10"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonForwardNext" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g12", "vc"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g12", "vc"), "lnTo" to listOf("g11", "g9"), "lnTo" to listOf("g11", "g10"), "close" to listOf(), "moveTo" to listOf("g12", "vc"), "lnTo" to listOf("g11", "g10"), "lnTo" to listOf("g11", "g9"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonHelp" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g11" to "+- hc 0 dx2", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1 7", "g15" to "*/ g13 3 14", "g16" to "*/ g13 2 7", "g19" to "*/ g13 3 7", "g20" to "*/ g13 4 7", "g21" to "*/ g13 17 28", "g23" to "*/ g13 21 28", "g24" to "*/ g13 11 14", "g27" to "+- g9 g16 0", "g29" to "+- g9 g21 0", "g30" to "+- g9 g23 0", "g31" to "+- g9 g24 0", "g33" to "+- g11 g15 0", "g36" to "+- g11 g19 0", "g37" to "+- g11 g20 0", "g41" to "*/ g13 1 14", "g42" to "*/ g13 3 28"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g33", "g27"), "arcTo" to listOf("g16", "g16", "cd2", "cd2"), "arcTo" to listOf("g14", "g15", "0", "cd4"), "arcTo" to listOf("g41", "g42", "3cd4", "-5400000"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g36", "g30"), "lnTo" to listOf("g36", "g29"), "arcTo" to listOf("g14", "g15", "cd2", "cd4"), "arcTo" to listOf("g41", "g42", "cd4", "-5400000"), "arcTo" to listOf("g14", "g14", "0", "-10800000"), "close" to listOf(), "moveTo" to listOf("hc", "g31"), "arcTo" to listOf("g42", "g42", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("g33", "g27"), "arcTo" to listOf("g16", "g16", "cd2", "cd2"), "arcTo" to listOf("g14", "g15", "0", "cd4"), "arcTo" to listOf("g41", "g42", "3cd4", "-5400000"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g36", "g30"), "lnTo" to listOf("g36", "g29"), "arcTo" to listOf("g14", "g15", "cd2", "cd4"), "arcTo" to listOf("g41", "g42", "cd4", "-5400000"), "arcTo" to listOf("g14", "g14", "0", "-10800000"), "close" to listOf(), "moveTo" to listOf("hc", "g31"), "arcTo" to listOf("g42", "g42", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("g33", "g27"), "arcTo" to listOf("g16", "g16", "cd2", "cd2"), "arcTo" to listOf("g14", "g15", "0", "cd4"), "arcTo" to listOf("g41", "g42", "3cd4", "-5400000"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g36", "g30"), "lnTo" to listOf("g36", "g29"), "arcTo" to listOf("g14", "g15", "cd2", "cd4"), "arcTo" to listOf("g41", "g42", "cd4", "-5400000"), "arcTo" to listOf("g14", "g14", "0", "-10800000"), "close" to listOf(), "moveTo" to listOf("hc", "g31"), "arcTo" to listOf("g42", "g42", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonHome" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1 16", "g15" to "*/ g13 1 8", "g16" to "*/ g13 3 16", "g17" to "*/ g13 5 16", "g18" to "*/ g13 7 16", "g19" to "*/ g13 9 16", "g20" to "*/ g13 11 16", "g21" to "*/ g13 3 4", "g22" to "*/ g13 13 16", "g23" to "*/ g13 7 8", "g24" to "+- g9 g14 0", "g25" to "+- g9 g16 0", "g26" to "+- g9 g17 0", "g27" to "+- g9 g21 0", "g28" to "+- g11 g15 0", "g29" to "+- g11 g18 0", "g30" to "+- g11 g19 0", "g31" to "+- g11 g20 0", "g32" to "+- g11 g22 0", "g33" to "+- g11 g23 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "lnTo" to listOf("g11", "vc"), "lnTo" to listOf("g28", "vc"), "lnTo" to listOf("g28", "g10"), "lnTo" to listOf("g33", "g10"), "lnTo" to listOf("g33", "vc"), "lnTo" to listOf("g12", "vc"), "lnTo" to listOf("g32", "g26"), "lnTo" to listOf("g32", "g24"), "lnTo" to listOf("g31", "g24"), "lnTo" to listOf("g31", "g25"), "close" to listOf(), "moveTo" to listOf("g32", "g26"), "lnTo" to listOf("g32", "g24"), "lnTo" to listOf("g31", "g24"), "lnTo" to listOf("g31", "g25"), "close" to listOf(), "moveTo" to listOf("g28", "vc"), "lnTo" to listOf("g28", "g10"), "lnTo" to listOf("g29", "g10"), "lnTo" to listOf("g29", "g27"), "lnTo" to listOf("g30", "g27"), "lnTo" to listOf("g30", "g10"), "lnTo" to listOf("g33", "g10"), "lnTo" to listOf("g33", "vc"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "lnTo" to listOf("g11", "vc"), "lnTo" to listOf("g12", "vc"), "close" to listOf(), "moveTo" to listOf("g29", "g27"), "lnTo" to listOf("g30", "g27"), "lnTo" to listOf("g30", "g10"), "lnTo" to listOf("g29", "g10"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "lnTo" to listOf("g31", "g25"), "lnTo" to listOf("g31", "g24"), "lnTo" to listOf("g32", "g24"), "lnTo" to listOf("g32", "g26"), "lnTo" to listOf("g12", "vc"), "lnTo" to listOf("g33", "vc"), "lnTo" to listOf("g33", "g10"), "lnTo" to listOf("g28", "g10"), "lnTo" to listOf("g28", "vc"), "lnTo" to listOf("g11", "vc"), "close" to listOf(), "moveTo" to listOf("g31", "g25"), "lnTo" to listOf("g32", "g26"), "moveTo" to listOf("g33", "vc"), "lnTo" to listOf("g28", "vc"), "moveTo" to listOf("g29", "g10"), "lnTo" to listOf("g29", "g27"), "lnTo" to listOf("g30", "g27"), "lnTo" to listOf("g30", "g10"), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonInformation" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g11" to "+- hc 0 dx2", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1 32", "g17" to "*/ g13 5 16", "g18" to "*/ g13 3 8", "g19" to "*/ g13 13 32", "g20" to "*/ g13 19 32", "g22" to "*/ g13 11 16", "g23" to "*/ g13 13 16", "g24" to "*/ g13 7 8", "g25" to "+- g9 g14 0", "g28" to "+- g9 g17 0", "g29" to "+- g9 g18 0", "g30" to "+- g9 g23 0", "g31" to "+- g9 g24 0", "g32" to "+- g11 g17 0", "g34" to "+- g11 g19 0", "g35" to "+- g11 g20 0", "g37" to "+- g11 g22 0", "g38" to "*/ g13 3 32"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "arcTo" to listOf("dx2", "dx2", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "arcTo" to listOf("dx2", "dx2", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("hc", "g25"), "arcTo" to listOf("g38", "g38", "3cd4", "21600000"), "moveTo" to listOf("g32", "g28"), "lnTo" to listOf("g32", "g29"), "lnTo" to listOf("g34", "g29"), "lnTo" to listOf("g34", "g30"), "lnTo" to listOf("g32", "g30"), "lnTo" to listOf("g32", "g31"), "lnTo" to listOf("g37", "g31"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g35", "g30"), "lnTo" to listOf("g35", "g28"), "close" to listOf(), "moveTo" to listOf("hc", "g25"), "arcTo" to listOf("g38", "g38", "3cd4", "21600000"), "moveTo" to listOf("g32", "g28"), "lnTo" to listOf("g35", "g28"), "lnTo" to listOf("g35", "g30"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g37", "g31"), "lnTo" to listOf("g32", "g31"), "lnTo" to listOf("g32", "g30"), "lnTo" to listOf("g34", "g30"), "lnTo" to listOf("g34", "g29"), "lnTo" to listOf("g32", "g29"), "close" to listOf(), "moveTo" to listOf("hc", "g9"), "arcTo" to listOf("dx2", "dx2", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("hc", "g25"), "arcTo" to listOf("g38", "g38", "3cd4", "21600000"), "moveTo" to listOf("g32", "g28"), "lnTo" to listOf("g35", "g28"), "lnTo" to listOf("g35", "g30"), "lnTo" to listOf("g37", "g30"), "lnTo" to listOf("g37", "g31"), "lnTo" to listOf("g32", "g31"), "lnTo" to listOf("g32", "g30"), "lnTo" to listOf("g34", "g30"), "lnTo" to listOf("g34", "g29"), "lnTo" to listOf("g32", "g29"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonMovie" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1455 21600", "g15" to "*/ g13 1905 21600", "g16" to "*/ g13 2325 21600", "g17" to "*/ g13 16155 21600", "g18" to "*/ g13 17010 21600", "g19" to "*/ g13 19335 21600", "g20" to "*/ g13 19725 21600", "g21" to "*/ g13 20595 21600", "g22" to "*/ g13 5280 21600", "g23" to "*/ g13 5730 21600", "g24" to "*/ g13 6630 21600", "g25" to "*/ g13 7492 21600", "g26" to "*/ g13 9067 21600", "g27" to "*/ g13 9555 21600", "g28" to "*/ g13 13342 21600", "g29" to "*/ g13 14580 21600", "g30" to "*/ g13 15592 21600", "g31" to "+- g11 g14 0", "g32" to "+- g11 g15 0", "g33" to "+- g11 g16 0", "g34" to "+- g11 g17 0", "g35" to "+- g11 g18 0", "g36" to "+- g11 g19 0", "g37" to "+- g11 g20 0", "g38" to "+- g11 g21 0", "g39" to "+- g9 g22 0", "g40" to "+- g9 g23 0", "g41" to "+- g9 g24 0", "g42" to "+- g9 g25 0", "g43" to "+- g9 g26 0", "g44" to "+- g9 g27 0", "g45" to "+- g9 g28 0", "g46" to "+- g9 g29 0", "g47" to "+- g9 g30 0", "g48" to "+- g9 g31 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g11", "g39"), "lnTo" to listOf("g11", "g44"), "lnTo" to listOf("g31", "g44"), "lnTo" to listOf("g32", "g43"), "lnTo" to listOf("g33", "g43"), "lnTo" to listOf("g33", "g47"), "lnTo" to listOf("g35", "g47"), "lnTo" to listOf("g35", "g45"), "lnTo" to listOf("g36", "g45"), "lnTo" to listOf("g38", "g46"), "lnTo" to listOf("g12", "g46"), "lnTo" to listOf("g12", "g41"), "lnTo" to listOf("g38", "g41"), "lnTo" to listOf("g37", "g42"), "lnTo" to listOf("g35", "g42"), "lnTo" to listOf("g35", "g41"), "lnTo" to listOf("g34", "g40"), "lnTo" to listOf("g32", "g40"), "lnTo" to listOf("g31", "g39"), "close" to listOf(), "moveTo" to listOf("g11", "g39"), "lnTo" to listOf("g11", "g44"), "lnTo" to listOf("g31", "g44"), "lnTo" to listOf("g32", "g43"), "lnTo" to listOf("g33", "g43"), "lnTo" to listOf("g33", "g47"), "lnTo" to listOf("g35", "g47"), "lnTo" to listOf("g35", "g45"), "lnTo" to listOf("g36", "g45"), "lnTo" to listOf("g38", "g46"), "lnTo" to listOf("g12", "g46"), "lnTo" to listOf("g12", "g41"), "lnTo" to listOf("g38", "g41"), "lnTo" to listOf("g37", "g42"), "lnTo" to listOf("g35", "g42"), "lnTo" to listOf("g35", "g41"), "lnTo" to listOf("g34", "g40"), "lnTo" to listOf("g32", "g40"), "lnTo" to listOf("g31", "g39"), "close" to listOf(), "moveTo" to listOf("g11", "g39"), "lnTo" to listOf("g31", "g39"), "lnTo" to listOf("g32", "g40"), "lnTo" to listOf("g34", "g40"), "lnTo" to listOf("g35", "g41"), "lnTo" to listOf("g35", "g42"), "lnTo" to listOf("g37", "g42"), "lnTo" to listOf("g38", "g41"), "lnTo" to listOf("g12", "g41"), "lnTo" to listOf("g12", "g46"), "lnTo" to listOf("g38", "g46"), "lnTo" to listOf("g36", "g45"), "lnTo" to listOf("g35", "g45"), "lnTo" to listOf("g35", "g47"), "lnTo" to listOf("g33", "g47"), "lnTo" to listOf("g33", "g43"), "lnTo" to listOf("g32", "g43"), "lnTo" to listOf("g31", "g44"), "lnTo" to listOf("g11", "g44"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonReturn" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 7 8", "g15" to "*/ g13 3 4", "g16" to "*/ g13 5 8", "g17" to "*/ g13 3 8", "g18" to "*/ g13 1 4", "g19" to "+- g9 g15 0", "g20" to "+- g9 g16 0", "g21" to "+- g9 g18 0", "g22" to "+- g11 g14 0", "g23" to "+- g11 g15 0", "g24" to "+- g11 g16 0", "g25" to "+- g11 g17 0", "g26" to "+- g11 g18 0", "g27" to "*/ g13 1 8"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g12", "g21"), "lnTo" to listOf("g23", "g9"), "lnTo" to listOf("hc", "g21"), "lnTo" to listOf("g24", "g21"), "lnTo" to listOf("g24", "g20"), "arcTo" to listOf("g27", "g27", "0", "cd4"), "lnTo" to listOf("g25", "g19"), "arcTo" to listOf("g27", "g27", "cd4", "cd4"), "lnTo" to listOf("g26", "g21"), "lnTo" to listOf("g11", "g21"), "lnTo" to listOf("g11", "g20"), "arcTo" to listOf("g17", "g17", "cd2", "-5400000"), "lnTo" to listOf("hc", "g10"), "arcTo" to listOf("g17", "g17", "cd4", "-5400000"), "lnTo" to listOf("g22", "g21"), "close" to listOf(), "moveTo" to listOf("g12", "g21"), "lnTo" to listOf("g23", "g9"), "lnTo" to listOf("hc", "g21"), "lnTo" to listOf("g24", "g21"), "lnTo" to listOf("g24", "g20"), "arcTo" to listOf("g27", "g27", "0", "cd4"), "lnTo" to listOf("g25", "g19"), "arcTo" to listOf("g27", "g27", "cd4", "cd4"), "lnTo" to listOf("g26", "g21"), "lnTo" to listOf("g11", "g21"), "lnTo" to listOf("g11", "g20"), "arcTo" to listOf("g17", "g17", "cd2", "-5400000"), "lnTo" to listOf("hc", "g10"), "arcTo" to listOf("g17", "g17", "cd4", "-5400000"), "lnTo" to listOf("g22", "g21"), "close" to listOf(), "moveTo" to listOf("g12", "g21"), "lnTo" to listOf("g22", "g21"), "lnTo" to listOf("g22", "g20"), "arcTo" to listOf("g17", "g17", "0", "cd4"), "lnTo" to listOf("g25", "g10"), "arcTo" to listOf("g17", "g17", "cd4", "cd4"), "lnTo" to listOf("g11", "g21"), "lnTo" to listOf("g26", "g21"), "lnTo" to listOf("g26", "g20"), "arcTo" to listOf("g27", "g27", "cd2", "-5400000"), "lnTo" to listOf("hc", "g19"), "arcTo" to listOf("g27", "g27", "cd4", "-5400000"), "lnTo" to listOf("g24", "g21"), "lnTo" to listOf("hc", "g21"), "lnTo" to listOf("g23", "g9"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "actionButtonSound" to PresetGeomDef(listOf(), listOf("dx2" to "*/ ss 3 8", "g9" to "+- vc 0 dx2", "g10" to "+- vc dx2 0", "g11" to "+- hc 0 dx2", "g12" to "+- hc dx2 0", "g13" to "*/ ss 3 4", "g14" to "*/ g13 1 8", "g15" to "*/ g13 5 16", "g16" to "*/ g13 5 8", "g17" to "*/ g13 11 16", "g18" to "*/ g13 3 4", "g19" to "*/ g13 7 8", "g20" to "+- g9 g14 0", "g21" to "+- g9 g15 0", "g22" to "+- g9 g17 0", "g23" to "+- g9 g19 0", "g24" to "+- g11 g15 0", "g25" to "+- g11 g16 0", "g26" to "+- g11 g18 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("g11", "g21"), "lnTo" to listOf("g11", "g22"), "lnTo" to listOf("g24", "g22"), "lnTo" to listOf("g25", "g10"), "lnTo" to listOf("g25", "g9"), "lnTo" to listOf("g24", "g21"), "close" to listOf(), "moveTo" to listOf("g11", "g21"), "lnTo" to listOf("g11", "g22"), "lnTo" to listOf("g24", "g22"), "lnTo" to listOf("g25", "g10"), "lnTo" to listOf("g25", "g9"), "lnTo" to listOf("g24", "g21"), "close" to listOf(), "moveTo" to listOf("g11", "g21"), "lnTo" to listOf("g24", "g21"), "lnTo" to listOf("g25", "g9"), "lnTo" to listOf("g25", "g10"), "lnTo" to listOf("g24", "g22"), "lnTo" to listOf("g11", "g22"), "close" to listOf(), "moveTo" to listOf("g26", "g21"), "lnTo" to listOf("g12", "g20"), "moveTo" to listOf("g26", "vc"), "lnTo" to listOf("g12", "vc"), "moveTo" to listOf("g26", "g22"), "lnTo" to listOf("g12", "g23"), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "arc" to PresetGeomDef(listOf("adj1" to "val 16200000", "adj2" to "val 0"), listOf("stAng" to "pin 0 adj1 21599999", "enAng" to "pin 0 adj2 21599999", "sw11" to "+- enAng 0 stAng", "sw12" to "+- sw11 21600000 0", "swAng" to "?: sw11 sw11 sw12", "wt1" to "sin wd2 stAng", "ht1" to "cos hd2 stAng", "dx1" to "cat2 wd2 ht1 wt1", "dy1" to "sat2 hd2 ht1 wt1", "wt2" to "sin wd2 enAng", "ht2" to "cos hd2 enAng", "dx2" to "cat2 wd2 ht2 wt2", "dy2" to "sat2 hd2 ht2 wt2", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "x2" to "+- hc dx2 0", "y2" to "+- vc dy2 0", "sw0" to "+- 21600000 0 stAng", "da1" to "+- swAng 0 sw0", "g1" to "max x1 x2", "ir" to "?: da1 r g1", "sw1" to "+- cd4 0 stAng", "sw2" to "+- 27000000 0 stAng", "sw3" to "?: sw1 sw1 sw2", "da2" to "+- swAng 0 sw3", "g5" to "max y1 y2", "ib" to "?: da2 b g5", "sw4" to "+- cd2 0 stAng", "sw5" to "+- 32400000 0 stAng", "sw6" to "?: sw4 sw4 sw5", "da3" to "+- swAng 0 sw6", "g9" to "min x1 x2", "il" to "?: da3 l g9", "sw7" to "+- 3cd4 0 stAng", "sw8" to "+- 37800000 0 stAng", "sw9" to "?: sw7 sw7 sw8", "da4" to "+- swAng 0 sw9", "g13" to "min y1 y2", "it" to "?: da4 t g13", "cang1" to "+- stAng 0 cd4", "cang2" to "+- enAng cd4 0", "cang3" to "+/ cang1 cang2 2"), listOf("moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng", "swAng"), "lnTo" to listOf("hc", "vc"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng", "swAng"))),
-    "bentArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 43750"), listOf("a2" to "pin 0 adj2 50000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "a3" to "pin 0 adj3 50000", "th" to "*/ ss a1 100000", "aw2" to "*/ ss a2 100000", "th2" to "*/ th 1 2", "dh2" to "+- aw2 0 th2", "ah" to "*/ ss a3 100000", "bw" to "+- r 0 ah", "bh" to "+- b 0 dh2", "bs" to "min bw bh", "maxAdj4" to "*/ 100000 bs ss", "a4" to "pin 0 adj4 maxAdj4", "bd" to "*/ ss a4 100000", "bd3" to "+- bd 0 th", "bd2" to "max bd3 0", "x3" to "+- th bd2 0", "x4" to "+- r 0 ah", "y3" to "+- dh2 th 0", "y4" to "+- y3 dh2 0", "y5" to "+- dh2 bd 0", "y6" to "+- y3 bd2 0"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("l", "y5"), "arcTo" to listOf("bd", "bd", "cd2", "cd4"), "lnTo" to listOf("x4", "dh2"), "lnTo" to listOf("x4", "t"), "lnTo" to listOf("r", "aw2"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x3", "y3"), "arcTo" to listOf("bd2", "bd2", "3cd4", "-5400000"), "lnTo" to listOf("th", "b"), "close" to listOf())),
-    "bentConnector2" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"))),
-    "bentConnector3" to PresetGeomDef(listOf("adj1" to "val 50000"), listOf("x1" to "*/ w adj1 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("r", "b"))),
-    "bentConnector4" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("x1" to "*/ w adj1 100000", "x2" to "+/ x1 r 2", "y2" to "*/ h adj2 100000", "y1" to "+/ t y2 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "b"))),
-    "bentConnector5" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000", "adj3" to "val 50000"), listOf("x1" to "*/ w adj1 100000", "x3" to "*/ w adj3 100000", "x2" to "+/ x1 x3 2", "y2" to "*/ h adj2 100000", "y1" to "+/ t y2 2", "y3" to "+/ b y2 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x3", "b"), "lnTo" to listOf("r", "b"))),
-    "bentUpArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "a3" to "pin 0 adj3 50000", "y1" to "*/ ss a3 100000", "dx1" to "*/ ss a2 50000", "x1" to "+- r 0 dx1", "dx3" to "*/ ss a2 100000", "x3" to "+- r 0 dx3", "dx2" to "*/ ss a1 200000", "x2" to "+- x3 0 dx2", "x4" to "+- x3 dx2 0", "dy2" to "*/ ss a1 100000", "y2" to "+- b 0 dy2", "x0" to "*/ x4 1 2", "y3" to "+/ y2 b 2", "y15" to "+/ y1 b 2"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "bevel" to PresetGeomDef(listOf("adj" to "val 12500"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1"), listOf("moveTo" to listOf("x1", "x1"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("x1", "x1"), "close" to listOf(), "moveTo" to listOf("l", "b"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("r", "b"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "x1"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "x1"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "x1"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "x1"), "moveTo" to listOf("l", "b"), "lnTo" to listOf("x1", "y2"), "moveTo" to listOf("r", "t"), "lnTo" to listOf("x2", "x1"), "moveTo" to listOf("r", "b"), "lnTo" to listOf("x2", "y2"))),
-    "blockArc" to PresetGeomDef(listOf("adj1" to "val 10800000", "adj2" to "val 0", "adj3" to "val 25000"), listOf("stAng" to "pin 0 adj1 21599999", "istAng" to "pin 0 adj2 21599999", "a3" to "pin 0 adj3 50000", "sw11" to "+- istAng 0 stAng", "sw12" to "+- sw11 21600000 0", "swAng" to "?: sw11 sw11 sw12", "iswAng" to "+- 0 0 swAng", "wt1" to "sin wd2 stAng", "ht1" to "cos hd2 stAng", "wt3" to "sin wd2 istAng", "ht3" to "cos hd2 istAng", "dx1" to "cat2 wd2 ht1 wt1", "dy1" to "sat2 hd2 ht1 wt1", "dx3" to "cat2 wd2 ht3 wt3", "dy3" to "sat2 hd2 ht3 wt3", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "x3" to "+- hc dx3 0", "y3" to "+- vc dy3 0", "dr" to "*/ ss a3 100000", "iwd2" to "+- wd2 0 dr", "ihd2" to "+- hd2 0 dr", "wt2" to "sin iwd2 istAng", "ht2" to "cos ihd2 istAng", "wt4" to "sin iwd2 stAng", "ht4" to "cos ihd2 stAng", "dx2" to "cat2 iwd2 ht2 wt2", "dy2" to "sat2 ihd2 ht2 wt2", "dx4" to "cat2 iwd2 ht4 wt4", "dy4" to "sat2 ihd2 ht4 wt4", "x2" to "+- hc dx2 0", "y2" to "+- vc dy2 0", "x4" to "+- hc dx4 0", "y4" to "+- vc dy4 0", "sw0" to "+- 21600000 0 stAng", "da1" to "+- swAng 0 sw0", "g1" to "max x1 x2", "g2" to "max x3 x4", "g3" to "max g1 g2", "ir" to "?: da1 r g3", "sw1" to "+- cd4 0 stAng", "sw2" to "+- 27000000 0 stAng", "sw3" to "?: sw1 sw1 sw2", "da2" to "+- swAng 0 sw3", "g5" to "max y1 y2", "g6" to "max y3 y4", "g7" to "max g5 g6", "ib" to "?: da2 b g7", "sw4" to "+- cd2 0 stAng", "sw5" to "+- 32400000 0 stAng", "sw6" to "?: sw4 sw4 sw5", "da3" to "+- swAng 0 sw6", "g9" to "min x1 x2", "g10" to "min x3 x4", "g11" to "min g9 g10", "il" to "?: da3 l g11", "sw7" to "+- 3cd4 0 stAng", "sw8" to "+- 37800000 0 stAng", "sw9" to "?: sw7 sw7 sw8", "da4" to "+- swAng 0 sw9", "g13" to "min y1 y2", "g14" to "min y3 y4", "g15" to "min g13 g14", "it" to "?: da4 t g15", "x5" to "+/ x1 x4 2", "y5" to "+/ y1 y4 2", "x6" to "+/ x3 x2 2", "y6" to "+/ y3 y2 2", "cang1" to "+- stAng 0 cd4", "cang2" to "+- istAng cd4 0", "cang3" to "+/ cang1 cang2 2"), listOf("moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng", "swAng"), "lnTo" to listOf("x2", "y2"), "arcTo" to listOf("iwd2", "ihd2", "istAng", "iswAng"), "close" to listOf())),
-    "borderCallout1" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 112500", "adj4" to "val -38333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"))),
-    "borderCallout2" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 112500", "adj6" to "val -46667"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"))),
-    "borderCallout3" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 100000", "adj6" to "val -16667", "adj7" to "val 112963", "adj8" to "val -8333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000", "y4" to "*/ h adj7 100000", "x4" to "*/ w adj8 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x4", "y4"))),
-    "bracePair" to PresetGeomDef(listOf("adj" to "val 8333"), listOf("a" to "pin 0 adj 25000", "x1" to "*/ ss a 100000", "x2" to "*/ ss a 50000", "x3" to "+- r 0 x2", "x4" to "+- r 0 x1", "y2" to "+- vc 0 x1", "y3" to "+- vc x1 0", "y4" to "+- b 0 x1", "it" to "*/ x1 29289 100000", "il" to "+- x1 it 0", "ir" to "+- r 0 il", "ib" to "+- b 0 it"), listOf("moveTo" to listOf("x2", "b"), "arcTo" to listOf("x1", "x1", "cd4", "cd4"), "lnTo" to listOf("x1", "y3"), "arcTo" to listOf("x1", "x1", "0", "-5400000"), "arcTo" to listOf("x1", "x1", "cd4", "-5400000"), "lnTo" to listOf("x1", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "lnTo" to listOf("x3", "t"), "arcTo" to listOf("x1", "x1", "3cd4", "cd4"), "lnTo" to listOf("x4", "y2"), "arcTo" to listOf("x1", "x1", "cd2", "-5400000"), "arcTo" to listOf("x1", "x1", "3cd4", "-5400000"), "lnTo" to listOf("x4", "y4"), "arcTo" to listOf("x1", "x1", "0", "cd4"), "close" to listOf(), "moveTo" to listOf("x2", "b"), "arcTo" to listOf("x1", "x1", "cd4", "cd4"), "lnTo" to listOf("x1", "y3"), "arcTo" to listOf("x1", "x1", "0", "-5400000"), "arcTo" to listOf("x1", "x1", "cd4", "-5400000"), "lnTo" to listOf("x1", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "moveTo" to listOf("x3", "t"), "arcTo" to listOf("x1", "x1", "3cd4", "cd4"), "lnTo" to listOf("x4", "y2"), "arcTo" to listOf("x1", "x1", "cd2", "-5400000"), "arcTo" to listOf("x1", "x1", "3cd4", "-5400000"), "lnTo" to listOf("x4", "y4"), "arcTo" to listOf("x1", "x1", "0", "cd4"))),
-    "bracketPair" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1", "il" to "*/ x1 29289 100000", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "lnTo" to listOf("x2", "t"), "arcTo" to listOf("x1", "x1", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("x1", "x1", "0", "cd4"), "lnTo" to listOf("x1", "b"), "arcTo" to listOf("x1", "x1", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("x1", "b"), "arcTo" to listOf("x1", "x1", "cd4", "cd4"), "lnTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "moveTo" to listOf("x2", "t"), "arcTo" to listOf("x1", "x1", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("x1", "x1", "0", "cd4"))),
-    "callout1" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 112500", "adj4" to "val -38333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"))),
-    "callout2" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 112500", "adj6" to "val -46667"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"))),
-    "callout3" to PresetGeomDef(listOf("adj1" to "val 18750", "adj2" to "val -8333", "adj3" to "val 18750", "adj4" to "val -16667", "adj5" to "val 100000", "adj6" to "val -16667", "adj7" to "val 112963", "adj8" to "val -8333"), listOf("y1" to "*/ h adj1 100000", "x1" to "*/ w adj2 100000", "y2" to "*/ h adj3 100000", "x2" to "*/ w adj4 100000", "y3" to "*/ h adj5 100000", "x3" to "*/ w adj6 100000", "y4" to "*/ h adj7 100000", "x4" to "*/ w adj8 100000"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x4", "y4"))),
-    "can" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("maxAdj" to "*/ 50000 h ss", "a" to "pin 0 adj maxAdj", "y1" to "*/ ss a 200000", "y2" to "+- y1 y1 0", "y3" to "+- b 0 y1"), listOf("moveTo" to listOf("l", "y1"), "arcTo" to listOf("wd2", "y1", "cd2", "-10800000"), "lnTo" to listOf("r", "y3"), "arcTo" to listOf("wd2", "y1", "0", "cd2"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "arcTo" to listOf("wd2", "y1", "cd2", "cd2"), "arcTo" to listOf("wd2", "y1", "0", "cd2"), "close" to listOf(), "moveTo" to listOf("r", "y1"), "arcTo" to listOf("wd2", "y1", "0", "cd2"), "arcTo" to listOf("wd2", "y1", "cd2", "cd2"), "lnTo" to listOf("r", "y3"), "arcTo" to listOf("wd2", "y1", "0", "cd2"), "lnTo" to listOf("l", "y1"))),
-    "chartPlus" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("5", "0"), "lnTo" to listOf("5", "10"), "moveTo" to listOf("0", "5"), "lnTo" to listOf("10", "5"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("0", "10"), "lnTo" to listOf("10", "10"), "lnTo" to listOf("10", "0"), "close" to listOf())),
-    "chartStar" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("10", "10"), "moveTo" to listOf("0", "10"), "lnTo" to listOf("10", "0"), "moveTo" to listOf("5", "0"), "lnTo" to listOf("5", "10"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("0", "10"), "lnTo" to listOf("10", "10"), "lnTo" to listOf("10", "0"), "close" to listOf())),
-    "chartX" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("10", "10"), "moveTo" to listOf("0", "10"), "lnTo" to listOf("10", "0"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("0", "10"), "lnTo" to listOf("10", "10"), "lnTo" to listOf("10", "0"), "close" to listOf())),
-    "chevron" to PresetGeomDef(listOf("adj" to "val 50000"), listOf("maxAdj" to "*/ 100000 w ss", "a" to "pin 0 adj maxAdj", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "x3" to "*/ x2 1 2", "dx" to "+- x2 0 x1", "il" to "?: dx x1 l", "ir" to "?: dx x2 r"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("l", "b"), "lnTo" to listOf("x1", "vc"), "close" to listOf())),
-    "chord" to PresetGeomDef(listOf("adj1" to "val 2700000", "adj2" to "val 16200000"), listOf("stAng" to "pin 0 adj1 21599999", "enAng" to "pin 0 adj2 21599999", "sw1" to "+- enAng 0 stAng", "sw2" to "+- sw1 21600000 0", "swAng" to "?: sw1 sw1 sw2", "wt1" to "sin wd2 stAng", "ht1" to "cos hd2 stAng", "dx1" to "cat2 wd2 ht1 wt1", "dy1" to "sat2 hd2 ht1 wt1", "wt2" to "sin wd2 enAng", "ht2" to "cos hd2 enAng", "dx2" to "cat2 wd2 ht2 wt2", "dy2" to "sat2 hd2 ht2 wt2", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "x2" to "+- hc dx2 0", "y2" to "+- vc dy2 0", "x3" to "+/ x1 x2 2", "y3" to "+/ y1 y2 2", "midAng0" to "*/ swAng 1 2", "midAng" to "+- stAng midAng0 cd2", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng", "swAng"), "close" to listOf())),
-    "circularArrow" to PresetGeomDef(listOf("adj1" to "val 12500", "adj2" to "val 1142319", "adj3" to "val 20457681", "adj4" to "val 10800000", "adj5" to "val 12500"), listOf("a5" to "pin 0 adj5 25000", "maxAdj1" to "*/ a5 2 1", "a1" to "pin 0 adj1 maxAdj1", "enAng" to "pin 1 adj3 21599999", "stAng" to "pin 0 adj4 21599999", "th" to "*/ ss a1 100000", "thh" to "*/ ss a5 100000", "th2" to "*/ th 1 2", "rw1" to "+- wd2 th2 thh", "rh1" to "+- hd2 th2 thh", "rw2" to "+- rw1 0 th", "rh2" to "+- rh1 0 th", "rw3" to "+- rw2 th2 0", "rh3" to "+- rh2 th2 0", "wtH" to "sin rw3 enAng", "htH" to "cos rh3 enAng", "dxH" to "cat2 rw3 htH wtH", "dyH" to "sat2 rh3 htH wtH", "xH" to "+- hc dxH 0", "yH" to "+- vc dyH 0", "rI" to "min rw2 rh2", "u1" to "*/ dxH dxH 1", "u2" to "*/ dyH dyH 1", "u3" to "*/ rI rI 1", "u4" to "+- u1 0 u3", "u5" to "+- u2 0 u3", "u6" to "*/ u4 u5 u1", "u7" to "*/ u6 1 u2", "u8" to "+- 1 0 u7", "u9" to "sqrt u8", "u10" to "*/ u4 1 dxH", "u11" to "*/ u10 1 dyH", "u12" to "+/ 1 u9 u11", "u13" to "at2 1 u12", "u14" to "+- u13 21600000 0", "u15" to "?: u13 u13 u14", "u16" to "+- u15 0 enAng", "u17" to "+- u16 21600000 0", "u18" to "?: u16 u16 u17", "u19" to "+- u18 0 cd2", "u20" to "+- u18 0 21600000", "u21" to "?: u19 u20 u18", "maxAng" to "abs u21", "aAng" to "pin 0 adj2 maxAng", "ptAng" to "+- enAng aAng 0", "wtA" to "sin rw3 ptAng", "htA" to "cos rh3 ptAng", "dxA" to "cat2 rw3 htA wtA", "dyA" to "sat2 rh3 htA wtA", "xA" to "+- hc dxA 0", "yA" to "+- vc dyA 0", "wtE" to "sin rw1 stAng", "htE" to "cos rh1 stAng", "dxE" to "cat2 rw1 htE wtE", "dyE" to "sat2 rh1 htE wtE", "xE" to "+- hc dxE 0", "yE" to "+- vc dyE 0", "dxG" to "cos thh ptAng", "dyG" to "sin thh ptAng", "xG" to "+- xH dxG 0", "yG" to "+- yH dyG 0", "dxB" to "cos thh ptAng", "dyB" to "sin thh ptAng", "xB" to "+- xH 0 dxB 0", "yB" to "+- yH 0 dyB 0", "sx1" to "+- xB 0 hc", "sy1" to "+- yB 0 vc", "sx2" to "+- xG 0 hc", "sy2" to "+- yG 0 vc", "rO" to "min rw1 rh1", "x1O" to "*/ sx1 rO rw1", "y1O" to "*/ sy1 rO rh1", "x2O" to "*/ sx2 rO rw1", "y2O" to "*/ sy2 rO rh1", "dxO" to "+- x2O 0 x1O", "dyO" to "+- y2O 0 y1O", "dO" to "mod dxO dyO 0", "q1" to "*/ x1O y2O 1", "q2" to "*/ x2O y1O 1", "DO" to "+- q1 0 q2", "q3" to "*/ rO rO 1", "q4" to "*/ dO dO 1", "q5" to "*/ q3 q4 1", "q6" to "*/ DO DO 1", "q7" to "+- q5 0 q6", "q8" to "max q7 0", "sdelO" to "sqrt q8", "ndyO" to "*/ dyO -1 1", "sdyO" to "?: ndyO -1 1", "q9" to "*/ sdyO dxO 1", "q10" to "*/ q9 sdelO 1", "q11" to "*/ DO dyO 1", "dxF1" to "+/ q11 q10 q4", "q12" to "+- q11 0 q10", "dxF2" to "*/ q12 1 q4", "adyO" to "abs dyO", "q13" to "*/ adyO sdelO 1", "q14" to "*/ DO dxO -1", "dyF1" to "+/ q14 q13 q4", "q15" to "+- q14 0 q13", "dyF2" to "*/ q15 1 q4", "q16" to "+- x2O 0 dxF1", "q17" to "+- x2O 0 dxF2", "q18" to "+- y2O 0 dyF1", "q19" to "+- y2O 0 dyF2", "q20" to "mod q16 q18 0", "q21" to "mod q17 q19 0", "q22" to "+- q21 0 q20", "dxF" to "?: q22 dxF1 dxF2", "dyF" to "?: q22 dyF1 dyF2", "sdxF" to "*/ dxF rw1 rO", "sdyF" to "*/ dyF rh1 rO", "xF" to "+- hc sdxF 0", "yF" to "+- vc sdyF 0", "x1I" to "*/ sx1 rI rw2", "y1I" to "*/ sy1 rI rh2", "x2I" to "*/ sx2 rI rw2", "y2I" to "*/ sy2 rI rh2", "dxI" to "+- x2I 0 x1I", "dyI" to "+- y2I 0 y1I", "dI" to "mod dxI dyI 0", "v1" to "*/ x1I y2I 1", "v2" to "*/ x2I y1I 1", "DI" to "+- v1 0 v2", "v3" to "*/ rI rI 1", "v4" to "*/ dI dI 1", "v5" to "*/ v3 v4 1", "v6" to "*/ DI DI 1", "v7" to "+- v5 0 v6", "v8" to "max v7 0", "sdelI" to "sqrt v8", "v9" to "*/ sdyO dxI 1", "v10" to "*/ v9 sdelI 1", "v11" to "*/ DI dyI 1", "dxC1" to "+/ v11 v10 v4", "v12" to "+- v11 0 v10", "dxC2" to "*/ v12 1 v4", "adyI" to "abs dyI", "v13" to "*/ adyI sdelI 1", "v14" to "*/ DI dxI -1", "dyC1" to "+/ v14 v13 v4", "v15" to "+- v14 0 v13", "dyC2" to "*/ v15 1 v4", "v16" to "+- x1I 0 dxC1", "v17" to "+- x1I 0 dxC2", "v18" to "+- y1I 0 dyC1", "v19" to "+- y1I 0 dyC2", "v20" to "mod v16 v18 0", "v21" to "mod v17 v19 0", "v22" to "+- v21 0 v20", "dxC" to "?: v22 dxC1 dxC2", "dyC" to "?: v22 dyC1 dyC2", "sdxC" to "*/ dxC rw2 rI", "sdyC" to "*/ dyC rh2 rI", "xC" to "+- hc sdxC 0", "yC" to "+- vc sdyC 0", "ist0" to "at2 sdxC sdyC", "ist1" to "+- ist0 21600000 0", "istAng" to "?: ist0 ist0 ist1", "isw1" to "+- stAng 0 istAng", "isw2" to "+- isw1 0 21600000", "iswAng" to "?: isw1 isw2 isw1", "p1" to "+- xF 0 xC", "p2" to "+- yF 0 yC", "p3" to "mod p1 p2 0", "p4" to "*/ p3 1 2", "p5" to "+- p4 0 thh", "xGp" to "?: p5 xF xG", "yGp" to "?: p5 yF yG", "xBp" to "?: p5 xC xB", "yBp" to "?: p5 yC yB", "en0" to "at2 sdxF sdyF", "en1" to "+- en0 21600000 0", "en2" to "?: en0 en0 en1", "sw0" to "+- en2 0 stAng", "sw1" to "+- sw0 21600000 0", "swAng" to "?: sw0 sw0 sw1", "wtI" to "sin rw3 stAng", "htI" to "cos rh3 stAng", "dxI" to "cat2 rw3 htI wtI", "dyI" to "sat2 rh3 htI wtI", "xI" to "+- hc dxI 0", "yI" to "+- vc dyI 0", "aI" to "+- stAng 0 cd4", "aA" to "+- ptAng cd4 0", "aB" to "+- ptAng cd2 0", "idx" to "cos rw1 2700000", "idy" to "sin rh1 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("xE", "yE"), "arcTo" to listOf("rw1", "rh1", "stAng", "swAng"), "lnTo" to listOf("xGp", "yGp"), "lnTo" to listOf("xA", "yA"), "lnTo" to listOf("xBp", "yBp"), "lnTo" to listOf("xC", "yC"), "arcTo" to listOf("rw2", "rh2", "istAng", "iswAng"), "close" to listOf())),
-    "cloud" to PresetGeomDef(listOf(), listOf("il" to "*/ w 2977 21600", "it" to "*/ h 3262 21600", "ir" to "*/ w 17087 21600", "ib" to "*/ h 17337 21600", "g27" to "*/ w 67 21600", "g28" to "*/ h 21577 21600", "g29" to "*/ w 21582 21600", "g30" to "*/ h 1235 21600"), listOf("moveTo" to listOf("3900", "14370"), "arcTo" to listOf("6753", "9190", "-11429249", "7426832"), "arcTo" to listOf("5333", "7267", "-8646143", "5396714"), "arcTo" to listOf("4365", "5945", "-8748475", "5983381"), "arcTo" to listOf("4857", "6595", "-7859164", "7034504"), "arcTo" to listOf("5333", "7273", "-4722533", "6541615"), "arcTo" to listOf("6775", "9220", "-2776035", "7816140"), "arcTo" to listOf("5785", "7867", "37501", "6842000"), "arcTo" to listOf("6752", "9215", "1347096", "6910353"), "arcTo" to listOf("7720", "10543", "3974558", "4542661"), "arcTo" to listOf("4360", "5918", "-16496525", "8804134"), "arcTo" to listOf("4345", "5945", "-14809710", "9151131"), "close" to listOf(), "moveTo" to listOf("4693", "26177"), "arcTo" to listOf("4345", "5945", "5204520", "1585770"), "moveTo" to listOf("6928", "34899"), "arcTo" to listOf("4360", "5918", "4416628", "686848"), "moveTo" to listOf("16478", "39090"), "arcTo" to listOf("6752", "9215", "8257449", "844866"), "moveTo" to listOf("28827", "34751"), "arcTo" to listOf("6752", "9215", "387196", "959901"), "moveTo" to listOf("34129", "22954"), "arcTo" to listOf("5785", "7867", "-4217541", "4255042"), "moveTo" to listOf("41798", "15354"), "arcTo" to listOf("5333", "7273", "1819082", "1665090"), "moveTo" to listOf("38324", "5426"), "arcTo" to listOf("4857", "6595", "-824660", "891534"), "moveTo" to listOf("29078", "3952"), "arcTo" to listOf("4857", "6595", "-8950887", "1091722"), "moveTo" to listOf("22141", "4720"), "arcTo" to listOf("4365", "5945", "-9809656", "1061181"), "moveTo" to listOf("14000", "5192"), "arcTo" to listOf("6753", "9190", "-4002417", "739161"), "moveTo" to listOf("4127", "15789"), "arcTo" to listOf("6753", "9190", "9459261", "711490"))),
-    "cloudCallout" to PresetGeomDef(listOf("adj1" to "val -20833", "adj2" to "val 62500"), listOf("dxPos" to "*/ w adj1 100000", "dyPos" to "*/ h adj2 100000", "xPos" to "+- hc dxPos 0", "yPos" to "+- vc dyPos 0", "ht" to "cat2 hd2 dxPos dyPos", "wt" to "sat2 wd2 dxPos dyPos", "g2" to "cat2 wd2 ht wt", "g3" to "sat2 hd2 ht wt", "g4" to "+- hc g2 0", "g5" to "+- vc g3 0", "g6" to "+- g4 0 xPos", "g7" to "+- g5 0 yPos", "g8" to "mod g6 g7 0", "g9" to "*/ ss 6600 21600", "g10" to "+- g8 0 g9", "g11" to "*/ g10 1 3", "g12" to "*/ ss 1800 21600", "g13" to "+- g11 g12 0", "g14" to "*/ g13 g6 g8", "g15" to "*/ g13 g7 g8", "g16" to "+- g14 xPos 0", "g17" to "+- g15 yPos 0", "g18" to "*/ ss 4800 21600", "g19" to "*/ g11 2 1", "g20" to "+- g18 g19 0", "g21" to "*/ g20 g6 g8", "g22" to "*/ g20 g7 g8", "g23" to "+- g21 xPos 0", "g24" to "+- g22 yPos 0", "g25" to "*/ ss 1200 21600", "g26" to "*/ ss 600 21600", "x23" to "+- xPos g26 0", "x24" to "+- g16 g25 0", "x25" to "+- g23 g12 0", "il" to "*/ w 2977 21600", "it" to "*/ h 3262 21600", "ir" to "*/ w 17087 21600", "ib" to "*/ h 17337 21600", "g27" to "*/ w 67 21600", "g28" to "*/ h 21577 21600", "g29" to "*/ w 21582 21600", "g30" to "*/ h 1235 21600", "pang" to "at2 dxPos dyPos"), listOf("moveTo" to listOf("3900", "14370"), "arcTo" to listOf("6753", "9190", "-11429249", "7426832"), "arcTo" to listOf("5333", "7267", "-8646143", "5396714"), "arcTo" to listOf("4365", "5945", "-8748475", "5983381"), "arcTo" to listOf("4857", "6595", "-7859164", "7034504"), "arcTo" to listOf("5333", "7273", "-4722533", "6541615"), "arcTo" to listOf("6775", "9220", "-2776035", "7816140"), "arcTo" to listOf("5785", "7867", "37501", "6842000"), "arcTo" to listOf("6752", "9215", "1347096", "6910353"), "arcTo" to listOf("7720", "10543", "3974558", "4542661"), "arcTo" to listOf("4360", "5918", "-16496525", "8804134"), "arcTo" to listOf("4345", "5945", "-14809710", "9151131"), "close" to listOf(), "moveTo" to listOf("x23", "yPos"), "arcTo" to listOf("g26", "g26", "0", "21600000"), "close" to listOf(), "moveTo" to listOf("x24", "g17"), "arcTo" to listOf("g25", "g25", "0", "21600000"), "close" to listOf(), "moveTo" to listOf("x25", "g24"), "arcTo" to listOf("g12", "g12", "0", "21600000"), "close" to listOf(), "moveTo" to listOf("4693", "26177"), "arcTo" to listOf("4345", "5945", "5204520", "1585770"), "moveTo" to listOf("6928", "34899"), "arcTo" to listOf("4360", "5918", "4416628", "686848"), "moveTo" to listOf("16478", "39090"), "arcTo" to listOf("6752", "9215", "8257449", "844866"), "moveTo" to listOf("28827", "34751"), "arcTo" to listOf("6752", "9215", "387196", "959901"), "moveTo" to listOf("34129", "22954"), "arcTo" to listOf("5785", "7867", "-4217541", "4255042"), "moveTo" to listOf("41798", "15354"), "arcTo" to listOf("5333", "7273", "1819082", "1665090"), "moveTo" to listOf("38324", "5426"), "arcTo" to listOf("4857", "6595", "-824660", "891534"), "moveTo" to listOf("29078", "3952"), "arcTo" to listOf("4857", "6595", "-8950887", "1091722"), "moveTo" to listOf("22141", "4720"), "arcTo" to listOf("4365", "5945", "-9809656", "1061181"), "moveTo" to listOf("14000", "5192"), "arcTo" to listOf("6753", "9190", "-4002417", "739161"), "moveTo" to listOf("4127", "15789"), "arcTo" to listOf("6753", "9190", "9459261", "711490"))),
-    "corner" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj1" to "*/ 100000 h ss", "maxAdj2" to "*/ 100000 w ss", "a1" to "pin 0 adj1 maxAdj1", "a2" to "pin 0 adj2 maxAdj2", "x1" to "*/ ss a2 100000", "dy1" to "*/ ss a1 100000", "y1" to "+- b 0 dy1", "cx1" to "*/ x1 1 2", "cy1" to "+/ y1 b 2", "d" to "+- w 0 h", "it" to "?: d y1 t", "ir" to "?: d r x1"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "cornerTabs" to PresetGeomDef(listOf(), listOf("md" to "mod w h 0", "dx" to "*/ 1 md 20", "y1" to "+- 0 b dx", "x1" to "+- 0 r dx"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("dx", "t"), "lnTo" to listOf("l", "dx"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "lnTo" to listOf("dx", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "dx"), "close" to listOf(), "moveTo" to listOf("r", "y1"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x1", "b"), "close" to listOf())),
-    "cube" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("a" to "pin 0 adj 100000", "y1" to "*/ ss a 100000", "y4" to "+- b 0 y1", "y2" to "*/ y4 1 2", "y3" to "+/ y1 b 2", "x4" to "+- r 0 y1", "x2" to "*/ x4 1 2", "x3" to "+/ y1 r 2"), listOf("moveTo" to listOf("l", "y1"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x4", "y1"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x4", "b"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "lnTo" to listOf("y1", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x4", "y1"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "lnTo" to listOf("y1", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x4", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("r", "t"), "moveTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "b"))),
-    "curvedConnector2" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "cubicBezTo" to listOf("wd2", "t", "r", "hd2", "r", "b"))),
-    "curvedConnector3" to PresetGeomDef(listOf("adj1" to "val 50000"), listOf("x2" to "*/ w adj1 100000", "x1" to "+/ l x2 2", "x3" to "+/ r x2 2", "y3" to "*/ h 3 4"), listOf("moveTo" to listOf("l", "t"), "cubicBezTo" to listOf("x1", "t", "x2", "hd4", "x2", "vc"), "cubicBezTo" to listOf("x2", "y3", "x3", "b", "r", "b"))),
-    "curvedConnector4" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("x2" to "*/ w adj1 100000", "x1" to "+/ l x2 2", "x3" to "+/ r x2 2", "x4" to "+/ x2 x3 2", "x5" to "+/ x3 r 2", "y4" to "*/ h adj2 100000", "y1" to "+/ t y4 2", "y2" to "+/ t y1 2", "y3" to "+/ y1 y4 2", "y5" to "+/ b y4 2"), listOf("moveTo" to listOf("l", "t"), "cubicBezTo" to listOf("x1", "t", "x2", "y2", "x2", "y1"), "cubicBezTo" to listOf("x2", "y3", "x4", "y4", "x3", "y4"), "cubicBezTo" to listOf("x5", "y4", "r", "y5", "r", "b"))),
-    "curvedConnector5" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000", "adj3" to "val 50000"), listOf("x3" to "*/ w adj1 100000", "x6" to "*/ w adj3 100000", "x1" to "+/ x3 x6 2", "x2" to "+/ l x3 2", "x4" to "+/ x3 x1 2", "x5" to "+/ x6 x1 2", "x7" to "+/ x6 r 2", "y4" to "*/ h adj2 100000", "y1" to "+/ t y4 2", "y2" to "+/ t y1 2", "y3" to "+/ y1 y4 2", "y5" to "+/ b y4 2", "y6" to "+/ y5 y4 2", "y7" to "+/ y5 b 2"), listOf("moveTo" to listOf("l", "t"), "cubicBezTo" to listOf("x2", "t", "x3", "y2", "x3", "y1"), "cubicBezTo" to listOf("x3", "y3", "x4", "y4", "x1", "y4"), "cubicBezTo" to listOf("x5", "y4", "x6", "y6", "x6", "y5"), "cubicBezTo" to listOf("x6", "y7", "x7", "b", "r", "b"))),
-    "curvedDownArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 25000"), listOf("maxAdj2" to "*/ 50000 w ss", "a2" to "pin 0 adj2 maxAdj2", "a1" to "pin 0 adj1 100000", "th" to "*/ ss a1 100000", "aw" to "*/ ss a2 100000", "q1" to "+/ th aw 4", "wR" to "+- wd2 0 q1", "q7" to "*/ wR 2 1", "q8" to "*/ q7 q7 1", "q9" to "*/ th th 1", "q10" to "+- q8 0 q9", "q11" to "sqrt q10", "idy" to "*/ q11 h q7", "maxAdj3" to "*/ 100000 idy ss", "a3" to "pin 0 adj3 maxAdj3", "ah" to "*/ ss adj3 100000", "x3" to "+- wR th 0", "q2" to "*/ h h 1", "q3" to "*/ ah ah 1", "q4" to "+- q2 0 q3", "q5" to "sqrt q4", "dx" to "*/ q5 wR h", "x5" to "+- wR dx 0", "x7" to "+- x3 dx 0", "q6" to "+- aw 0 th", "dh" to "*/ q6 1 2", "x4" to "+- x5 0 dh", "x8" to "+- x7 dh 0", "aw2" to "*/ aw 1 2", "x6" to "+- r 0 aw2", "y1" to "+- b 0 ah", "swAng" to "at2 ah dx", "mswAng" to "+- 0 0 swAng", "iy" to "+- b 0 idy", "ix" to "+/ wR x3 2", "q12" to "*/ th 1 2", "dang2" to "at2 idy q12", "stAng" to "+- 3cd4 swAng 0", "stAng2" to "+- 3cd4 0 dang2", "swAng2" to "+- dang2 0 cd4", "swAng3" to "+- cd4 dang2 0"), listOf("moveTo" to listOf("x6", "b"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x5", "y1"), "arcTo" to listOf("wR", "h", "stAng", "mswAng"), "lnTo" to listOf("x3", "t"), "arcTo" to listOf("wR", "h", "3cd4", "swAng"), "lnTo" to listOf("x8", "y1"), "close" to listOf(), "moveTo" to listOf("ix", "iy"), "arcTo" to listOf("wR", "h", "stAng2", "swAng2"), "lnTo" to listOf("l", "b"), "arcTo" to listOf("wR", "h", "cd2", "swAng3"), "close" to listOf(), "moveTo" to listOf("ix", "iy"), "arcTo" to listOf("wR", "h", "stAng2", "swAng2"), "lnTo" to listOf("l", "b"), "arcTo" to listOf("wR", "h", "cd2", "cd4"), "lnTo" to listOf("x3", "t"), "arcTo" to listOf("wR", "h", "3cd4", "swAng"), "lnTo" to listOf("x8", "y1"), "lnTo" to listOf("x6", "b"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x5", "y1"), "arcTo" to listOf("wR", "h", "stAng", "mswAng"))),
-    "curvedLeftArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 25000"), listOf("maxAdj2" to "*/ 50000 h ss", "a2" to "pin 0 adj2 maxAdj2", "a1" to "pin 0 adj1 a2", "th" to "*/ ss a1 100000", "aw" to "*/ ss a2 100000", "q1" to "+/ th aw 4", "hR" to "+- hd2 0 q1", "q7" to "*/ hR 2 1", "q8" to "*/ q7 q7 1", "q9" to "*/ th th 1", "q10" to "+- q8 0 q9", "q11" to "sqrt q10", "idx" to "*/ q11 w q7", "maxAdj3" to "*/ 100000 idx ss", "a3" to "pin 0 adj3 maxAdj3", "ah" to "*/ ss a3 100000", "y3" to "+- hR th 0", "q2" to "*/ w w 1", "q3" to "*/ ah ah 1", "q4" to "+- q2 0 q3", "q5" to "sqrt q4", "dy" to "*/ q5 hR w", "y5" to "+- hR dy 0", "y7" to "+- y3 dy 0", "q6" to "+- aw 0 th", "dh" to "*/ q6 1 2", "y4" to "+- y5 0 dh", "y8" to "+- y7 dh 0", "aw2" to "*/ aw 1 2", "y6" to "+- b 0 aw2", "x1" to "+- l ah 0", "swAng" to "at2 ah dy", "mswAng" to "+- 0 0 swAng", "ix" to "+- l idx 0", "iy" to "+/ hR y3 2", "q12" to "*/ th 1 2", "dang2" to "at2 idx q12", "swAng2" to "+- dang2 0 swAng", "swAng3" to "+- swAng dang2 0", "stAng3" to "+- 0 0 dang2"), listOf("moveTo" to listOf("l", "y6"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x1", "y5"), "arcTo" to listOf("w", "hR", "swAng", "swAng2"), "arcTo" to listOf("w", "hR", "stAng3", "swAng3"), "lnTo" to listOf("x1", "y8"), "close" to listOf(), "moveTo" to listOf("r", "y3"), "arcTo" to listOf("w", "hR", "0", "-5400000"), "lnTo" to listOf("l", "t"), "arcTo" to listOf("w", "hR", "3cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("r", "y3"), "arcTo" to listOf("w", "hR", "0", "-5400000"), "lnTo" to listOf("l", "t"), "arcTo" to listOf("w", "hR", "3cd4", "cd4"), "lnTo" to listOf("r", "y3"), "arcTo" to listOf("w", "hR", "0", "swAng"), "lnTo" to listOf("x1", "y8"), "lnTo" to listOf("l", "y6"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x1", "y5"), "arcTo" to listOf("w", "hR", "swAng", "swAng2"))),
-    "curvedRightArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 25000"), listOf("maxAdj2" to "*/ 50000 h ss", "a2" to "pin 0 adj2 maxAdj2", "a1" to "pin 0 adj1 a2", "th" to "*/ ss a1 100000", "aw" to "*/ ss a2 100000", "q1" to "+/ th aw 4", "hR" to "+- hd2 0 q1", "q7" to "*/ hR 2 1", "q8" to "*/ q7 q7 1", "q9" to "*/ th th 1", "q10" to "+- q8 0 q9", "q11" to "sqrt q10", "idx" to "*/ q11 w q7", "maxAdj3" to "*/ 100000 idx ss", "a3" to "pin 0 adj3 maxAdj3", "ah" to "*/ ss a3 100000", "y3" to "+- hR th 0", "q2" to "*/ w w 1", "q3" to "*/ ah ah 1", "q4" to "+- q2 0 q3", "q5" to "sqrt q4", "dy" to "*/ q5 hR w", "y5" to "+- hR dy 0", "y7" to "+- y3 dy 0", "q6" to "+- aw 0 th", "dh" to "*/ q6 1 2", "y4" to "+- y5 0 dh", "y8" to "+- y7 dh 0", "aw2" to "*/ aw 1 2", "y6" to "+- b 0 aw2", "x1" to "+- r 0 ah", "swAng" to "at2 ah dy", "stAng" to "+- cd2 0 swAng", "mswAng" to "+- 0 0 swAng", "ix" to "+- r 0 idx", "iy" to "+/ hR y3 2", "q12" to "*/ th 1 2", "dang2" to "at2 idx q12", "swAng2" to "+- dang2 0 cd4", "swAng3" to "+- cd4 dang2 0", "stAng3" to "+- cd2 0 dang2"), listOf("moveTo" to listOf("l", "hR"), "arcTo" to listOf("w", "hR", "cd2", "mswAng"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("r", "y6"), "lnTo" to listOf("x1", "y8"), "lnTo" to listOf("x1", "y7"), "arcTo" to listOf("w", "hR", "stAng", "swAng"), "close" to listOf(), "moveTo" to listOf("r", "th"), "arcTo" to listOf("w", "hR", "3cd4", "swAng2"), "arcTo" to listOf("w", "hR", "stAng3", "swAng3"), "close" to listOf(), "moveTo" to listOf("l", "hR"), "arcTo" to listOf("w", "hR", "cd2", "mswAng"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("r", "y6"), "lnTo" to listOf("x1", "y8"), "lnTo" to listOf("x1", "y7"), "arcTo" to listOf("w", "hR", "stAng", "swAng"), "lnTo" to listOf("l", "hR"), "arcTo" to listOf("w", "hR", "cd2", "cd4"), "lnTo" to listOf("r", "th"), "arcTo" to listOf("w", "hR", "3cd4", "swAng2"))),
-    "curvedUpArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 25000"), listOf("maxAdj2" to "*/ 50000 w ss", "a2" to "pin 0 adj2 maxAdj2", "a1" to "pin 0 adj1 100000", "th" to "*/ ss a1 100000", "aw" to "*/ ss a2 100000", "q1" to "+/ th aw 4", "wR" to "+- wd2 0 q1", "q7" to "*/ wR 2 1", "q8" to "*/ q7 q7 1", "q9" to "*/ th th 1", "q10" to "+- q8 0 q9", "q11" to "sqrt q10", "idy" to "*/ q11 h q7", "maxAdj3" to "*/ 100000 idy ss", "a3" to "pin 0 adj3 maxAdj3", "ah" to "*/ ss adj3 100000", "x3" to "+- wR th 0", "q2" to "*/ h h 1", "q3" to "*/ ah ah 1", "q4" to "+- q2 0 q3", "q5" to "sqrt q4", "dx" to "*/ q5 wR h", "x5" to "+- wR dx 0", "x7" to "+- x3 dx 0", "q6" to "+- aw 0 th", "dh" to "*/ q6 1 2", "x4" to "+- x5 0 dh", "x8" to "+- x7 dh 0", "aw2" to "*/ aw 1 2", "x6" to "+- r 0 aw2", "y1" to "+- t ah 0", "swAng" to "at2 ah dx", "mswAng" to "+- 0 0 swAng", "iy" to "+- t idy 0", "ix" to "+/ wR x3 2", "q12" to "*/ th 1 2", "dang2" to "at2 idy q12", "swAng2" to "+- dang2 0 swAng", "mswAng2" to "+- 0 0 swAng2", "stAng3" to "+- cd4 0 swAng", "swAng3" to "+- swAng dang2 0", "stAng2" to "+- cd4 0 dang2"), listOf("moveTo" to listOf("x6", "t"), "lnTo" to listOf("x8", "y1"), "lnTo" to listOf("x7", "y1"), "arcTo" to listOf("wR", "h", "stAng3", "swAng3"), "arcTo" to listOf("wR", "h", "stAng2", "swAng2"), "lnTo" to listOf("x4", "y1"), "close" to listOf(), "moveTo" to listOf("wR", "b"), "arcTo" to listOf("wR", "h", "cd4", "cd4"), "lnTo" to listOf("th", "t"), "arcTo" to listOf("wR", "h", "cd2", "-5400000"), "close" to listOf(), "moveTo" to listOf("ix", "iy"), "arcTo" to listOf("wR", "h", "stAng2", "swAng2"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x6", "t"), "lnTo" to listOf("x8", "y1"), "lnTo" to listOf("x7", "y1"), "arcTo" to listOf("wR", "h", "stAng3", "swAng"), "lnTo" to listOf("wR", "b"), "arcTo" to listOf("wR", "h", "cd4", "cd4"), "lnTo" to listOf("th", "t"), "arcTo" to listOf("wR", "h", "cd2", "-5400000"))),
-    "decagon" to PresetGeomDef(listOf("vf" to "val 105146"), listOf("shd2" to "*/ hd2 vf 100000", "dx1" to "cos wd2 2160000", "dx2" to "cos wd2 4320000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "dy1" to "sin shd2 4320000", "dy2" to "sin shd2 2160000", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y4" to "+- vc dy1 0"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x1", "y3"), "close" to listOf())),
-    "diagStripe" to PresetGeomDef(listOf("adj" to "val 50000"), listOf("a" to "pin 0 adj 100000", "x2" to "*/ w a 100000", "x1" to "*/ x2 1 2", "x3" to "+/ x2 r 2", "y2" to "*/ h a 100000", "y1" to "*/ y2 1 2", "y3" to "+/ y2 b 2"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "diamond" to PresetGeomDef(listOf(), listOf("ir" to "*/ w 3 4", "ib" to "*/ h 3 4"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("hc", "b"), "close" to listOf())),
-    "dodecagon" to PresetGeomDef(listOf(), listOf("x1" to "*/ w 2894 21600", "x2" to "*/ w 7906 21600", "x3" to "*/ w 13694 21600", "x4" to "*/ w 18706 21600", "y1" to "*/ h 2894 21600", "y2" to "*/ h 7906 21600", "y3" to "*/ h 13694 21600", "y4" to "*/ h 18706 21600"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "y3"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("x3", "b"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("l", "y3"), "close" to listOf())),
-    "donut" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("a" to "pin 0 adj 50000", "dr" to "*/ ss a 100000", "iwd2" to "+- wd2 0 dr", "ihd2" to "+- hd2 0 dr", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("dr", "vc"), "arcTo" to listOf("iwd2", "ihd2", "cd2", "-5400000"), "arcTo" to listOf("iwd2", "ihd2", "cd4", "-5400000"), "arcTo" to listOf("iwd2", "ihd2", "0", "-5400000"), "arcTo" to listOf("iwd2", "ihd2", "3cd4", "-5400000"), "close" to listOf())),
-    "doubleWave" to PresetGeomDef(listOf("adj1" to "val 6250", "adj2" to "val 0"), listOf("a1" to "pin 0 adj1 12500", "a2" to "pin -10000 adj2 10000", "y1" to "*/ h a1 100000", "dy2" to "*/ y1 10 3", "y2" to "+- y1 0 dy2", "y3" to "+- y1 dy2 0", "y4" to "+- b 0 y1", "y5" to "+- y4 0 dy2", "y6" to "+- y4 dy2 0", "dx1" to "*/ w a2 100000", "of2" to "*/ w a2 50000", "x1" to "abs dx1", "dx2" to "?: of2 0 of2", "x2" to "+- l 0 dx2", "dx8" to "?: of2 of2 0", "x8" to "+- r 0 dx8", "dx3" to "+/ dx2 x8 6", "x3" to "+- x2 dx3 0", "dx4" to "+/ dx2 x8 3", "x4" to "+- x2 dx4 0", "x5" to "+/ x2 x8 2", "x6" to "+- x5 dx3 0", "x7" to "+/ x6 x8 2", "x9" to "+- l dx8 0", "x15" to "+- r dx2 0", "x10" to "+- x9 dx3 0", "x11" to "+- x9 dx4 0", "x12" to "+/ x9 x15 2", "x13" to "+- x12 dx3 0", "x14" to "+/ x13 x15 2", "x16" to "+- r 0 x1", "xAdj" to "+- hc dx1 0", "il" to "max x2 x9", "ir" to "min x8 x15", "it" to "*/ h a1 50000", "ib" to "+- b 0 it"), listOf("moveTo" to listOf("x2", "y1"), "cubicBezTo" to listOf("x3", "y2", "x4", "y3", "x5", "y1"), "cubicBezTo" to listOf("x6", "y2", "x7", "y3", "x8", "y1"), "lnTo" to listOf("x15", "y4"), "cubicBezTo" to listOf("x14", "y6", "x13", "y5", "x12", "y4"), "cubicBezTo" to listOf("x11", "y6", "x10", "y5", "x9", "y4"), "close" to listOf())),
-    "downArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 100000 h ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "dy1" to "*/ ss a2 100000", "y1" to "+- b 0 dy1", "dx1" to "*/ w a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "dy2" to "*/ x1 dy1 wd2", "y2" to "+- y1 dy2 0"), listOf("moveTo" to listOf("l", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("hc", "b"), "close" to listOf())),
-    "downArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 64977"), listOf("maxAdj2" to "*/ 50000 w ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 100000 h ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss h", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dx1" to "*/ ss a2 100000", "dx2" to "*/ ss a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "dy3" to "*/ ss a3 100000", "y3" to "+- b 0 dy3", "y2" to "*/ h a4 100000", "y1" to "*/ y2 1 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("l", "y2"), "close" to listOf())),
-    "ellipse" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf())),
-    "ellipseRibbon" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 12500"), listOf("a1" to "pin 0 adj1 100000", "a2" to "pin 25000 adj2 75000", "q10" to "+- 100000 0 a1", "q11" to "*/ q10 1 2", "q12" to "+- a1 0 q11", "minAdj3" to "max 0 q12", "a3" to "pin minAdj3 adj3 a1", "dx2" to "*/ w a2 200000", "x2" to "+- hc 0 dx2", "x3" to "+- x2 wd8 0", "x4" to "+- r 0 x3", "x5" to "+- r 0 x2", "x6" to "+- r 0 wd8", "dy1" to "*/ h a3 100000", "f1" to "*/ 4 dy1 w", "q1" to "*/ x3 x3 w", "q2" to "+- x3 0 q1", "y1" to "*/ f1 q2 1", "cx1" to "*/ x3 1 2", "cy1" to "*/ f1 cx1 1", "cx2" to "+- r 0 cx1", "q1" to "*/ h a1 100000", "dy3" to "+- q1 0 dy1", "q3" to "*/ x2 x2 w", "q4" to "+- x2 0 q3", "q5" to "*/ f1 q4 1", "y3" to "+- q5 dy3 0", "q6" to "+- dy1 dy3 y3", "q7" to "+- q6 dy1 0", "cy3" to "+- q7 dy3 0", "rh" to "+- b 0 q1", "q8" to "*/ dy1 14 16", "y2" to "+/ q8 rh 2", "y5" to "+- q5 rh 0", "y6" to "+- y3 rh 0", "cx4" to "*/ x2 1 2", "q9" to "*/ f1 cx4 1", "cy4" to "+- q9 rh 0", "cx5" to "+- r 0 cx4", "cy6" to "+- cy3 rh 0", "y7" to "+- y1 dy3 0", "cy7" to "+- q1 q1 y7", "y8" to "+- b 0 dy1"), listOf("moveTo" to listOf("l", "t"), "quadBezTo" to listOf("cx1", "cy1", "x3", "y1"), "lnTo" to listOf("x2", "y3"), "quadBezTo" to listOf("hc", "cy3", "x5", "y3"), "lnTo" to listOf("x4", "y1"), "quadBezTo" to listOf("cx2", "cy1", "r", "t"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "rh"), "quadBezTo" to listOf("cx5", "cy4", "x5", "y5"), "lnTo" to listOf("x5", "y6"), "quadBezTo" to listOf("hc", "cy6", "x2", "y6"), "lnTo" to listOf("x2", "y5"), "quadBezTo" to listOf("cx4", "cy4", "l", "rh"), "lnTo" to listOf("wd8", "y2"), "close" to listOf(), "moveTo" to listOf("x3", "y7"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x2", "y3"), "quadBezTo" to listOf("hc", "cy3", "x5", "y3"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "y7"), "quadBezTo" to listOf("hc", "cy7", "x3", "y7"), "close" to listOf(), "moveTo" to listOf("l", "t"), "quadBezTo" to listOf("cx1", "cy1", "x3", "y1"), "lnTo" to listOf("x2", "y3"), "quadBezTo" to listOf("hc", "cy3", "x5", "y3"), "lnTo" to listOf("x4", "y1"), "quadBezTo" to listOf("cx2", "cy1", "r", "t"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "rh"), "quadBezTo" to listOf("cx5", "cy4", "x5", "y5"), "lnTo" to listOf("x5", "y6"), "quadBezTo" to listOf("hc", "cy6", "x2", "y6"), "lnTo" to listOf("x2", "y5"), "quadBezTo" to listOf("cx4", "cy4", "l", "rh"), "lnTo" to listOf("wd8", "y2"), "close" to listOf(), "moveTo" to listOf("x2", "y5"), "lnTo" to listOf("x2", "y3"), "moveTo" to listOf("x5", "y3"), "lnTo" to listOf("x5", "y5"), "moveTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "y7"), "moveTo" to listOf("x4", "y7"), "lnTo" to listOf("x4", "y1"))),
-    "ellipseRibbon2" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 50000", "adj3" to "val 12500"), listOf("a1" to "pin 0 adj1 100000", "a2" to "pin 25000 adj2 75000", "q10" to "+- 100000 0 a1", "q11" to "*/ q10 1 2", "q12" to "+- a1 0 q11", "minAdj3" to "max 0 q12", "a3" to "pin minAdj3 adj3 a1", "dx2" to "*/ w a2 200000", "x2" to "+- hc 0 dx2", "x3" to "+- x2 wd8 0", "x4" to "+- r 0 x3", "x5" to "+- r 0 x2", "x6" to "+- r 0 wd8", "dy1" to "*/ h a3 100000", "f1" to "*/ 4 dy1 w", "q1" to "*/ x3 x3 w", "q2" to "+- x3 0 q1", "u1" to "*/ f1 q2 1", "y1" to "+- b 0 u1", "cx1" to "*/ x3 1 2", "cu1" to "*/ f1 cx1 1", "cy1" to "+- b 0 cu1", "cx2" to "+- r 0 cx1", "q1" to "*/ h a1 100000", "dy3" to "+- q1 0 dy1", "q3" to "*/ x2 x2 w", "q4" to "+- x2 0 q3", "q5" to "*/ f1 q4 1", "u3" to "+- q5 dy3 0", "y3" to "+- b 0 u3", "q6" to "+- dy1 dy3 u3", "q7" to "+- q6 dy1 0", "cu3" to "+- q7 dy3 0", "cy3" to "+- b 0 cu3", "rh" to "+- b 0 q1", "q8" to "*/ dy1 14 16", "u2" to "+/ q8 rh 2", "y2" to "+- b 0 u2", "u5" to "+- q5 rh 0", "y5" to "+- b 0 u5", "u6" to "+- u3 rh 0", "y6" to "+- b 0 u6", "cx4" to "*/ x2 1 2", "q9" to "*/ f1 cx4 1", "cu4" to "+- q9 rh 0", "cy4" to "+- b 0 cu4", "cx5" to "+- r 0 cx4", "cu6" to "+- cu3 rh 0", "cy6" to "+- b 0 cu6", "u7" to "+- u1 dy3 0", "y7" to "+- b 0 u7", "cu7" to "+- q1 q1 u7", "cy7" to "+- b 0 cu7"), listOf("moveTo" to listOf("l", "b"), "quadBezTo" to listOf("cx1", "cy1", "x3", "y1"), "lnTo" to listOf("x2", "y3"), "quadBezTo" to listOf("hc", "cy3", "x5", "y3"), "lnTo" to listOf("x4", "y1"), "quadBezTo" to listOf("cx2", "cy1", "r", "b"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "q1"), "quadBezTo" to listOf("cx5", "cy4", "x5", "y5"), "lnTo" to listOf("x5", "y6"), "quadBezTo" to listOf("hc", "cy6", "x2", "y6"), "lnTo" to listOf("x2", "y5"), "quadBezTo" to listOf("cx4", "cy4", "l", "q1"), "lnTo" to listOf("wd8", "y2"), "close" to listOf(), "moveTo" to listOf("x3", "y7"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x2", "y3"), "quadBezTo" to listOf("hc", "cy3", "x5", "y3"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "y7"), "quadBezTo" to listOf("hc", "cy7", "x3", "y7"), "close" to listOf(), "moveTo" to listOf("l", "b"), "lnTo" to listOf("wd8", "y2"), "lnTo" to listOf("l", "q1"), "quadBezTo" to listOf("cx4", "cy4", "x2", "y5"), "lnTo" to listOf("x2", "y6"), "quadBezTo" to listOf("hc", "cy6", "x5", "y6"), "lnTo" to listOf("x5", "y5"), "quadBezTo" to listOf("cx5", "cy4", "r", "q1"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "b"), "quadBezTo" to listOf("cx2", "cy1", "x4", "y1"), "lnTo" to listOf("x5", "y3"), "quadBezTo" to listOf("hc", "cy3", "x2", "y3"), "lnTo" to listOf("x3", "y1"), "quadBezTo" to listOf("cx1", "cy1", "l", "b"), "close" to listOf(), "moveTo" to listOf("x2", "y3"), "lnTo" to listOf("x2", "y5"), "moveTo" to listOf("x5", "y5"), "lnTo" to listOf("x5", "y3"), "moveTo" to listOf("x3", "y7"), "lnTo" to listOf("x3", "y1"), "moveTo" to listOf("x4", "y1"), "lnTo" to listOf("x4", "y7"))),
-    "flowChartAlternateProcess" to PresetGeomDef(listOf(), listOf("x2" to "+- r 0 ssd6", "y2" to "+- b 0 ssd6", "il" to "*/ ssd6 29289 100000", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "ssd6"), "arcTo" to listOf("ssd6", "ssd6", "cd2", "cd4"), "lnTo" to listOf("x2", "t"), "arcTo" to listOf("ssd6", "ssd6", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("ssd6", "ssd6", "0", "cd4"), "lnTo" to listOf("ssd6", "b"), "arcTo" to listOf("ssd6", "ssd6", "cd4", "cd4"), "close" to listOf())),
-    "flowChartCollate" to PresetGeomDef(listOf(), listOf("ir" to "*/ w 3 4", "ib" to "*/ h 3 4"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("2", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("2", "2"), "lnTo" to listOf("0", "2"), "lnTo" to listOf("1", "1"), "close" to listOf())),
-    "flowChartConnector" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf())),
-    "flowChartDecision" to PresetGeomDef(listOf(), listOf("ir" to "*/ w 3 4", "ib" to "*/ h 3 4"), listOf("moveTo" to listOf("0", "1"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("2", "1"), "lnTo" to listOf("1", "2"), "close" to listOf())),
-    "flowChartDelay" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("hc", "t"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd2"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "flowChartDisplay" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 5 6"), listOf("moveTo" to listOf("0", "3"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("5", "0"), "arcTo" to listOf("1", "3", "3cd4", "cd2"), "lnTo" to listOf("1", "6"), "close" to listOf())),
-    "flowChartDocument" to PresetGeomDef(listOf(), listOf("y1" to "*/ h 17322 21600", "y2" to "*/ h 20172 21600"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("21600", "0"), "lnTo" to listOf("21600", "17322"), "cubicBezTo" to listOf("10800", "17322", "10800", "23922", "0", "20172"), "close" to listOf())),
-    "flowChartExtract" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 3 4"), listOf("moveTo" to listOf("0", "2"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("2", "2"), "close" to listOf())),
-    "flowChartInputOutput" to PresetGeomDef(listOf(), listOf("x3" to "*/ w 2 5", "x4" to "*/ w 3 5", "x5" to "*/ w 4 5", "x6" to "*/ w 9 10"), listOf("moveTo" to listOf("0", "5"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("5", "0"), "lnTo" to listOf("4", "5"), "close" to listOf())),
-    "flowChartInternalStorage" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("0", "1"), "close" to listOf(), "moveTo" to listOf("1", "0"), "lnTo" to listOf("1", "8"), "moveTo" to listOf("0", "1"), "lnTo" to listOf("8", "1"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("0", "1"), "close" to listOf())),
-    "flowChartMagneticDisk" to PresetGeomDef(listOf(), listOf("y3" to "*/ h 5 6"), listOf("moveTo" to listOf("0", "1"), "arcTo" to listOf("3", "1", "cd2", "cd2"), "lnTo" to listOf("6", "5"), "arcTo" to listOf("3", "1", "0", "cd2"), "close" to listOf(), "moveTo" to listOf("6", "1"), "arcTo" to listOf("3", "1", "0", "cd2"), "moveTo" to listOf("0", "1"), "arcTo" to listOf("3", "1", "cd2", "cd2"), "lnTo" to listOf("6", "5"), "arcTo" to listOf("3", "1", "0", "cd2"), "close" to listOf())),
-    "flowChartMagneticDrum" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 2 3"), listOf("moveTo" to listOf("1", "0"), "lnTo" to listOf("5", "0"), "arcTo" to listOf("1", "3", "3cd4", "cd2"), "lnTo" to listOf("1", "6"), "arcTo" to listOf("1", "3", "cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("5", "6"), "arcTo" to listOf("1", "3", "cd4", "cd2"), "moveTo" to listOf("1", "0"), "lnTo" to listOf("5", "0"), "arcTo" to listOf("1", "3", "3cd4", "cd2"), "lnTo" to listOf("1", "6"), "arcTo" to listOf("1", "3", "cd4", "cd2"), "close" to listOf())),
-    "flowChartMagneticTape" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0", "ang1" to "at2 w h"), listOf("moveTo" to listOf("hc", "b"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "ang1"), "lnTo" to listOf("r", "ib"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "flowChartManualInput" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "1"), "lnTo" to listOf("5", "0"), "lnTo" to listOf("5", "5"), "lnTo" to listOf("0", "5"), "close" to listOf())),
-    "flowChartManualOperation" to PresetGeomDef(listOf(), listOf("x3" to "*/ w 4 5", "x4" to "*/ w 9 10"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("5", "0"), "lnTo" to listOf("4", "5"), "lnTo" to listOf("1", "5"), "close" to listOf())),
-    "flowChartMerge" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 3 4"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("2", "0"), "lnTo" to listOf("1", "2"), "close" to listOf())),
-    "flowChartMultidocument" to PresetGeomDef(listOf(), listOf("y2" to "*/ h 3675 21600", "y8" to "*/ h 20782 21600", "x3" to "*/ w 9298 21600", "x4" to "*/ w 12286 21600", "x5" to "*/ w 18595 21600"), listOf("moveTo" to listOf("0", "20782"), "cubicBezTo" to listOf("9298", "23542", "9298", "18022", "18595", "18022"), "lnTo" to listOf("18595", "3675"), "lnTo" to listOf("0", "3675"), "close" to listOf(), "moveTo" to listOf("1532", "3675"), "lnTo" to listOf("1532", "1815"), "lnTo" to listOf("20000", "1815"), "lnTo" to listOf("20000", "16252"), "cubicBezTo" to listOf("19298", "16252", "18595", "16352", "18595", "16352"), "lnTo" to listOf("18595", "3675"), "close" to listOf(), "moveTo" to listOf("2972", "1815"), "lnTo" to listOf("2972", "0"), "lnTo" to listOf("21600", "0"), "lnTo" to listOf("21600", "14392"), "cubicBezTo" to listOf("20800", "14392", "20000", "14467", "20000", "14467"), "lnTo" to listOf("20000", "1815"), "close" to listOf(), "moveTo" to listOf("0", "3675"), "lnTo" to listOf("18595", "3675"), "lnTo" to listOf("18595", "18022"), "cubicBezTo" to listOf("9298", "18022", "9298", "23542", "0", "20782"), "close" to listOf(), "moveTo" to listOf("1532", "3675"), "lnTo" to listOf("1532", "1815"), "lnTo" to listOf("20000", "1815"), "lnTo" to listOf("20000", "16252"), "cubicBezTo" to listOf("19298", "16252", "18595", "16352", "18595", "16352"), "moveTo" to listOf("2972", "1815"), "lnTo" to listOf("2972", "0"), "lnTo" to listOf("21600", "0"), "lnTo" to listOf("21600", "14392"), "cubicBezTo" to listOf("20800", "14392", "20000", "14467", "20000", "14467"), "moveTo" to listOf("0", "20782"), "cubicBezTo" to listOf("9298", "23542", "9298", "18022", "18595", "18022"), "lnTo" to listOf("18595", "16352"), "cubicBezTo" to listOf("18595", "16352", "19298", "16252", "20000", "16252"), "lnTo" to listOf("20000", "14467"), "cubicBezTo" to listOf("20000", "14467", "20800", "14392", "21600", "14392"), "lnTo" to listOf("21600", "0"), "lnTo" to listOf("2972", "0"), "lnTo" to listOf("2972", "1815"), "lnTo" to listOf("1532", "1815"), "lnTo" to listOf("1532", "3675"), "lnTo" to listOf("0", "3675"), "close" to listOf())),
-    "flowChartOfflineStorage" to PresetGeomDef(listOf(), listOf("x4" to "*/ w 3 4"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("2", "0"), "lnTo" to listOf("1", "2"), "close" to listOf(), "moveTo" to listOf("2", "4"), "lnTo" to listOf("3", "4"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("2", "0"), "lnTo" to listOf("1", "2"), "close" to listOf())),
-    "flowChartOffpageConnector" to PresetGeomDef(listOf(), listOf("y1" to "*/ h 4 5"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("10", "0"), "lnTo" to listOf("10", "8"), "lnTo" to listOf("5", "10"), "lnTo" to listOf("0", "8"), "close" to listOf())),
-    "flowChartOnlineStorage" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 5 6"), listOf("moveTo" to listOf("1", "0"), "lnTo" to listOf("6", "0"), "arcTo" to listOf("1", "3", "3cd4", "-10800000"), "lnTo" to listOf("1", "6"), "arcTo" to listOf("1", "3", "cd4", "cd2"), "close" to listOf())),
-    "flowChartOr" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("hc", "t"), "lnTo" to listOf("hc", "b"), "moveTo" to listOf("l", "vc"), "lnTo" to listOf("r", "vc"), "moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf())),
-    "flowChartPredefinedProcess" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 7 8"), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("0", "1"), "close" to listOf(), "moveTo" to listOf("1", "0"), "lnTo" to listOf("1", "8"), "moveTo" to listOf("7", "0"), "lnTo" to listOf("7", "8"), "moveTo" to listOf("0", "0"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("0", "1"), "close" to listOf())),
-    "flowChartPreparation" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 4 5"), listOf("moveTo" to listOf("0", "5"), "lnTo" to listOf("2", "0"), "lnTo" to listOf("8", "0"), "lnTo" to listOf("10", "5"), "lnTo" to listOf("8", "10"), "lnTo" to listOf("2", "10"), "close" to listOf())),
-    "flowChartProcess" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "0"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("1", "1"), "lnTo" to listOf("0", "1"), "close" to listOf())),
-    "flowChartPunchedCard" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("0", "1"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("5", "0"), "lnTo" to listOf("5", "5"), "lnTo" to listOf("0", "5"), "close" to listOf())),
-    "flowChartPunchedTape" to PresetGeomDef(listOf(), listOf("y2" to "*/ h 9 10", "ib" to "*/ h 4 5"), listOf("moveTo" to listOf("0", "2"), "arcTo" to listOf("5", "2", "cd2", "-10800000"), "arcTo" to listOf("5", "2", "cd2", "cd2"), "lnTo" to listOf("20", "18"), "arcTo" to listOf("5", "2", "0", "-10800000"), "arcTo" to listOf("5", "2", "0", "cd2"), "close" to listOf())),
-    "flowChartSort" to PresetGeomDef(listOf(), listOf("ir" to "*/ w 3 4", "ib" to "*/ h 3 4"), listOf("moveTo" to listOf("0", "1"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("2", "1"), "lnTo" to listOf("1", "2"), "close" to listOf(), "moveTo" to listOf("0", "1"), "lnTo" to listOf("2", "1"), "moveTo" to listOf("0", "1"), "lnTo" to listOf("1", "0"), "lnTo" to listOf("2", "1"), "lnTo" to listOf("1", "2"), "close" to listOf())),
-    "flowChartSummingJunction" to PresetGeomDef(listOf(), listOf("idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("il", "it"), "lnTo" to listOf("ir", "ib"), "moveTo" to listOf("ir", "it"), "lnTo" to listOf("il", "ib"), "moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf())),
-    "flowChartTerminator" to PresetGeomDef(listOf(), listOf("il" to "*/ w 1018 21600", "ir" to "*/ w 20582 21600", "it" to "*/ h 3163 21600", "ib" to "*/ h 18437 21600"), listOf("moveTo" to listOf("3475", "0"), "lnTo" to listOf("18125", "0"), "arcTo" to listOf("3475", "10800", "3cd4", "cd2"), "lnTo" to listOf("3475", "21600"), "arcTo" to listOf("3475", "10800", "cd4", "cd2"), "close" to listOf())),
-    "foldedCorner" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "dy2" to "*/ ss a 100000", "dy1" to "*/ dy2 1 5", "x1" to "+- r 0 dy2", "x2" to "+- x1 dy1 0", "y2" to "+- b 0 dy2", "y1" to "+- y2 dy1 0"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "b"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("r", "y2"), "close" to listOf(), "moveTo" to listOf("x1", "b"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("l", "b"), "lnTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y2"))),
-    "frame" to PresetGeomDef(listOf("adj1" to "val 12500"), listOf("a1" to "pin 0 adj1 50000", "x1" to "*/ ss a1 100000", "x4" to "+- r 0 x1", "y4" to "+- b 0 x1"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "x1"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("x4", "x1"), "close" to listOf())),
-    "funnel" to PresetGeomDef(listOf(), listOf("d" to "*/ ss 1 20", "rw2" to "+- wd2 0 d", "rh2" to "+- hd4 0 d", "t1" to "cos wd2 480000", "t2" to "sin hd4 480000", "da" to "at2 t1 t2", "2da" to "*/ da 2 1", "stAng1" to "+- cd2 0 da", "swAng1" to "+- cd2 2da 0", "swAng3" to "+- cd2 0 2da", "rw3" to "*/ wd2 1 4", "rh3" to "*/ hd4 1 4", "ct1" to "cos hd4 stAng1", "st1" to "sin wd2 stAng1", "m1" to "mod ct1 st1 0", "n1" to "*/ wd2 hd4 m1", "dx1" to "cos n1 stAng1", "dy1" to "sin n1 stAng1", "x1" to "+- hc dx1 0", "y1" to "+- hd4 dy1 0", "ct3" to "cos rh3 da", "st3" to "sin rw3 da", "m3" to "mod ct3 st3 0", "n3" to "*/ rw3 rh3 m3", "dx3" to "cos n3 da", "dy3" to "sin n3 da", "x3" to "+- hc dx3 0", "vc3" to "+- b 0 rh3", "y2" to "+- vc3 dy3 0", "x2" to "+- wd2 0 rw2", "cd" to "*/ cd2 2 1"), listOf("moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd4", "stAng1", "swAng1"), "lnTo" to listOf("x3", "y2"), "arcTo" to listOf("rw3", "rh3", "da", "swAng3"), "close" to listOf(), "moveTo" to listOf("x2", "hd4"), "arcTo" to listOf("rw2", "rh2", "cd2", "-21600000"), "close" to listOf())),
-    "gear6" to PresetGeomDef(listOf("adj1" to "val 15000", "adj2" to "val 3526"), listOf("a1" to "pin 0 adj1 20000", "a2" to "pin 0 adj2 5358", "th" to "*/ ss a1 100000", "lFD" to "*/ ss a2 100000", "th2" to "*/ th 1 2", "l2" to "*/ lFD 1 2", "l3" to "+- th2 l2 0", "rh" to "+- hd2 0 th", "rw" to "+- wd2 0 th", "dr" to "+- rw 0 rh", "maxr" to "?: dr rh rw", "ha" to "at2 maxr l3", "aA1" to "+- 19800000 0 ha", "aD1" to "+- 19800000 ha 0", "ta11" to "cos rw aA1", "ta12" to "sin rh aA1", "bA1" to "at2 ta11 ta12", "cta1" to "cos rh bA1", "sta1" to "sin rw bA1", "ma1" to "mod cta1 sta1 0", "na1" to "*/ rw rh ma1", "dxa1" to "cos na1 bA1", "dya1" to "sin na1 bA1", "xA1" to "+- hc dxa1 0", "yA1" to "+- vc dya1 0", "td11" to "cos rw aD1", "td12" to "sin rh aD1", "bD1" to "at2 td11 td12", "ctd1" to "cos rh bD1", "std1" to "sin rw bD1", "md1" to "mod ctd1 std1 0", "nd1" to "*/ rw rh md1", "dxd1" to "cos nd1 bD1", "dyd1" to "sin nd1 bD1", "xD1" to "+- hc dxd1 0", "yD1" to "+- vc dyd1 0", "xAD1" to "+- xA1 0 xD1", "yAD1" to "+- yA1 0 yD1", "lAD1" to "mod xAD1 yAD1 0", "a1" to "at2 yAD1 xAD1", "dxF1" to "sin lFD a1", "dyF1" to "cos lFD a1", "xF1" to "+- xD1 dxF1 0", "yF1" to "+- yD1 dyF1 0", "xE1" to "+- xA1 0 dxF1", "yE1" to "+- yA1 0 dyF1", "yC1t" to "sin th a1", "xC1t" to "cos th a1", "yC1" to "+- yF1 yC1t 0", "xC1" to "+- xF1 0 xC1t", "yB1" to "+- yE1 yC1t 0", "xB1" to "+- xE1 0 xC1t", "aD6" to "+- 3cd4 ha 0", "td61" to "cos rw aD6", "td62" to "sin rh aD6", "bD6" to "at2 td61 td62", "ctd6" to "cos rh bD6", "std6" to "sin rw bD6", "md6" to "mod ctd6 std6 0", "nd6" to "*/ rw rh md6", "dxd6" to "cos nd6 bD6", "dyd6" to "sin nd6 bD6", "xD6" to "+- hc dxd6 0", "yD6" to "+- vc dyd6 0", "xA6" to "+- hc 0 dxd6", "xF6" to "+- xD6 0 lFD", "xE6" to "+- xA6 lFD 0", "yC6" to "+- yD6 0 th", "swAng1" to "+- bA1 0 bD6", "aA2" to "+- 1800000 0 ha", "aD2" to "+- 1800000 ha 0", "ta21" to "cos rw aA2", "ta22" to "sin rh aA2", "bA2" to "at2 ta21 ta22", "yA2" to "+- h 0 yD1", "td21" to "cos rw aD2", "td22" to "sin rh aD2", "bD2" to "at2 td21 td22", "yD2" to "+- h 0 yA1", "yC2" to "+- h 0 yB1", "yB2" to "+- h 0 yC1", "xB2" to "val xC1", "swAng2" to "+- bA2 0 bD1", "aD3" to "+- cd4 ha 0", "td31" to "cos rw aD3", "td32" to "sin rh aD3", "bD3" to "at2 td31 td32", "yD3" to "+- h 0 yD6", "yB3" to "+- h 0 yC6", "aD4" to "+- 9000000 ha 0", "td41" to "cos rw aD4", "td42" to "sin rh aD4", "bD4" to "at2 td41 td42", "xD4" to "+- w 0 xD1", "xC4" to "+- w 0 xC1", "xB4" to "+- w 0 xB1", "aD5" to "+- 12600000 ha 0", "td51" to "cos rw aD5", "td52" to "sin rh aD5", "bD5" to "at2 td51 td52", "xD5" to "+- w 0 xA1", "xC5" to "+- w 0 xB1", "xB5" to "+- w 0 xC1", "xCxn1" to "+/ xB1 xC1 2", "yCxn1" to "+/ yB1 yC1 2", "yCxn2" to "+- b 0 yCxn1", "xCxn4" to "+/ r 0 xCxn1"), listOf("moveTo" to listOf("xA1", "yA1"), "lnTo" to listOf("xB1", "yB1"), "lnTo" to listOf("xC1", "yC1"), "lnTo" to listOf("xD1", "yD1"), "arcTo" to listOf("rw", "rh", "bD1", "swAng2"), "lnTo" to listOf("xC1", "yB2"), "lnTo" to listOf("xB1", "yC2"), "lnTo" to listOf("xA1", "yD2"), "arcTo" to listOf("rw", "rh", "bD2", "swAng1"), "lnTo" to listOf("xF6", "yB3"), "lnTo" to listOf("xE6", "yB3"), "lnTo" to listOf("xA6", "yD3"), "arcTo" to listOf("rw", "rh", "bD3", "swAng1"), "lnTo" to listOf("xB4", "yC2"), "lnTo" to listOf("xC4", "yB2"), "lnTo" to listOf("xD4", "yA2"), "arcTo" to listOf("rw", "rh", "bD4", "swAng2"), "lnTo" to listOf("xB5", "yC1"), "lnTo" to listOf("xC5", "yB1"), "lnTo" to listOf("xD5", "yA1"), "arcTo" to listOf("rw", "rh", "bD5", "swAng1"), "lnTo" to listOf("xE6", "yC6"), "lnTo" to listOf("xF6", "yC6"), "lnTo" to listOf("xD6", "yD6"), "arcTo" to listOf("rw", "rh", "bD6", "swAng1"), "close" to listOf())),
-    "gear9" to PresetGeomDef(listOf("adj1" to "val 10000", "adj2" to "val 1763"), listOf("a1" to "pin 0 adj1 20000", "a2" to "pin 0 adj2 2679", "th" to "*/ ss a1 100000", "lFD" to "*/ ss a2 100000", "th2" to "*/ th 1 2", "l2" to "*/ lFD 1 2", "l3" to "+- th2 l2 0", "rh" to "+- hd2 0 th", "rw" to "+- wd2 0 th", "dr" to "+- rw 0 rh", "maxr" to "?: dr rh rw", "ha" to "at2 maxr l3", "aA1" to "+- 18600000 0 ha", "aD1" to "+- 18600000 ha 0", "ta11" to "cos rw aA1", "ta12" to "sin rh aA1", "bA1" to "at2 ta11 ta12", "cta1" to "cos rh bA1", "sta1" to "sin rw bA1", "ma1" to "mod cta1 sta1 0", "na1" to "*/ rw rh ma1", "dxa1" to "cos na1 bA1", "dya1" to "sin na1 bA1", "xA1" to "+- hc dxa1 0", "yA1" to "+- vc dya1 0", "td11" to "cos rw aD1", "td12" to "sin rh aD1", "bD1" to "at2 td11 td12", "ctd1" to "cos rh bD1", "std1" to "sin rw bD1", "md1" to "mod ctd1 std1 0", "nd1" to "*/ rw rh md1", "dxd1" to "cos nd1 bD1", "dyd1" to "sin nd1 bD1", "xD1" to "+- hc dxd1 0", "yD1" to "+- vc dyd1 0", "xAD1" to "+- xA1 0 xD1", "yAD1" to "+- yA1 0 yD1", "lAD1" to "mod xAD1 yAD1 0", "a1" to "at2 yAD1 xAD1", "dxF1" to "sin lFD a1", "dyF1" to "cos lFD a1", "xF1" to "+- xD1 dxF1 0", "yF1" to "+- yD1 dyF1 0", "xE1" to "+- xA1 0 dxF1", "yE1" to "+- yA1 0 dyF1", "yC1t" to "sin th a1", "xC1t" to "cos th a1", "yC1" to "+- yF1 yC1t 0", "xC1" to "+- xF1 0 xC1t", "yB1" to "+- yE1 yC1t 0", "xB1" to "+- xE1 0 xC1t", "aA2" to "+- 21000000 0 ha", "aD2" to "+- 21000000 ha 0", "ta21" to "cos rw aA2", "ta22" to "sin rh aA2", "bA2" to "at2 ta21 ta22", "cta2" to "cos rh bA2", "sta2" to "sin rw bA2", "ma2" to "mod cta2 sta2 0", "na2" to "*/ rw rh ma2", "dxa2" to "cos na2 bA2", "dya2" to "sin na2 bA2", "xA2" to "+- hc dxa2 0", "yA2" to "+- vc dya2 0", "td21" to "cos rw aD2", "td22" to "sin rh aD2", "bD2" to "at2 td21 td22", "ctd2" to "cos rh bD2", "std2" to "sin rw bD2", "md2" to "mod ctd2 std2 0", "nd2" to "*/ rw rh md2", "dxd2" to "cos nd2 bD2", "dyd2" to "sin nd2 bD2", "xD2" to "+- hc dxd2 0", "yD2" to "+- vc dyd2 0", "xAD2" to "+- xA2 0 xD2", "yAD2" to "+- yA2 0 yD2", "lAD2" to "mod xAD2 yAD2 0", "a2" to "at2 yAD2 xAD2", "dxF2" to "sin lFD a2", "dyF2" to "cos lFD a2", "xF2" to "+- xD2 dxF2 0", "yF2" to "+- yD2 dyF2 0", "xE2" to "+- xA2 0 dxF2", "yE2" to "+- yA2 0 dyF2", "yC2t" to "sin th a2", "xC2t" to "cos th a2", "yC2" to "+- yF2 yC2t 0", "xC2" to "+- xF2 0 xC2t", "yB2" to "+- yE2 yC2t 0", "xB2" to "+- xE2 0 xC2t", "swAng1" to "+- bA2 0 bD1", "aA3" to "+- 1800000 0 ha", "aD3" to "+- 1800000 ha 0", "ta31" to "cos rw aA3", "ta32" to "sin rh aA3", "bA3" to "at2 ta31 ta32", "cta3" to "cos rh bA3", "sta3" to "sin rw bA3", "ma3" to "mod cta3 sta3 0", "na3" to "*/ rw rh ma3", "dxa3" to "cos na3 bA3", "dya3" to "sin na3 bA3", "xA3" to "+- hc dxa3 0", "yA3" to "+- vc dya3 0", "td31" to "cos rw aD3", "td32" to "sin rh aD3", "bD3" to "at2 td31 td32", "ctd3" to "cos rh bD3", "std3" to "sin rw bD3", "md3" to "mod ctd3 std3 0", "nd3" to "*/ rw rh md3", "dxd3" to "cos nd3 bD3", "dyd3" to "sin nd3 bD3", "xD3" to "+- hc dxd3 0", "yD3" to "+- vc dyd3 0", "xAD3" to "+- xA3 0 xD3", "yAD3" to "+- yA3 0 yD3", "lAD3" to "mod xAD3 yAD3 0", "a3" to "at2 yAD3 xAD3", "dxF3" to "sin lFD a3", "dyF3" to "cos lFD a3", "xF3" to "+- xD3 dxF3 0", "yF3" to "+- yD3 dyF3 0", "xE3" to "+- xA3 0 dxF3", "yE3" to "+- yA3 0 dyF3", "yC3t" to "sin th a3", "xC3t" to "cos th a3", "yC3" to "+- yF3 yC3t 0", "xC3" to "+- xF3 0 xC3t", "yB3" to "+- yE3 yC3t 0", "xB3" to "+- xE3 0 xC3t", "swAng2" to "+- bA3 0 bD2", "aA4" to "+- 4200000 0 ha", "aD4" to "+- 4200000 ha 0", "ta41" to "cos rw aA4", "ta42" to "sin rh aA4", "bA4" to "at2 ta41 ta42", "cta4" to "cos rh bA4", "sta4" to "sin rw bA4", "ma4" to "mod cta4 sta4 0", "na4" to "*/ rw rh ma4", "dxa4" to "cos na4 bA4", "dya4" to "sin na4 bA4", "xA4" to "+- hc dxa4 0", "yA4" to "+- vc dya4 0", "td41" to "cos rw aD4", "td42" to "sin rh aD4", "bD4" to "at2 td41 td42", "ctd4" to "cos rh bD4", "std4" to "sin rw bD4", "md4" to "mod ctd4 std4 0", "nd4" to "*/ rw rh md4", "dxd4" to "cos nd4 bD4", "dyd4" to "sin nd4 bD4", "xD4" to "+- hc dxd4 0", "yD4" to "+- vc dyd4 0", "xAD4" to "+- xA4 0 xD4", "yAD4" to "+- yA4 0 yD4", "lAD4" to "mod xAD4 yAD4 0", "a4" to "at2 yAD4 xAD4", "dxF4" to "sin lFD a4", "dyF4" to "cos lFD a4", "xF4" to "+- xD4 dxF4 0", "yF4" to "+- yD4 dyF4 0", "xE4" to "+- xA4 0 dxF4", "yE4" to "+- yA4 0 dyF4", "yC4t" to "sin th a4", "xC4t" to "cos th a4", "yC4" to "+- yF4 yC4t 0", "xC4" to "+- xF4 0 xC4t", "yB4" to "+- yE4 yC4t 0", "xB4" to "+- xE4 0 xC4t", "swAng3" to "+- bA4 0 bD3", "aA5" to "+- 6600000 0 ha", "aD5" to "+- 6600000 ha 0", "ta51" to "cos rw aA5", "ta52" to "sin rh aA5", "bA5" to "at2 ta51 ta52", "td51" to "cos rw aD5", "td52" to "sin rh aD5", "bD5" to "at2 td51 td52", "xD5" to "+- w 0 xA4", "xC5" to "+- w 0 xB4", "xB5" to "+- w 0 xC4", "swAng4" to "+- bA5 0 bD4", "aD6" to "+- 9000000 ha 0", "td61" to "cos rw aD6", "td62" to "sin rh aD6", "bD6" to "at2 td61 td62", "xD6" to "+- w 0 xA3", "xC6" to "+- w 0 xB3", "xB6" to "+- w 0 xC3", "aD7" to "+- 11400000 ha 0", "td71" to "cos rw aD7", "td72" to "sin rh aD7", "bD7" to "at2 td71 td72", "xD7" to "+- w 0 xA2", "xC7" to "+- w 0 xB2", "xB7" to "+- w 0 xC2", "aD8" to "+- 13800000 ha 0", "td81" to "cos rw aD8", "td82" to "sin rh aD8", "bD8" to "at2 td81 td82", "xA8" to "+- w 0 xD1", "xD8" to "+- w 0 xA1", "xC8" to "+- w 0 xB1", "xB8" to "+- w 0 xC1", "aA9" to "+- 3cd4 0 ha", "aD9" to "+- 3cd4 ha 0", "td91" to "cos rw aD9", "td92" to "sin rh aD9", "bD9" to "at2 td91 td92", "ctd9" to "cos rh bD9", "std9" to "sin rw bD9", "md9" to "mod ctd9 std9 0", "nd9" to "*/ rw rh md9", "dxd9" to "cos nd9 bD9", "dyd9" to "sin nd9 bD9", "xD9" to "+- hc dxd9 0", "yD9" to "+- vc dyd9 0", "ta91" to "cos rw aA9", "ta92" to "sin rh aA9", "bA9" to "at2 ta91 ta92", "xA9" to "+- hc 0 dxd9", "xF9" to "+- xD9 0 lFD", "xE9" to "+- xA9 lFD 0", "yC9" to "+- yD9 0 th", "swAng5" to "+- bA9 0 bD8", "xCxn1" to "+/ xB1 xC1 2", "yCxn1" to "+/ yB1 yC1 2", "xCxn2" to "+/ xB2 xC2 2", "yCxn2" to "+/ yB2 yC2 2", "xCxn3" to "+/ xB3 xC3 2", "yCxn3" to "+/ yB3 yC3 2", "xCxn4" to "+/ xB4 xC4 2", "yCxn4" to "+/ yB4 yC4 2", "xCxn5" to "+/ r 0 xCxn4", "xCxn6" to "+/ r 0 xCxn3", "xCxn7" to "+/ r 0 xCxn2", "xCxn8" to "+/ r 0 xCxn1"), listOf("moveTo" to listOf("xA1", "yA1"), "lnTo" to listOf("xB1", "yB1"), "lnTo" to listOf("xC1", "yC1"), "lnTo" to listOf("xD1", "yD1"), "arcTo" to listOf("rw", "rh", "bD1", "swAng1"), "lnTo" to listOf("xB2", "yB2"), "lnTo" to listOf("xC2", "yC2"), "lnTo" to listOf("xD2", "yD2"), "arcTo" to listOf("rw", "rh", "bD2", "swAng2"), "lnTo" to listOf("xB3", "yB3"), "lnTo" to listOf("xC3", "yC3"), "lnTo" to listOf("xD3", "yD3"), "arcTo" to listOf("rw", "rh", "bD3", "swAng3"), "lnTo" to listOf("xB4", "yB4"), "lnTo" to listOf("xC4", "yC4"), "lnTo" to listOf("xD4", "yD4"), "arcTo" to listOf("rw", "rh", "bD4", "swAng4"), "lnTo" to listOf("xB5", "yC4"), "lnTo" to listOf("xC5", "yB4"), "lnTo" to listOf("xD5", "yA4"), "arcTo" to listOf("rw", "rh", "bD5", "swAng3"), "lnTo" to listOf("xB6", "yC3"), "lnTo" to listOf("xC6", "yB3"), "lnTo" to listOf("xD6", "yA3"), "arcTo" to listOf("rw", "rh", "bD6", "swAng2"), "lnTo" to listOf("xB7", "yC2"), "lnTo" to listOf("xC7", "yB2"), "lnTo" to listOf("xD7", "yA2"), "arcTo" to listOf("rw", "rh", "bD7", "swAng1"), "lnTo" to listOf("xB8", "yC1"), "lnTo" to listOf("xC8", "yB1"), "lnTo" to listOf("xD8", "yA1"), "arcTo" to listOf("rw", "rh", "bD8", "swAng5"), "lnTo" to listOf("xE9", "yC9"), "lnTo" to listOf("xF9", "yC9"), "lnTo" to listOf("xD9", "yD9"), "arcTo" to listOf("rw", "rh", "bD9", "swAng5"), "close" to listOf())),
-    "halfFrame" to PresetGeomDef(listOf("adj1" to "val 33333", "adj2" to "val 33333"), listOf("maxAdj2" to "*/ 100000 w ss", "a2" to "pin 0 adj2 maxAdj2", "x1" to "*/ ss a2 100000", "g1" to "*/ h x1 w", "g2" to "+- h 0 g1", "maxAdj1" to "*/ 100000 g2 ss", "a1" to "pin 0 adj1 maxAdj1", "y1" to "*/ ss a1 100000", "dx2" to "*/ y1 w h", "x2" to "+- r 0 dx2", "dy2" to "*/ x1 h w", "y2" to "+- b 0 dy2", "cx1" to "*/ x1 1 2", "cy1" to "+/ y2 b 2", "cx2" to "+/ x2 r 2", "cy2" to "*/ y1 1 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "heart" to PresetGeomDef(listOf(), listOf("dx1" to "*/ w 49 48", "dx2" to "*/ w 10 48", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "+- t 0 hd3", "il" to "*/ w 1 6", "ir" to "*/ w 5 6", "ib" to "*/ h 2 3"), listOf("moveTo" to listOf("hc", "hd4"), "cubicBezTo" to listOf("x3", "y1", "x4", "hd4", "hc", "b"), "cubicBezTo" to listOf("x1", "hd4", "x2", "y1", "hc", "hd4"), "close" to listOf())),
-    "heptagon" to PresetGeomDef(listOf("hf" to "val 102572", "vf" to "val 105210"), listOf("swd2" to "*/ wd2 hf 100000", "shd2" to "*/ hd2 vf 100000", "svc" to "*/ vc  vf 100000", "dx1" to "*/ swd2 97493 100000", "dx2" to "*/ swd2 78183 100000", "dx3" to "*/ swd2 43388 100000", "dy1" to "*/ shd2 62349 100000", "dy2" to "*/ shd2 22252 100000", "dy3" to "*/ shd2 90097 100000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc 0 dx3", "x4" to "+- hc dx3 0", "x5" to "+- hc dx2 0", "x6" to "+- hc dx1 0", "y1" to "+- svc 0 dy1", "y2" to "+- svc dy2 0", "y3" to "+- svc dy3 0", "ib" to "+- b 0 y1"), listOf("moveTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x5", "y1"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x3", "y3"), "close" to listOf())),
-    "hexagon" to PresetGeomDef(listOf("adj" to "val 25000", "vf" to "val 115470"), listOf("maxAdj" to "*/ 50000 w ss", "a" to "pin 0 adj maxAdj", "shd2" to "*/ hd2 vf 100000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "dy1" to "sin shd2 3600000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "q1" to "*/ maxAdj -1 2", "q2" to "+- a q1 0", "q3" to "?: q2 4 2", "q4" to "?: q2 3 2", "q5" to "?: q2 q1 0", "q6" to "+/ a q5 q1", "q7" to "*/ q6 q4 -1", "q8" to "+- q3 q7 0", "il" to "*/ w q8 24", "it" to "*/ h q8 24", "ir" to "+- r 0 il", "ib" to "+- b 0 it"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf())),
-    "homePlate" to PresetGeomDef(listOf("adj" to "val 50000"), listOf("maxAdj" to "*/ 100000 w ss", "a" to "pin 0 adj maxAdj", "dx1" to "*/ ss a 100000", "x1" to "+- r 0 dx1", "ir" to "+/ x1 r 2", "x2" to "*/ x1 1 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "horizontalScroll" to PresetGeomDef(listOf("adj" to "val 12500"), listOf("a" to "pin 0 adj 25000", "ch" to "*/ ss a 100000", "ch2" to "*/ ch 1 2", "ch4" to "*/ ch 1 4", "y3" to "+- ch ch2 0", "y4" to "+- ch ch 0", "y6" to "+- b 0 ch", "y7" to "+- b 0 ch2", "y5" to "+- y6 0 ch2", "x3" to "+- r 0 ch", "x4" to "+- r 0 ch2"), listOf("moveTo" to listOf("r", "ch2"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "lnTo" to listOf("x4", "ch2"), "arcTo" to listOf("ch4", "ch4", "0", "cd2"), "lnTo" to listOf("x3", "ch"), "lnTo" to listOf("ch2", "ch"), "arcTo" to listOf("ch2", "ch2", "3cd4", "-5400000"), "lnTo" to listOf("l", "y7"), "arcTo" to listOf("ch2", "ch2", "cd2", "-10800000"), "lnTo" to listOf("ch", "y6"), "lnTo" to listOf("x4", "y6"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "close" to listOf(), "moveTo" to listOf("ch2", "y4"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "arcTo" to listOf("ch4", "ch4", "0", "-10800000"), "close" to listOf(), "moveTo" to listOf("ch2", "y4"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "arcTo" to listOf("ch4", "ch4", "0", "-10800000"), "close" to listOf(), "moveTo" to listOf("x4", "ch"), "arcTo" to listOf("ch2", "ch2", "cd4", "-16200000"), "arcTo" to listOf("ch4", "ch4", "cd2", "-10800000"), "close" to listOf(), "moveTo" to listOf("l", "y3"), "arcTo" to listOf("ch2", "ch2", "cd2", "cd4"), "lnTo" to listOf("x3", "ch"), "lnTo" to listOf("x3", "ch2"), "arcTo" to listOf("ch2", "ch2", "cd2", "cd2"), "lnTo" to listOf("r", "y5"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "lnTo" to listOf("ch", "y6"), "lnTo" to listOf("ch", "y7"), "arcTo" to listOf("ch2", "ch2", "0", "cd2"), "close" to listOf(), "moveTo" to listOf("x3", "ch"), "lnTo" to listOf("x4", "ch"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "moveTo" to listOf("x4", "ch"), "lnTo" to listOf("x4", "ch2"), "arcTo" to listOf("ch4", "ch4", "0", "cd2"), "moveTo" to listOf("ch2", "y4"), "lnTo" to listOf("ch2", "y3"), "arcTo" to listOf("ch4", "ch4", "cd2", "cd2"), "arcTo" to listOf("ch2", "ch2", "0", "cd2"), "moveTo" to listOf("ch", "y3"), "lnTo" to listOf("ch", "y6"))),
-    "irregularSeal1" to PresetGeomDef(listOf(), listOf("x5" to "*/ w 4627 21600", "x12" to "*/ w 8485 21600", "x21" to "*/ w 16702 21600", "x24" to "*/ w 14522 21600", "y3" to "*/ h 6320 21600", "y6" to "*/ h 8615 21600", "y9" to "*/ h 13937 21600", "y18" to "*/ h 13290 21600"), listOf("moveTo" to listOf("10800", "5800"), "lnTo" to listOf("14522", "0"), "lnTo" to listOf("14155", "5325"), "lnTo" to listOf("18380", "4457"), "lnTo" to listOf("16702", "7315"), "lnTo" to listOf("21097", "8137"), "lnTo" to listOf("17607", "10475"), "lnTo" to listOf("21600", "13290"), "lnTo" to listOf("16837", "12942"), "lnTo" to listOf("18145", "18095"), "lnTo" to listOf("14020", "14457"), "lnTo" to listOf("13247", "19737"), "lnTo" to listOf("10532", "14935"), "lnTo" to listOf("8485", "21600"), "lnTo" to listOf("7715", "15627"), "lnTo" to listOf("4762", "17617"), "lnTo" to listOf("5667", "13937"), "lnTo" to listOf("135", "14587"), "lnTo" to listOf("3722", "11775"), "lnTo" to listOf("0", "8615"), "lnTo" to listOf("4627", "7617"), "lnTo" to listOf("370", "2295"), "lnTo" to listOf("7312", "6320"), "lnTo" to listOf("8352", "2295"), "close" to listOf())),
-    "irregularSeal2" to PresetGeomDef(listOf(), listOf("x2" to "*/ w 9722 21600", "x5" to "*/ w 5372 21600", "x16" to "*/ w 11612 21600", "x19" to "*/ w 14640 21600", "y2" to "*/ h 1887 21600", "y3" to "*/ h 6382 21600", "y8" to "*/ h 12877 21600", "y14" to "*/ h 19712 21600", "y16" to "*/ h 18842 21600", "y17" to "*/ h 15935 21600", "y24" to "*/ h 6645 21600"), listOf("moveTo" to listOf("11462", "4342"), "lnTo" to listOf("14790", "0"), "lnTo" to listOf("14525", "5777"), "lnTo" to listOf("18007", "3172"), "lnTo" to listOf("16380", "6532"), "lnTo" to listOf("21600", "6645"), "lnTo" to listOf("16985", "9402"), "lnTo" to listOf("18270", "11290"), "lnTo" to listOf("16380", "12310"), "lnTo" to listOf("18877", "15632"), "lnTo" to listOf("14640", "14350"), "lnTo" to listOf("14942", "17370"), "lnTo" to listOf("12180", "15935"), "lnTo" to listOf("11612", "18842"), "lnTo" to listOf("9872", "17370"), "lnTo" to listOf("8700", "19712"), "lnTo" to listOf("7527", "18125"), "lnTo" to listOf("4917", "21600"), "lnTo" to listOf("4805", "18240"), "lnTo" to listOf("1285", "17825"), "lnTo" to listOf("3330", "15370"), "lnTo" to listOf("0", "12877"), "lnTo" to listOf("3935", "11592"), "lnTo" to listOf("1172", "8270"), "lnTo" to listOf("5372", "7817"), "lnTo" to listOf("4502", "3625"), "lnTo" to listOf("8550", "6382"), "lnTo" to listOf("9722", "1887"), "close" to listOf())),
-    "leftArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 100000 w ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "dx2" to "*/ ss a2 100000", "x2" to "+- l dx2 0", "dy1" to "*/ h a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "dx1" to "*/ y1 dx2 hd2", "x1" to "+- x2  0 dx1"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "b"), "close" to listOf())),
-    "leftArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 64977"), listOf("maxAdj2" to "*/ 50000 h ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 100000 w ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss w", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dy1" to "*/ ss a2 100000", "dy2" to "*/ ss a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y4" to "+- vc dy1 0", "x1" to "*/ ss a3 100000", "dx2" to "*/ w a4 100000", "x2" to "+- r 0 dx2", "x3" to "+/ x2 r 2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x1", "y4"), "close" to listOf())),
-    "leftBrace" to PresetGeomDef(listOf("adj1" to "val 8333", "adj2" to "val 50000"), listOf("a2" to "pin 0 adj2 100000", "q1" to "+- 100000 0 a2", "q2" to "min q1 a2", "q3" to "*/ q2 1 2", "maxAdj1" to "*/ q3 h ss", "a1" to "pin 0 adj1 maxAdj1", "y1" to "*/ ss a1 100000", "y3" to "*/ h a2 100000", "y4" to "+- y3 y1 0", "dx1" to "cos wd2 2700000", "dy1" to "sin y1 2700000", "il" to "+- r 0 dx1", "it" to "+- y1 0 dy1", "ib" to "+- b dy1 y1"), listOf("moveTo" to listOf("r", "b"), "arcTo" to listOf("wd2", "y1", "cd4", "cd4"), "lnTo" to listOf("hc", "y4"), "arcTo" to listOf("wd2", "y1", "0", "-5400000"), "arcTo" to listOf("wd2", "y1", "cd4", "-5400000"), "lnTo" to listOf("hc", "y1"), "arcTo" to listOf("wd2", "y1", "cd2", "cd4"), "close" to listOf(), "moveTo" to listOf("r", "b"), "arcTo" to listOf("wd2", "y1", "cd4", "cd4"), "lnTo" to listOf("hc", "y4"), "arcTo" to listOf("wd2", "y1", "0", "-5400000"), "arcTo" to listOf("wd2", "y1", "cd4", "-5400000"), "lnTo" to listOf("hc", "y1"), "arcTo" to listOf("wd2", "y1", "cd2", "cd4"))),
-    "leftBracket" to PresetGeomDef(listOf("adj" to "val 8333"), listOf("maxAdj" to "*/ 50000 h ss", "a" to "pin 0 adj maxAdj", "y1" to "*/ ss a 100000", "y2" to "+- b 0 y1", "dx1" to "cos w 2700000", "dy1" to "sin y1 2700000", "il" to "+- r 0 dx1", "it" to "+- y1 0 dy1", "ib" to "+- b dy1 y1"), listOf("moveTo" to listOf("r", "b"), "arcTo" to listOf("w", "y1", "cd4", "cd4"), "lnTo" to listOf("l", "y1"), "arcTo" to listOf("w", "y1", "cd2", "cd4"), "close" to listOf(), "moveTo" to listOf("r", "b"), "arcTo" to listOf("w", "y1", "cd4", "cd4"), "lnTo" to listOf("l", "y1"), "arcTo" to listOf("w", "y1", "cd2", "cd4"))),
-    "leftCircularArrow" to PresetGeomDef(listOf("adj1" to "val 12500", "adj2" to "val -1142319", "adj3" to "val 1142319", "adj4" to "val 10800000", "adj5" to "val 12500"), listOf("a5" to "pin 0 adj5 25000", "maxAdj1" to "*/ a5 2 1", "a1" to "pin 0 adj1 maxAdj1", "enAng" to "pin 1 adj3 21599999", "stAng" to "pin 0 adj4 21599999", "th" to "*/ ss a1 100000", "thh" to "*/ ss a5 100000", "th2" to "*/ th 1 2", "rw1" to "+- wd2 th2 thh", "rh1" to "+- hd2 th2 thh", "rw2" to "+- rw1 0 th", "rh2" to "+- rh1 0 th", "rw3" to "+- rw2 th2 0", "rh3" to "+- rh2 th2 0", "wtH" to "sin rw3 enAng", "htH" to "cos rh3 enAng", "dxH" to "cat2 rw3 htH wtH", "dyH" to "sat2 rh3 htH wtH", "xH" to "+- hc dxH 0", "yH" to "+- vc dyH 0", "rI" to "min rw2 rh2", "u1" to "*/ dxH dxH 1", "u2" to "*/ dyH dyH 1", "u3" to "*/ rI rI 1", "u4" to "+- u1 0 u3", "u5" to "+- u2 0 u3", "u6" to "*/ u4 u5 u1", "u7" to "*/ u6 1 u2", "u8" to "+- 1 0 u7", "u9" to "sqrt u8", "u10" to "*/ u4 1 dxH", "u11" to "*/ u10 1 dyH", "u12" to "+/ 1 u9 u11", "u13" to "at2 1 u12", "u14" to "+- u13 21600000 0", "u15" to "?: u13 u13 u14", "u16" to "+- u15 0 enAng", "u17" to "+- u16 21600000 0", "u18" to "?: u16 u16 u17", "u19" to "+- u18 0 cd2", "u20" to "+- u18 0 21600000", "u21" to "?: u19 u20 u18", "u22" to "abs u21", "minAng" to "*/ u22 -1 1", "u23" to "abs adj2", "a2" to "*/ u23 -1 1", "aAng" to "pin minAng a2 0", "ptAng" to "+- enAng aAng 0", "wtA" to "sin rw3 ptAng", "htA" to "cos rh3 ptAng", "dxA" to "cat2 rw3 htA wtA", "dyA" to "sat2 rh3 htA wtA", "xA" to "+- hc dxA 0", "yA" to "+- vc dyA 0", "wtE" to "sin rw1 stAng", "htE" to "cos rh1 stAng", "dxE" to "cat2 rw1 htE wtE", "dyE" to "sat2 rh1 htE wtE", "xE" to "+- hc dxE 0", "yE" to "+- vc dyE 0", "wtD" to "sin rw2 stAng", "htD" to "cos rh2 stAng", "dxD" to "cat2 rw2 htD wtD", "dyD" to "sat2 rh2 htD wtD", "xD" to "+- hc dxD 0", "yD" to "+- vc dyD 0", "dxG" to "cos thh ptAng", "dyG" to "sin thh ptAng", "xG" to "+- xH dxG 0", "yG" to "+- yH dyG 0", "dxB" to "cos thh ptAng", "dyB" to "sin thh ptAng", "xB" to "+- xH 0 dxB 0", "yB" to "+- yH 0 dyB 0", "sx1" to "+- xB 0 hc", "sy1" to "+- yB 0 vc", "sx2" to "+- xG 0 hc", "sy2" to "+- yG 0 vc", "rO" to "min rw1 rh1", "x1O" to "*/ sx1 rO rw1", "y1O" to "*/ sy1 rO rh1", "x2O" to "*/ sx2 rO rw1", "y2O" to "*/ sy2 rO rh1", "dxO" to "+- x2O 0 x1O", "dyO" to "+- y2O 0 y1O", "dO" to "mod dxO dyO 0", "q1" to "*/ x1O y2O 1", "q2" to "*/ x2O y1O 1", "DO" to "+- q1 0 q2", "q3" to "*/ rO rO 1", "q4" to "*/ dO dO 1", "q5" to "*/ q3 q4 1", "q6" to "*/ DO DO 1", "q7" to "+- q5 0 q6", "q8" to "max q7 0", "sdelO" to "sqrt q8", "ndyO" to "*/ dyO -1 1", "sdyO" to "?: ndyO -1 1", "q9" to "*/ sdyO dxO 1", "q10" to "*/ q9 sdelO 1", "q11" to "*/ DO dyO 1", "dxF1" to "+/ q11 q10 q4", "q12" to "+- q11 0 q10", "dxF2" to "*/ q12 1 q4", "adyO" to "abs dyO", "q13" to "*/ adyO sdelO 1", "q14" to "*/ DO dxO -1", "dyF1" to "+/ q14 q13 q4", "q15" to "+- q14 0 q13", "dyF2" to "*/ q15 1 q4", "q16" to "+- x2O 0 dxF1", "q17" to "+- x2O 0 dxF2", "q18" to "+- y2O 0 dyF1", "q19" to "+- y2O 0 dyF2", "q20" to "mod q16 q18 0", "q21" to "mod q17 q19 0", "q22" to "+- q21 0 q20", "dxF" to "?: q22 dxF1 dxF2", "dyF" to "?: q22 dyF1 dyF2", "sdxF" to "*/ dxF rw1 rO", "sdyF" to "*/ dyF rh1 rO", "xF" to "+- hc sdxF 0", "yF" to "+- vc sdyF 0", "x1I" to "*/ sx1 rI rw2", "y1I" to "*/ sy1 rI rh2", "x2I" to "*/ sx2 rI rw2", "y2I" to "*/ sy2 rI rh2", "dxI" to "+- x2I 0 x1I", "dyI" to "+- y2I 0 y1I", "dI" to "mod dxI dyI 0", "v1" to "*/ x1I y2I 1", "v2" to "*/ x2I y1I 1", "DI" to "+- v1 0 v2", "v3" to "*/ rI rI 1", "v4" to "*/ dI dI 1", "v5" to "*/ v3 v4 1", "v6" to "*/ DI DI 1", "v7" to "+- v5 0 v6", "v8" to "max v7 0", "sdelI" to "sqrt v8", "v9" to "*/ sdyO dxI 1", "v10" to "*/ v9 sdelI 1", "v11" to "*/ DI dyI 1", "dxC1" to "+/ v11 v10 v4", "v12" to "+- v11 0 v10", "dxC2" to "*/ v12 1 v4", "adyI" to "abs dyI", "v13" to "*/ adyI sdelI 1", "v14" to "*/ DI dxI -1", "dyC1" to "+/ v14 v13 v4", "v15" to "+- v14 0 v13", "dyC2" to "*/ v15 1 v4", "v16" to "+- x1I 0 dxC1", "v17" to "+- x1I 0 dxC2", "v18" to "+- y1I 0 dyC1", "v19" to "+- y1I 0 dyC2", "v20" to "mod v16 v18 0", "v21" to "mod v17 v19 0", "v22" to "+- v21 0 v20", "dxC" to "?: v22 dxC1 dxC2", "dyC" to "?: v22 dyC1 dyC2", "sdxC" to "*/ dxC rw2 rI", "sdyC" to "*/ dyC rh2 rI", "xC" to "+- hc sdxC 0", "yC" to "+- vc sdyC 0", "ist0" to "at2 sdxC sdyC", "ist1" to "+- ist0 21600000 0", "istAng0" to "?: ist0 ist0 ist1", "isw1" to "+- stAng 0 istAng0", "isw2" to "+- isw1 21600000 0", "iswAng0" to "?: isw1 isw1 isw2", "istAng" to "+- istAng0 iswAng0 0", "iswAng" to "+- 0 0 iswAng0", "p1" to "+- xF 0 xC", "p2" to "+- yF 0 yC", "p3" to "mod p1 p2 0", "p4" to "*/ p3 1 2", "p5" to "+- p4 0 thh", "xGp" to "?: p5 xF xG", "yGp" to "?: p5 yF yG", "xBp" to "?: p5 xC xB", "yBp" to "?: p5 yC yB", "en0" to "at2 sdxF sdyF", "en1" to "+- en0 21600000 0", "en2" to "?: en0 en0 en1", "sw0" to "+- en2 0 stAng", "sw1" to "+- sw0 0 21600000", "swAng" to "?: sw0 sw1 sw0", "stAng0" to "+- stAng swAng 0", "swAng0" to "+- 0 0 swAng", "wtI" to "sin rw3 stAng", "htI" to "cos rh3 stAng", "dxI" to "cat2 rw3 htI wtI", "dyI" to "sat2 rh3 htI wtI", "xI" to "+- hc dxI 0", "yI" to "+- vc dyI 0", "aI" to "+- stAng cd4 0", "aA" to "+- ptAng 0 cd4", "aB" to "+- ptAng cd2 0", "idx" to "cos rw1 2700000", "idy" to "sin rh1 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("xE", "yE"), "lnTo" to listOf("xD", "yD"), "arcTo" to listOf("rw2", "rh2", "istAng", "iswAng"), "lnTo" to listOf("xBp", "yBp"), "lnTo" to listOf("xA", "yA"), "lnTo" to listOf("xGp", "yGp"), "lnTo" to listOf("xF", "yF"), "arcTo" to listOf("rw1", "rh1", "stAng0", "swAng0"), "close" to listOf())),
-    "leftRightArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 50000 w ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "x2" to "*/ ss a2 100000", "x3" to "+- r 0 x2", "dy" to "*/ h a1 200000", "y1" to "+- vc 0 dy", "y2" to "+- vc dy 0", "dx1" to "*/ y1 x2 hd2", "x1" to "+- x2 0 dx1", "x4" to "+- x3 dx1 0"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x3", "b"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "b"), "close" to listOf())),
-    "leftRightArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 48123"), listOf("maxAdj2" to "*/ 50000 h ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 50000 w ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss wd2", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dy1" to "*/ ss a2 100000", "dy2" to "*/ ss a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y4" to "+- vc dy1 0", "x1" to "*/ ss a3 100000", "x4" to "+- r 0 x1", "dx2" to "*/ w a4 200000", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "b"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x1", "y4"), "close" to listOf())),
-    "leftRightCircularArrow" to PresetGeomDef(listOf("adj1" to "val 12500", "adj2" to "val 1142319", "adj3" to "val 20457681", "adj4" to "val 11942319", "adj5" to "val 12500"), listOf("a5" to "pin 0 adj5 25000", "maxAdj1" to "*/ a5 2 1", "a1" to "pin 0 adj1 maxAdj1", "enAng" to "pin 1 adj3 21599999", "stAng" to "pin 0 adj4 21599999", "th" to "*/ ss a1 100000", "thh" to "*/ ss a5 100000", "th2" to "*/ th 1 2", "rw1" to "+- wd2 th2 thh", "rh1" to "+- hd2 th2 thh", "rw2" to "+- rw1 0 th", "rh2" to "+- rh1 0 th", "rw3" to "+- rw2 th2 0", "rh3" to "+- rh2 th2 0", "wtH" to "sin rw3 enAng", "htH" to "cos rh3 enAng", "dxH" to "cat2 rw3 htH wtH", "dyH" to "sat2 rh3 htH wtH", "xH" to "+- hc dxH 0", "yH" to "+- vc dyH 0", "rI" to "min rw2 rh2", "u1" to "*/ dxH dxH 1", "u2" to "*/ dyH dyH 1", "u3" to "*/ rI rI 1", "u4" to "+- u1 0 u3", "u5" to "+- u2 0 u3", "u6" to "*/ u4 u5 u1", "u7" to "*/ u6 1 u2", "u8" to "+- 1 0 u7", "u9" to "sqrt u8", "u10" to "*/ u4 1 dxH", "u11" to "*/ u10 1 dyH", "u12" to "+/ 1 u9 u11", "u13" to "at2 1 u12", "u14" to "+- u13 21600000 0", "u15" to "?: u13 u13 u14", "u16" to "+- u15 0 enAng", "u17" to "+- u16 21600000 0", "u18" to "?: u16 u16 u17", "u19" to "+- u18 0 cd2", "u20" to "+- u18 0 21600000", "u21" to "?: u19 u20 u18", "maxAng" to "abs u21", "aAng" to "pin 0 adj2 maxAng", "ptAng" to "+- enAng aAng 0", "wtA" to "sin rw3 ptAng", "htA" to "cos rh3 ptAng", "dxA" to "cat2 rw3 htA wtA", "dyA" to "sat2 rh3 htA wtA", "xA" to "+- hc dxA 0", "yA" to "+- vc dyA 0", "dxG" to "cos thh ptAng", "dyG" to "sin thh ptAng", "xG" to "+- xH dxG 0", "yG" to "+- yH dyG 0", "dxB" to "cos thh ptAng", "dyB" to "sin thh ptAng", "xB" to "+- xH 0 dxB 0", "yB" to "+- yH 0 dyB 0", "sx1" to "+- xB 0 hc", "sy1" to "+- yB 0 vc", "sx2" to "+- xG 0 hc", "sy2" to "+- yG 0 vc", "rO" to "min rw1 rh1", "x1O" to "*/ sx1 rO rw1", "y1O" to "*/ sy1 rO rh1", "x2O" to "*/ sx2 rO rw1", "y2O" to "*/ sy2 rO rh1", "dxO" to "+- x2O 0 x1O", "dyO" to "+- y2O 0 y1O", "dO" to "mod dxO dyO 0", "q1" to "*/ x1O y2O 1", "q2" to "*/ x2O y1O 1", "DO" to "+- q1 0 q2", "q3" to "*/ rO rO 1", "q4" to "*/ dO dO 1", "q5" to "*/ q3 q4 1", "q6" to "*/ DO DO 1", "q7" to "+- q5 0 q6", "q8" to "max q7 0", "sdelO" to "sqrt q8", "ndyO" to "*/ dyO -1 1", "sdyO" to "?: ndyO -1 1", "q9" to "*/ sdyO dxO 1", "q10" to "*/ q9 sdelO 1", "q11" to "*/ DO dyO 1", "dxF1" to "+/ q11 q10 q4", "q12" to "+- q11 0 q10", "dxF2" to "*/ q12 1 q4", "adyO" to "abs dyO", "q13" to "*/ adyO sdelO 1", "q14" to "*/ DO dxO -1", "dyF1" to "+/ q14 q13 q4", "q15" to "+- q14 0 q13", "dyF2" to "*/ q15 1 q4", "q16" to "+- x2O 0 dxF1", "q17" to "+- x2O 0 dxF2", "q18" to "+- y2O 0 dyF1", "q19" to "+- y2O 0 dyF2", "q20" to "mod q16 q18 0", "q21" to "mod q17 q19 0", "q22" to "+- q21 0 q20", "dxF" to "?: q22 dxF1 dxF2", "dyF" to "?: q22 dyF1 dyF2", "sdxF" to "*/ dxF rw1 rO", "sdyF" to "*/ dyF rh1 rO", "xF" to "+- hc sdxF 0", "yF" to "+- vc sdyF 0", "x1I" to "*/ sx1 rI rw2", "y1I" to "*/ sy1 rI rh2", "x2I" to "*/ sx2 rI rw2", "y2I" to "*/ sy2 rI rh2", "dxI" to "+- x2I 0 x1I", "dyI" to "+- y2I 0 y1I", "dI" to "mod dxI dyI 0", "v1" to "*/ x1I y2I 1", "v2" to "*/ x2I y1I 1", "DI" to "+- v1 0 v2", "v3" to "*/ rI rI 1", "v4" to "*/ dI dI 1", "v5" to "*/ v3 v4 1", "v6" to "*/ DI DI 1", "v7" to "+- v5 0 v6", "v8" to "max v7 0", "sdelI" to "sqrt v8", "v9" to "*/ sdyO dxI 1", "v10" to "*/ v9 sdelI 1", "v11" to "*/ DI dyI 1", "dxC1" to "+/ v11 v10 v4", "v12" to "+- v11 0 v10", "dxC2" to "*/ v12 1 v4", "adyI" to "abs dyI", "v13" to "*/ adyI sdelI 1", "v14" to "*/ DI dxI -1", "dyC1" to "+/ v14 v13 v4", "v15" to "+- v14 0 v13", "dyC2" to "*/ v15 1 v4", "v16" to "+- x1I 0 dxC1", "v17" to "+- x1I 0 dxC2", "v18" to "+- y1I 0 dyC1", "v19" to "+- y1I 0 dyC2", "v20" to "mod v16 v18 0", "v21" to "mod v17 v19 0", "v22" to "+- v21 0 v20", "dxC" to "?: v22 dxC1 dxC2", "dyC" to "?: v22 dyC1 dyC2", "sdxC" to "*/ dxC rw2 rI", "sdyC" to "*/ dyC rh2 rI", "xC" to "+- hc sdxC 0", "yC" to "+- vc sdyC 0", "wtI" to "sin rw3 stAng", "htI" to "cos rh3 stAng", "dxI" to "cat2 rw3 htI wtI", "dyI" to "sat2 rh3 htI wtI", "xI" to "+- hc dxI 0", "yI" to "+- vc dyI 0", "lptAng" to "+- stAng 0 aAng", "wtL" to "sin rw3 lptAng", "htL" to "cos rh3 lptAng", "dxL" to "cat2 rw3 htL wtL", "dyL" to "sat2 rh3 htL wtL", "xL" to "+- hc dxL 0", "yL" to "+- vc dyL 0", "dxK" to "cos thh lptAng", "dyK" to "sin thh lptAng", "xK" to "+- xI dxK 0", "yK" to "+- yI dyK 0", "dxJ" to "cos thh lptAng", "dyJ" to "sin thh lptAng", "xJ" to "+- xI 0 dxJ 0", "yJ" to "+- yI 0 dyJ 0", "p1" to "+- xF 0 xC", "p2" to "+- yF 0 yC", "p3" to "mod p1 p2 0", "p4" to "*/ p3 1 2", "p5" to "+- p4 0 thh", "xGp" to "?: p5 xF xG", "yGp" to "?: p5 yF yG", "xBp" to "?: p5 xC xB", "yBp" to "?: p5 yC yB", "en0" to "at2 sdxF sdyF", "en1" to "+- en0 21600000 0", "en2" to "?: en0 en0 en1", "od0" to "+- en2 0 enAng", "od1" to "+- od0 21600000 0", "od2" to "?: od0 od0 od1", "st0" to "+- stAng 0 od2", "st1" to "+- st0 21600000 0", "st2" to "?: st0 st0 st1", "sw0" to "+- en2 0 st2", "sw1" to "+- sw0 21600000 0", "swAng" to "?: sw0 sw0 sw1", "ist0" to "at2 sdxC sdyC", "ist1" to "+- ist0 21600000 0", "istAng" to "?: ist0 ist0 ist1", "id0" to "+- istAng 0 enAng", "id1" to "+- id0 0 21600000", "id2" to "?: id0 id1 id0", "ien0" to "+- stAng 0 id2", "ien1" to "+- ien0 0 21600000", "ien2" to "?: ien1 ien1 ien0", "isw1" to "+- ien2 0 istAng", "isw2" to "+- isw1 0 21600000", "iswAng" to "?: isw1 isw2 isw1", "wtE" to "sin rw1 st2", "htE" to "cos rh1 st2", "dxE" to "cat2 rw1 htE wtE", "dyE" to "sat2 rh1 htE wtE", "xE" to "+- hc dxE 0", "yE" to "+- vc dyE 0", "wtD" to "sin rw2 ien2", "htD" to "cos rh2 ien2", "dxD" to "cat2 rw2 htD wtD", "dyD" to "sat2 rh2 htD wtD", "xD" to "+- hc dxD 0", "yD" to "+- vc dyD 0", "xKp" to "?: p5 xE xK", "yKp" to "?: p5 yE yK", "xJp" to "?: p5 xD xJ", "yJp" to "?: p5 yD yJ", "aL" to "+- lptAng 0 cd4", "aA" to "+- ptAng cd4 0", "aB" to "+- ptAng cd2 0", "aJ" to "+- lptAng cd2 0", "idx" to "cos rw1 2700000", "idy" to "sin rh1 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("xL", "yL"), "lnTo" to listOf("xKp", "yKp"), "lnTo" to listOf("xE", "yE"), "arcTo" to listOf("rw1", "rh1", "st2", "swAng"), "lnTo" to listOf("xGp", "yGp"), "lnTo" to listOf("xA", "yA"), "lnTo" to listOf("xBp", "yBp"), "lnTo" to listOf("xC", "yC"), "arcTo" to listOf("rw2", "rh2", "istAng", "iswAng"), "lnTo" to listOf("xJp", "yJp"), "close" to listOf())),
-    "leftRightRibbon" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000", "adj3" to "val 16667"), listOf("a3" to "pin 0 adj3 33333", "maxAdj1" to "+- 100000 0 a3", "a1" to "pin 0 adj1 maxAdj1", "w1" to "+- wd2 0 wd32", "maxAdj2" to "*/ 100000 w1 ss", "a2" to "pin 0 adj2 maxAdj2", "x1" to "*/ ss a2 100000", "x4" to "+- r 0 x1", "dy1" to "*/ h a1 200000", "dy2" to "*/ h a3 -200000", "ly1" to "+- vc dy2 dy1", "ry4" to "+- vc dy1 dy2", "ly2" to "+- ly1 dy1 0", "ry3" to "+- b 0 ly2", "ly4" to "*/ ly2 2 1", "ry1" to "+- b 0 ly4", "ly3" to "+- ly4 0 ly1", "ry2" to "+- b 0 ly3", "hR" to "*/ a3 ss 400000", "x2" to "+- hc 0 wd32", "x3" to "+- hc wd32 0", "y1" to "+- ly1 hR 0", "y2" to "+- ry2 0 hR"), listOf("moveTo" to listOf("l", "ly2"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "ly1"), "lnTo" to listOf("hc", "ly1"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x4", "ry2"), "lnTo" to listOf("x4", "ry1"), "lnTo" to listOf("r", "ry3"), "lnTo" to listOf("x4", "b"), "lnTo" to listOf("x4", "ry4"), "lnTo" to listOf("hc", "ry4"), "arcTo" to listOf("wd32", "hR", "cd4", "cd4"), "lnTo" to listOf("x2", "ly3"), "lnTo" to listOf("x1", "ly3"), "lnTo" to listOf("x1", "ly4"), "close" to listOf(), "moveTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "0", "cd4"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x3", "ry2"), "close" to listOf(), "moveTo" to listOf("l", "ly2"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x1", "ly1"), "lnTo" to listOf("hc", "ly1"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x4", "ry2"), "lnTo" to listOf("x4", "ry1"), "lnTo" to listOf("r", "ry3"), "lnTo" to listOf("x4", "b"), "lnTo" to listOf("x4", "ry4"), "lnTo" to listOf("hc", "ry4"), "arcTo" to listOf("wd32", "hR", "cd4", "cd4"), "lnTo" to listOf("x2", "ly3"), "lnTo" to listOf("x1", "ly3"), "lnTo" to listOf("x1", "ly4"), "close" to listOf(), "moveTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "ry2"), "moveTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "ly3"))),
-    "leftRightUpArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000"), listOf("a2" to "pin 0 adj2 50000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "q1" to "+- 100000 0 maxAdj1", "maxAdj3" to "*/ q1 1 2", "a3" to "pin 0 adj3 maxAdj3", "x1" to "*/ ss a3 100000", "dx2" to "*/ ss a2 100000", "x2" to "+- hc 0 dx2", "x5" to "+- hc dx2 0", "dx3" to "*/ ss a1 200000", "x3" to "+- hc 0 dx3", "x4" to "+- hc dx3 0", "x6" to "+- r 0 x1", "dy2" to "*/ ss a2 50000", "y2" to "+- b 0 dy2", "y4" to "+- b 0 dx2", "y3" to "+- y4 0 dx3", "y5" to "+- y4 dx3 0", "il" to "*/ dx3 x1 dx2", "ir" to "+- r 0 il"), listOf("moveTo" to listOf("l", "y4"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "x1"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x5", "x1"), "lnTo" to listOf("x4", "x1"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x6", "y3"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x6", "b"), "lnTo" to listOf("x6", "y5"), "lnTo" to listOf("x1", "y5"), "lnTo" to listOf("x1", "b"), "close" to listOf())),
-    "leftUpArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000"), listOf("a2" to "pin 0 adj2 50000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "+- 100000 0 maxAdj1", "a3" to "pin 0 adj3 maxAdj3", "x1" to "*/ ss a3 100000", "dx2" to "*/ ss a2 50000", "x2" to "+- r 0 dx2", "y2" to "+- b 0 dx2", "dx4" to "*/ ss a2 100000", "x4" to "+- r 0 dx4", "y4" to "+- b 0 dx4", "dx3" to "*/ ss a1 200000", "x3" to "+- x4 0 dx3", "x5" to "+- x4 dx3 0", "y3" to "+- y4 0 dx3", "y5" to "+- y4 dx3 0", "il" to "*/ dx3 x1 dx4", "cx1" to "+/ x1 x5 2", "cy1" to "+/ x1 y5 2"), listOf("moveTo" to listOf("l", "y4"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "x1"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("x4", "t"), "lnTo" to listOf("r", "x1"), "lnTo" to listOf("x5", "x1"), "lnTo" to listOf("x5", "y5"), "lnTo" to listOf("x1", "y5"), "lnTo" to listOf("x1", "b"), "close" to listOf())),
-    "lightningBolt" to PresetGeomDef(listOf(), listOf("x1" to "*/ w 5022 21600", "x3" to "*/ w 8472 21600", "x4" to "*/ w 8757 21600", "x5" to "*/ w 10012 21600", "x8" to "*/ w 12860 21600", "x9" to "*/ w 13917 21600", "x11" to "*/ w 16577 21600", "y1" to "*/ h 3890 21600", "y2" to "*/ h 6080 21600", "y4" to "*/ h 7437 21600", "y6" to "*/ h 9705 21600", "y7" to "*/ h 12007 21600", "y10" to "*/ h 14277 21600", "y11" to "*/ h 14915 21600"), listOf("moveTo" to listOf("8472", "0"), "lnTo" to listOf("12860", "6080"), "lnTo" to listOf("11050", "6797"), "lnTo" to listOf("16577", "12007"), "lnTo" to listOf("14767", "12877"), "lnTo" to listOf("21600", "21600"), "lnTo" to listOf("10012", "14915"), "lnTo" to listOf("12222", "13987"), "lnTo" to listOf("5022", "9705"), "lnTo" to listOf("7602", "8382"), "lnTo" to listOf("0", "3890"), "close" to listOf())),
-    "line" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "b"))),
-    "lineInv" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("r", "t"))),
-    "mathDivide" to PresetGeomDef(listOf("adj1" to "val 23520", "adj2" to "val 5880", "adj3" to "val 11760"), listOf("a1" to "pin 1000 adj1 36745", "ma1" to "+- 0 0 a1", "ma3h" to "+/ 73490 ma1 4", "ma3w" to "*/ 36745 w h", "maxAdj3" to "min ma3h ma3w", "a3" to "pin 1000 adj3 maxAdj3", "m4a3" to "*/ -4 a3 1", "maxAdj2" to "+- 73490 m4a3 a1", "a2" to "pin 0 adj2 maxAdj2", "dy1" to "*/ h a1 200000", "yg" to "*/ h a2 100000", "rad" to "*/ h a3 100000", "dx1" to "*/ w 73490 200000", "y3" to "+- vc 0 dy1", "y4" to "+- vc dy1 0", "a" to "+- yg rad 0", "y2" to "+- y3 0 a", "y1" to "+- y2 0 rad", "y5" to "+- b 0 y1", "x1" to "+- hc 0 dx1", "x3" to "+- hc dx1 0", "x2" to "+- hc 0 rad"), listOf("moveTo" to listOf("hc", "y1"), "arcTo" to listOf("rad", "rad", "3cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("hc", "y5"), "arcTo" to listOf("rad", "rad", "cd4", "21600000"), "close" to listOf(), "moveTo" to listOf("x1", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x1", "y4"), "close" to listOf())),
-    "mathEqual" to PresetGeomDef(listOf("adj1" to "val 23520", "adj2" to "val 11760"), listOf("a1" to "pin 0 adj1 36745", "2a1" to "*/ a1 2 1", "mAdj2" to "+- 100000 0 2a1", "a2" to "pin 0 adj2 mAdj2", "dy1" to "*/ h a1 100000", "dy2" to "*/ h a2 200000", "dx1" to "*/ w 73490 200000", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y1" to "+- y2 0 dy1", "y4" to "+- y3 dy1 0", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "yC1" to "+/ y1 y2 2", "yC2" to "+/ y3 y4 2"), listOf("moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf(), "moveTo" to listOf("x1", "y3"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x1", "y4"), "close" to listOf())),
-    "mathMinus" to PresetGeomDef(listOf("adj1" to "val 23520"), listOf("a1" to "pin 0 adj1 100000", "dy1" to "*/ h a1 200000", "dx1" to "*/ w 73490 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0"), listOf("moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf())),
-    "mathMultiply" to PresetGeomDef(listOf("adj1" to "val 23520"), listOf("a1" to "pin 0 adj1 51965", "th" to "*/ ss a1 100000", "a" to "at2 w h", "sa" to "sin 1 a", "ca" to "cos 1 a", "ta" to "tan 1 a", "dl" to "mod w h 0", "rw" to "*/ dl 51965 100000", "lM" to "+- dl 0 rw", "xM" to "*/ ca lM 2", "yM" to "*/ sa lM 2", "dxAM" to "*/ sa th 2", "dyAM" to "*/ ca th 2", "xA" to "+- xM 0 dxAM", "yA" to "+- yM dyAM 0", "xB" to "+- xM dxAM 0", "yB" to "+- yM 0 dyAM", "xBC" to "+- hc 0 xB", "yBC" to "*/ xBC ta 1", "yC" to "+- yBC yB 0", "xD" to "+- r 0 xB", "xE" to "+- r 0 xA", "yFE" to "+- vc 0 yA", "xFE" to "*/ yFE 1 ta", "xF" to "+- xE 0 xFE", "xL" to "+- xA xFE 0", "yG" to "+- b 0 yA", "yH" to "+- b 0 yB", "yI" to "+- b 0 yC", "xC2" to "+- r 0 xM", "yC3" to "+- b 0 yM"), listOf("moveTo" to listOf("xA", "yA"), "lnTo" to listOf("xB", "yB"), "lnTo" to listOf("hc", "yC"), "lnTo" to listOf("xD", "yB"), "lnTo" to listOf("xE", "yA"), "lnTo" to listOf("xF", "vc"), "lnTo" to listOf("xE", "yG"), "lnTo" to listOf("xD", "yH"), "lnTo" to listOf("hc", "yI"), "lnTo" to listOf("xB", "yH"), "lnTo" to listOf("xA", "yG"), "lnTo" to listOf("xL", "vc"), "close" to listOf())),
-    "mathNotEqual" to PresetGeomDef(listOf("adj1" to "val 23520", "adj2" to "val 6600000", "adj3" to "val 11760"), listOf("a1" to "pin 0 adj1 50000", "crAng" to "pin 4200000 adj2 6600000", "2a1" to "*/ a1 2 1", "maxAdj3" to "+- 100000 0 2a1", "a3" to "pin 0 adj3 maxAdj3", "dy1" to "*/ h a1 100000", "dy2" to "*/ h a3 200000", "dx1" to "*/ w 73490 200000", "x1" to "+- hc 0 dx1", "x8" to "+- hc dx1 0", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y1" to "+- y2 0 dy1", "y4" to "+- y3 dy1 0", "cadj2" to "+- crAng 0 cd4", "xadj2" to "tan hd2 cadj2", "len" to "mod xadj2 hd2 0", "bhw" to "*/ len dy1 hd2", "bhw2" to "*/ bhw 1 2", "x7" to "+- hc xadj2 bhw2", "dx67" to "*/ xadj2 y1 hd2", "x6" to "+- x7 0 dx67", "dx57" to "*/ xadj2 y2 hd2", "x5" to "+- x7 0 dx57", "dx47" to "*/ xadj2 y3 hd2", "x4" to "+- x7 0 dx47", "dx37" to "*/ xadj2 y4 hd2", "x3" to "+- x7 0 dx37", "dx27" to "*/ xadj2 2 1", "x2" to "+- x7 0 dx27", "rx7" to "+- x7 bhw 0", "rx6" to "+- x6 bhw 0", "rx5" to "+- x5 bhw 0", "rx4" to "+- x4 bhw 0", "rx3" to "+- x3 bhw 0", "rx2" to "+- x2 bhw 0", "dx7" to "*/ dy1 hd2 len", "rxt" to "+- x7 dx7 0", "lxt" to "+- rx7 0 dx7", "rx" to "?: cadj2 rxt rx7", "lx" to "?: cadj2 x7 lxt", "dy3" to "*/ dy1 xadj2 len", "dy4" to "+- 0 0 dy3", "ry" to "?: cadj2 dy3 t", "ly" to "?: cadj2 t dy4", "dlx" to "+- w 0 rx", "drx" to "+- w 0 lx", "dly" to "+- h 0 ry", "dry" to "+- h 0 ly", "xC1" to "+/ rx lx 2", "xC2" to "+/ drx dlx 2", "yC1" to "+/ ry ly 2", "yC2" to "+/ y1 y2 2", "yC3" to "+/ y3 y4 2", "yC4" to "+/ dry dly 2"), listOf("moveTo" to listOf("x1", "y1"), "lnTo" to listOf("x6", "y1"), "lnTo" to listOf("lx", "ly"), "lnTo" to listOf("rx", "ry"), "lnTo" to listOf("rx6", "y1"), "lnTo" to listOf("x8", "y1"), "lnTo" to listOf("x8", "y2"), "lnTo" to listOf("rx5", "y2"), "lnTo" to listOf("rx4", "y3"), "lnTo" to listOf("x8", "y3"), "lnTo" to listOf("x8", "y4"), "lnTo" to listOf("rx3", "y4"), "lnTo" to listOf("drx", "dry"), "lnTo" to listOf("dlx", "dly"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x5", "y2"), "lnTo" to listOf("x1", "y2"), "close" to listOf())),
-    "mathPlus" to PresetGeomDef(listOf("adj1" to "val 23520"), listOf("a1" to "pin 0 adj1 73490", "dx1" to "*/ w 73490 200000", "dy1" to "*/ h 73490 200000", "dx2" to "*/ ss a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dx2", "y3" to "+- vc dx2 0", "y4" to "+- vc dy1 0"), listOf("moveTo" to listOf("x1", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x1", "y3"), "close" to listOf())),
-    "moon" to PresetGeomDef(listOf("adj" to "val 50000"), listOf("a" to "pin 0 adj 87500", "g0" to "*/ ss a 100000", "g0w" to "*/ g0 w ss", "g1" to "+- ss 0 g0", "g2" to "*/ g0 g0 g1", "g3" to "*/ ss ss g1", "g4" to "*/ g3 2 1", "g5" to "+- g4 0 g2", "g6" to "+- g5 0 g0", "g6w" to "*/ g6 w ss", "g7" to "*/ g5 1 2", "g8" to "+- g7 0 g0", "dy1" to "*/ g8 hd2 ss", "g10h" to "+- vc 0 dy1", "g11h" to "+- vc dy1 0", "g12" to "*/ g0 9598 32768", "g12w" to "*/ g12 w ss", "g13" to "+- ss 0 g12", "q1" to "*/ ss ss 1", "q2" to "*/ g13 g13 1", "q3" to "+- q1 0 q2", "q4" to "sqrt q3", "dy4" to "*/ q4 hd2 ss", "g15h" to "+- vc 0 dy4", "g16h" to "+- vc dy4 0", "g17w" to "+- g6w 0 g0w", "g18w" to "*/ g17w 1 2", "dx2p" to "+- g0w g18w w", "dx2" to "*/ dx2p -1 1", "dy2" to "*/ hd2 -1 1", "stAng1" to "at2 dx2 dy2", "enAngp1" to "at2 dx2 hd2", "enAng1" to "+- enAngp1 0 21600000", "swAng1" to "+- enAng1 0 stAng1"), listOf("moveTo" to listOf("r", "b"), "arcTo" to listOf("w", "hd2", "cd4", "cd2"), "arcTo" to listOf("g18w", "dy1", "stAng1", "swAng1"), "close" to listOf())),
-    "noSmoking" to PresetGeomDef(listOf("adj" to "val 18750"), listOf("a" to "pin 0 adj 50000", "dr" to "*/ ss a 100000", "iwd2" to "+- wd2 0 dr", "ihd2" to "+- hd2 0 dr", "ang" to "at2 w h", "ct" to "cos ihd2 ang", "st" to "sin iwd2 ang", "m" to "mod ct st 0", "n" to "*/ iwd2 ihd2 m", "drd2" to "*/ dr 1 2", "dang" to "at2 n drd2", "dang2" to "*/ dang 2 1", "swAng" to "+- -10800000 dang2 0", "t3" to "at2 w h", "stAng1" to "+- t3 0 dang", "stAng2" to "+- stAng1 0 cd2", "ct1" to "cos ihd2 stAng1", "st1" to "sin iwd2 stAng1", "m1" to "mod ct1 st1 0", "n1" to "*/ iwd2 ihd2 m1", "dx1" to "cos n1 stAng1", "dy1" to "sin n1 stAng1", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "x2" to "+- hc 0 dx1", "y2" to "+- vc 0 dy1", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "arcTo" to listOf("wd2", "hd2", "3cd4", "cd4"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "arcTo" to listOf("iwd2", "ihd2", "stAng1", "swAng"), "close" to listOf(), "moveTo" to listOf("x2", "y2"), "arcTo" to listOf("iwd2", "ihd2", "stAng2", "swAng"), "close" to listOf())),
-    "nonIsoscelesTrapezoid" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000"), listOf("maxAdj" to "*/ 50000 w ss", "a1" to "pin 0 adj1 maxAdj", "a2" to "pin 0 adj2 maxAdj", "x1" to "*/ ss a1 200000", "x2" to "*/ ss a1 100000", "dx3" to "*/ ss a2 100000", "x3" to "+- r 0 dx3", "x4" to "+/ r x3 2", "il" to "*/ wd3 a1 maxAdj", "adjm" to "max a1 a2", "it" to "*/ hd3 adjm maxAdj", "irt" to "*/ wd3 a2 maxAdj", "ir" to "+- r 0 irt"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "notchedRightArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 100000 w ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "dx2" to "*/ ss a2 100000", "x2" to "+- r 0 dx2", "dy1" to "*/ h a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "x1" to "*/ dy1 dx2 hd2", "x3" to "+- r 0 x1"), listOf("moveTo" to listOf("l", "y1"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("l", "y2"), "lnTo" to listOf("x1", "vc"), "close" to listOf())),
-    "octagon" to PresetGeomDef(listOf("adj" to "val 29289"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1", "il" to "*/ x1 1 2", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "x1"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "x1"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("l", "y2"), "close" to listOf())),
-    "parallelogram" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("maxAdj" to "*/ 100000 w ss", "a" to "pin 0 adj maxAdj", "x1" to "*/ ss a 200000", "x2" to "*/ ss a 100000", "x6" to "+- r 0 x1", "x5" to "+- r 0 x2", "x3" to "*/ x5 1 2", "x4" to "+- r 0 x3", "il" to "*/ wd2 a maxAdj", "q1" to "*/ 5 a maxAdj", "q2" to "+/ 1 q1 12", "il" to "*/ q2 w 1", "it" to "*/ q2 h 1", "ir" to "+- r 0 il", "ib" to "+- b 0 it", "q3" to "*/ h hc x2", "y1" to "pin 0 q3 h", "y2" to "+- b 0 y1"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x5", "b"), "close" to listOf())),
-    "pentagon" to PresetGeomDef(listOf("hf" to "val 105146", "vf" to "val 110557"), listOf("swd2" to "*/ wd2 hf 100000", "shd2" to "*/ hd2 vf 100000", "svc" to "*/ vc  vf 100000", "dx1" to "cos swd2 1080000", "dx2" to "cos swd2 18360000", "dy1" to "sin shd2 1080000", "dy2" to "sin shd2 18360000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "+- svc 0 dy1", "y2" to "+- svc 0 dy2", "it" to "*/ y1 dx2 dx1"), listOf("moveTo" to listOf("x1", "y1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x2", "y2"), "close" to listOf())),
-    "pie" to PresetGeomDef(listOf("adj1" to "val 0", "adj2" to "val 16200000"), listOf("stAng" to "pin 0 adj1 21599999", "enAng" to "pin 0 adj2 21599999", "sw1" to "+- enAng 0 stAng", "sw2" to "+- sw1 21600000 0", "swAng" to "?: sw1 sw1 sw2", "wt1" to "sin wd2 stAng", "ht1" to "cos hd2 stAng", "dx1" to "cat2 wd2 ht1 wt1", "dy1" to "sat2 hd2 ht1 wt1", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "wt2" to "sin wd2 enAng", "ht2" to "cos hd2 enAng", "dx2" to "cat2 wd2 ht2 wt2", "dy2" to "sat2 hd2 ht2 wt2", "x2" to "+- hc dx2 0", "y2" to "+- vc dy2 0", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng", "swAng"), "lnTo" to listOf("hc", "vc"), "close" to listOf())),
-    "pieWedge" to PresetGeomDef(listOf(), listOf("g1" to "cos w 13500000", "g2" to "sin h 13500000", "x1" to "+- r g1 0", "y1" to "+- b g2 0"), listOf("moveTo" to listOf("l", "b"), "arcTo" to listOf("w", "h", "cd2", "cd4"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "plaque" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1", "il" to "*/ x1 70711 100000", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd4", "-5400000"), "lnTo" to listOf("x2", "t"), "arcTo" to listOf("x1", "x1", "cd2", "-5400000"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("x1", "x1", "3cd4", "-5400000"), "lnTo" to listOf("x1", "b"), "arcTo" to listOf("x1", "x1", "0", "-5400000"), "close" to listOf())),
-    "plaqueTabs" to PresetGeomDef(listOf(), listOf("md" to "mod w h 0", "dx" to "*/ 1 md 20", "y1" to "+- 0 b dx", "x1" to "+- 0 r dx"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("dx", "t"), "arcTo" to listOf("dx", "dx", "0", "cd4"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "arcTo" to listOf("dx", "dx", "3cd4", "cd4"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("r", "t"), "lnTo" to listOf("r", "dx"), "arcTo" to listOf("dx", "dx", "cd4", "cd4"), "close" to listOf(), "moveTo" to listOf("x1", "b"), "arcTo" to listOf("dx", "dx", "cd2", "cd4"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "plus" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1", "d" to "+- w 0 h", "il" to "?: d l x1", "ir" to "?: d r x2", "it" to "?: d x1 t", "ib" to "?: d y2 b"), listOf("moveTo" to listOf("l", "x1"), "lnTo" to listOf("x1", "x1"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("r", "x1"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("l", "y2"), "close" to listOf())),
-    "quadArrow" to PresetGeomDef(listOf("adj1" to "val 22500", "adj2" to "val 22500", "adj3" to "val 22500"), listOf("a2" to "pin 0 adj2 50000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "q1" to "+- 100000 0 maxAdj1", "maxAdj3" to "*/ q1 1 2", "a3" to "pin 0 adj3 maxAdj3", "x1" to "*/ ss a3 100000", "dx2" to "*/ ss a2 100000", "x2" to "+- hc 0 dx2", "x5" to "+- hc dx2 0", "dx3" to "*/ ss a1 200000", "x3" to "+- hc 0 dx3", "x4" to "+- hc dx3 0", "x6" to "+- r 0 x1", "y2" to "+- vc 0 dx2", "y5" to "+- vc dx2 0", "y3" to "+- vc 0 dx3", "y4" to "+- vc dx3 0", "y6" to "+- b 0 x1", "il" to "*/ dx3 x1 dx2", "ir" to "+- r 0 il"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "x1"), "lnTo" to listOf("x2", "x1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x5", "x1"), "lnTo" to listOf("x4", "x1"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("x6", "y3"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x6", "y5"), "lnTo" to listOf("x6", "y4"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("x4", "y6"), "lnTo" to listOf("x5", "y6"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("x2", "y6"), "lnTo" to listOf("x3", "y6"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x1", "y5"), "close" to listOf())),
-    "quadArrowCallout" to PresetGeomDef(listOf("adj1" to "val 18515", "adj2" to "val 18515", "adj3" to "val 18515", "adj4" to "val 48123"), listOf("a2" to "pin 0 adj2 50000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "+- 50000 0 a2", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 2 1", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin a1 adj4 maxAdj4", "dx2" to "*/ ss a2 100000", "dx3" to "*/ ss a1 200000", "ah" to "*/ ss a3 100000", "dx1" to "*/ w a4 200000", "dy1" to "*/ h a4 200000", "x8" to "+- r 0 ah", "x2" to "+- hc 0 dx1", "x7" to "+- hc dx1 0", "x3" to "+- hc 0 dx2", "x6" to "+- hc dx2 0", "x4" to "+- hc 0 dx3", "x5" to "+- hc dx3 0", "y8" to "+- b 0 ah", "y2" to "+- vc 0 dy1", "y7" to "+- vc dy1 0", "y3" to "+- vc 0 dx2", "y6" to "+- vc dx2 0", "y4" to "+- vc 0 dx3", "y5" to "+- vc dx3 0"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("ah", "y3"), "lnTo" to listOf("ah", "y4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("x4", "ah"), "lnTo" to listOf("x3", "ah"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x6", "ah"), "lnTo" to listOf("x5", "ah"), "lnTo" to listOf("x5", "y2"), "lnTo" to listOf("x7", "y2"), "lnTo" to listOf("x7", "y4"), "lnTo" to listOf("x8", "y4"), "lnTo" to listOf("x8", "y3"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x8", "y6"), "lnTo" to listOf("x8", "y5"), "lnTo" to listOf("x7", "y5"), "lnTo" to listOf("x7", "y7"), "lnTo" to listOf("x5", "y7"), "lnTo" to listOf("x5", "y8"), "lnTo" to listOf("x6", "y8"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("x3", "y8"), "lnTo" to listOf("x4", "y8"), "lnTo" to listOf("x4", "y7"), "lnTo" to listOf("x2", "y7"), "lnTo" to listOf("x2", "y5"), "lnTo" to listOf("ah", "y5"), "lnTo" to listOf("ah", "y6"), "close" to listOf())),
-    "rect" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "ribbon" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 50000"), listOf("a1" to "pin 0 adj1 33333", "a2" to "pin 25000 adj2 75000", "x10" to "+- r 0 wd8", "dx2" to "*/ w a2 200000", "x2" to "+- hc 0 dx2", "x9" to "+- hc dx2 0", "x3" to "+- x2 wd32 0", "x8" to "+- x9 0 wd32", "x5" to "+- x2 wd8 0", "x6" to "+- x9 0 wd8", "x4" to "+- x5 0 wd32", "x7" to "+- x6 wd32 0", "y1" to "*/ h a1 200000", "y2" to "*/ h a1 100000", "y4" to "+- b 0 y2", "y3" to "*/ y4 1 2", "hR" to "*/ h a1 400000", "y5" to "+- b 0 hR", "y6" to "+- y2 0 hR"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x4", "t"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "lnTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x8", "y2"), "arcTo" to listOf("wd32", "hR", "cd4", "-10800000"), "lnTo" to listOf("x7", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "cd2"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x10", "y3"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("x9", "y5"), "arcTo" to listOf("wd32", "hR", "0", "cd4"), "lnTo" to listOf("x3", "b"), "arcTo" to listOf("wd32", "hR", "cd4", "cd4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("l", "y4"), "lnTo" to listOf("wd8", "y3"), "close" to listOf(), "moveTo" to listOf("x5", "hR"), "arcTo" to listOf("wd32", "hR", "0", "cd4"), "lnTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x5", "y2"), "close" to listOf(), "moveTo" to listOf("x6", "hR"), "arcTo" to listOf("wd32", "hR", "cd2", "-5400000"), "lnTo" to listOf("x8", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "lnTo" to listOf("x6", "y2"), "close" to listOf(), "moveTo" to listOf("l", "t"), "lnTo" to listOf("x4", "t"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "lnTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x8", "y2"), "arcTo" to listOf("wd32", "hR", "cd4", "-10800000"), "lnTo" to listOf("x7", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "cd2"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("x10", "y3"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("x9", "y5"), "arcTo" to listOf("wd32", "hR", "0", "cd4"), "lnTo" to listOf("x3", "b"), "arcTo" to listOf("wd32", "hR", "cd4", "cd4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("l", "y4"), "lnTo" to listOf("wd8", "y3"), "close" to listOf(), "moveTo" to listOf("x5", "hR"), "lnTo" to listOf("x5", "y2"), "moveTo" to listOf("x6", "y2"), "lnTo" to listOf("x6", "hR"), "moveTo" to listOf("x2", "y4"), "lnTo" to listOf("x2", "y6"), "moveTo" to listOf("x9", "y6"), "lnTo" to listOf("x9", "y4"))),
-    "ribbon2" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 50000"), listOf("a1" to "pin 0 adj1 33333", "a2" to "pin 25000 adj2 75000", "x10" to "+- r 0 wd8", "dx2" to "*/ w a2 200000", "x2" to "+- hc 0 dx2", "x9" to "+- hc dx2 0", "x3" to "+- x2 wd32 0", "x8" to "+- x9 0 wd32", "x5" to "+- x2 wd8 0", "x6" to "+- x9 0 wd8", "x4" to "+- x5 0 wd32", "x7" to "+- x6 wd32 0", "dy1" to "*/ h a1 200000", "y1" to "+- b 0 dy1", "dy2" to "*/ h a1 100000", "y2" to "+- b 0 dy2", "y4" to "+- t dy2 0", "y3" to "+/ y4 b 2", "hR" to "*/ h a1 400000", "y6" to "+- b 0 hR", "y7" to "+- y1 0 hR"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("x4", "b"), "arcTo" to listOf("wd32", "hR", "cd4", "-10800000"), "lnTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "cd2"), "lnTo" to listOf("x8", "y2"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "lnTo" to listOf("x7", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x10", "y3"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("x9", "hR"), "arcTo" to listOf("wd32", "hR", "0", "-5400000"), "lnTo" to listOf("x3", "t"), "arcTo" to listOf("wd32", "hR", "3cd4", "-5400000"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("l", "y4"), "lnTo" to listOf("wd8", "y3"), "close" to listOf(), "moveTo" to listOf("x5", "y6"), "arcTo" to listOf("wd32", "hR", "0", "-5400000"), "lnTo" to listOf("x3", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "cd2"), "lnTo" to listOf("x5", "y2"), "close" to listOf(), "moveTo" to listOf("x6", "y6"), "arcTo" to listOf("wd32", "hR", "cd2", "cd4"), "lnTo" to listOf("x8", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "-10800000"), "lnTo" to listOf("x6", "y2"), "close" to listOf(), "moveTo" to listOf("l", "b"), "lnTo" to listOf("wd8", "y3"), "lnTo" to listOf("l", "y4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x2", "hR"), "arcTo" to listOf("wd32", "hR", "cd2", "cd4"), "lnTo" to listOf("x8", "t"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x10", "y3"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x7", "b"), "arcTo" to listOf("wd32", "hR", "cd4", "cd2"), "lnTo" to listOf("x8", "y1"), "arcTo" to listOf("wd32", "hR", "cd4", "-10800000"), "lnTo" to listOf("x3", "y2"), "arcTo" to listOf("wd32", "hR", "3cd4", "-10800000"), "lnTo" to listOf("x4", "y1"), "arcTo" to listOf("wd32", "hR", "3cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("x5", "y2"), "lnTo" to listOf("x5", "y6"), "moveTo" to listOf("x6", "y6"), "lnTo" to listOf("x6", "y2"), "moveTo" to listOf("x2", "y7"), "lnTo" to listOf("x2", "y4"), "moveTo" to listOf("x9", "y4"), "lnTo" to listOf("x9", "y7"))),
-    "rightArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 100000 w ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "dx1" to "*/ ss a2 100000", "x1" to "+- r 0 dx1", "dy1" to "*/ h a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "dx2" to "*/ y1 dx1 hd2", "x2" to "+- x1 dx2 0"), listOf("moveTo" to listOf("l", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("l", "y2"), "close" to listOf())),
-    "rightArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 64977"), listOf("maxAdj2" to "*/ 50000 h ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 100000 w ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss w", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dy1" to "*/ ss a2 100000", "dy2" to "*/ ss a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y4" to "+- vc dy1 0", "dx3" to "*/ ss a3 100000", "x3" to "+- r 0 dx3", "x2" to "*/ w a4 100000", "x1" to "*/ x2 1 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "rightBrace" to PresetGeomDef(listOf("adj1" to "val 8333", "adj2" to "val 50000"), listOf("a2" to "pin 0 adj2 100000", "q1" to "+- 100000 0 a2", "q2" to "min q1 a2", "q3" to "*/ q2 1 2", "maxAdj1" to "*/ q3 h ss", "a1" to "pin 0 adj1 maxAdj1", "y1" to "*/ ss a1 100000", "y3" to "*/ h a2 100000", "y2" to "+- y3 0 y1", "y4" to "+- b 0 y1", "dx1" to "cos wd2 2700000", "dy1" to "sin y1 2700000", "ir" to "+- l dx1 0", "it" to "+- y1 0 dy1", "ib" to "+- b dy1 y1"), listOf("moveTo" to listOf("l", "t"), "arcTo" to listOf("wd2", "y1", "3cd4", "cd4"), "lnTo" to listOf("hc", "y2"), "arcTo" to listOf("wd2", "y1", "cd2", "-5400000"), "arcTo" to listOf("wd2", "y1", "3cd4", "-5400000"), "lnTo" to listOf("hc", "y4"), "arcTo" to listOf("wd2", "y1", "0", "cd4"), "close" to listOf(), "moveTo" to listOf("l", "t"), "arcTo" to listOf("wd2", "y1", "3cd4", "cd4"), "lnTo" to listOf("hc", "y2"), "arcTo" to listOf("wd2", "y1", "cd2", "-5400000"), "arcTo" to listOf("wd2", "y1", "3cd4", "-5400000"), "lnTo" to listOf("hc", "y4"), "arcTo" to listOf("wd2", "y1", "0", "cd4"))),
-    "rightBracket" to PresetGeomDef(listOf("adj" to "val 8333"), listOf("maxAdj" to "*/ 50000 h ss", "a" to "pin 0 adj maxAdj", "y1" to "*/ ss a 100000", "y2" to "+- b 0 y1", "dx1" to "cos w 2700000", "dy1" to "sin y1 2700000", "ir" to "+- l dx1 0", "it" to "+- y1 0 dy1", "ib" to "+- b dy1 y1"), listOf("moveTo" to listOf("l", "t"), "arcTo" to listOf("w", "y1", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("w", "y1", "0", "cd4"), "close" to listOf(), "moveTo" to listOf("l", "t"), "arcTo" to listOf("w", "y1", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("w", "y1", "0", "cd4"))),
-    "round1Rect" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "dx1" to "*/ ss a 100000", "x1" to "+- r 0 dx1", "idx" to "*/ dx1 29289 100000", "ir" to "+- r 0 idx"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "arcTo" to listOf("dx1", "dx1", "3cd4", "cd4"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "round2DiagRect" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 0"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "x1" to "*/ ss a1 100000", "y1" to "+- b 0 x1", "a" to "*/ ss a2 100000", "x2" to "+- r 0 a", "y2" to "+- b 0 a", "dx1" to "*/ x1 29289 100000", "dx2" to "*/ a 29289 100000", "d" to "+- dx1 0 dx2", "dx" to "?: d dx1 dx2", "ir" to "+- r 0 dx", "ib" to "+- b 0 dx"), listOf("moveTo" to listOf("x1", "t"), "lnTo" to listOf("x2", "t"), "arcTo" to listOf("a", "a", "3cd4", "cd4"), "lnTo" to listOf("r", "y1"), "arcTo" to listOf("x1", "x1", "0", "cd4"), "lnTo" to listOf("a", "b"), "arcTo" to listOf("a", "a", "cd4", "cd4"), "lnTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "close" to listOf())),
-    "round2SameRect" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 0"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "tx1" to "*/ ss a1 100000", "tx2" to "+- r 0 tx1", "bx1" to "*/ ss a2 100000", "bx2" to "+- r 0 bx1", "by1" to "+- b 0 bx1", "d" to "+- tx1 0 bx1", "tdx" to "*/ tx1 29289 100000", "bdx" to "*/ bx1 29289 100000", "il" to "?: d tdx bdx", "ir" to "+- r 0 il", "ib" to "+- b 0 bdx"), listOf("moveTo" to listOf("tx1", "t"), "lnTo" to listOf("tx2", "t"), "arcTo" to listOf("tx1", "tx1", "3cd4", "cd4"), "lnTo" to listOf("r", "by1"), "arcTo" to listOf("bx1", "bx1", "0", "cd4"), "lnTo" to listOf("bx1", "b"), "arcTo" to listOf("bx1", "bx1", "cd4", "cd4"), "lnTo" to listOf("l", "tx1"), "arcTo" to listOf("tx1", "tx1", "cd2", "cd4"), "close" to listOf())),
-    "roundRect" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "x1" to "*/ ss a 100000", "x2" to "+- r 0 x1", "y2" to "+- b 0 x1", "il" to "*/ x1 29289 100000", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "lnTo" to listOf("x2", "t"), "arcTo" to listOf("x1", "x1", "3cd4", "cd4"), "lnTo" to listOf("r", "y2"), "arcTo" to listOf("x1", "x1", "0", "cd4"), "lnTo" to listOf("x1", "b"), "arcTo" to listOf("x1", "x1", "cd4", "cd4"), "close" to listOf())),
-    "rtTriangle" to PresetGeomDef(listOf(), listOf("it" to "*/ h 7 12", "ir" to "*/ w 7 12", "ib" to "*/ h 11 12"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("l", "t"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "smileyFace" to PresetGeomDef(listOf("adj" to "val 4653"), listOf("a" to "pin -4653 adj 4653", "x1" to "*/ w 4969 21699", "x2" to "*/ w 6215 21600", "x3" to "*/ w 13135 21600", "x4" to "*/ w 16640 21600", "y1" to "*/ h 7570 21600", "y3" to "*/ h 16515 21600", "dy2" to "*/ h a 100000", "y2" to "+- y3 0 dy2", "y4" to "+- y3 dy2 0", "dy3" to "*/ h a 50000", "y5" to "+- y4 dy3 0", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0", "wR" to "*/ w 1125 21600", "hR" to "*/ h 1125 21600"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "21600000"), "close" to listOf(), "moveTo" to listOf("x2", "y1"), "arcTo" to listOf("wR", "hR", "cd2", "21600000"), "moveTo" to listOf("x3", "y1"), "arcTo" to listOf("wR", "hR", "cd2", "21600000"), "moveTo" to listOf("x1", "y2"), "quadBezTo" to listOf("hc", "y5", "x4", "y2"), "moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "21600000"), "close" to listOf())),
-    "snip1Rect" to PresetGeomDef(listOf("adj" to "val 16667"), listOf("a" to "pin 0 adj 50000", "dx1" to "*/ ss a 100000", "x1" to "+- r 0 dx1", "it" to "*/ dx1 1 2", "ir" to "+/ x1 r 2"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("r", "dx1"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "snip2DiagRect" to PresetGeomDef(listOf("adj1" to "val 0", "adj2" to "val 16667"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "lx1" to "*/ ss a1 100000", "lx2" to "+- r 0 lx1", "ly1" to "+- b 0 lx1", "rx1" to "*/ ss a2 100000", "rx2" to "+- r 0 rx1", "ry1" to "+- b 0 rx1", "d" to "+- lx1 0 rx1", "dx" to "?: d lx1 rx1", "il" to "*/ dx 1 2", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("lx1", "t"), "lnTo" to listOf("rx2", "t"), "lnTo" to listOf("r", "rx1"), "lnTo" to listOf("r", "ly1"), "lnTo" to listOf("lx2", "b"), "lnTo" to listOf("rx1", "b"), "lnTo" to listOf("l", "ry1"), "lnTo" to listOf("l", "lx1"), "close" to listOf())),
-    "snip2SameRect" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 0"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "tx1" to "*/ ss a1 100000", "tx2" to "+- r 0 tx1", "bx1" to "*/ ss a2 100000", "bx2" to "+- r 0 bx1", "by1" to "+- b 0 bx1", "d" to "+- tx1 0 bx1", "dx" to "?: d tx1 bx1", "il" to "*/ dx 1 2", "ir" to "+- r 0 il", "it" to "*/ tx1 1 2", "ib" to "+/ by1 b 2"), listOf("moveTo" to listOf("tx1", "t"), "lnTo" to listOf("tx2", "t"), "lnTo" to listOf("r", "tx1"), "lnTo" to listOf("r", "by1"), "lnTo" to listOf("bx2", "b"), "lnTo" to listOf("bx1", "b"), "lnTo" to listOf("l", "by1"), "lnTo" to listOf("l", "tx1"), "close" to listOf())),
-    "snipRoundRect" to PresetGeomDef(listOf("adj1" to "val 16667", "adj2" to "val 16667"), listOf("a1" to "pin 0 adj1 50000", "a2" to "pin 0 adj2 50000", "x1" to "*/ ss a1 100000", "dx2" to "*/ ss a2 100000", "x2" to "+- r 0 dx2", "il" to "*/ x1 29289 100000", "ir" to "+/ x2 r 2"), listOf("moveTo" to listOf("x1", "t"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "dx2"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "lnTo" to listOf("l", "x1"), "arcTo" to listOf("x1", "x1", "cd2", "cd4"), "close" to listOf())),
-    "squareTabs" to PresetGeomDef(listOf(), listOf("md" to "mod w h 0", "dx" to "*/ 1 md 20", "y1" to "+- 0 b dx", "x1" to "+- 0 r dx"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("dx", "t"), "lnTo" to listOf("dx", "dx"), "lnTo" to listOf("l", "dx"), "close" to listOf(), "moveTo" to listOf("l", "y1"), "lnTo" to listOf("dx", "y1"), "lnTo" to listOf("dx", "b"), "lnTo" to listOf("l", "b"), "close" to listOf(), "moveTo" to listOf("x1", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "dx"), "lnTo" to listOf("x1", "dx"), "close" to listOf(), "moveTo" to listOf("x1", "y1"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x1", "b"), "close" to listOf())),
-    "star10" to PresetGeomDef(listOf("adj" to "val 42533", "hf" to "val 105146"), listOf("a" to "pin 0 adj 50000", "swd2" to "*/ wd2 hf 100000", "dx1" to "*/ swd2 95106 100000", "dx2" to "*/ swd2 58779 100000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "dy1" to "*/ hd2 80902 100000", "dy2" to "*/ hd2 30902 100000", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0", "y4" to "+- vc dy1 0", "iwd2" to "*/ swd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "*/ iwd2 80902 100000", "sdx2" to "*/ iwd2 30902 100000", "sdy1" to "*/ ihd2 95106 100000", "sdy2" to "*/ ihd2 58779 100000", "sx1" to "+- hc 0 iwd2", "sx2" to "+- hc 0 sdx1", "sx3" to "+- hc 0 sdx2", "sx4" to "+- hc sdx2 0", "sx5" to "+- hc sdx1 0", "sx6" to "+- hc iwd2 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc sdy2 0", "sy4" to "+- vc sdy1 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("x1", "y2"), "lnTo" to listOf("sx2", "sy2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx4", "sy1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("sx5", "sy2"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("sx6", "vc"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("sx5", "sy3"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("sx4", "sy4"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx3", "sy4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("sx2", "sy3"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("sx1", "vc"), "close" to listOf())),
-    "star12" to PresetGeomDef(listOf("adj" to "val 37500"), listOf("a" to "pin 0 adj 50000", "dx1" to "cos wd2 1800000", "dy1" to "sin hd2 3600000", "x1" to "+- hc 0 dx1", "x3" to "*/ w 3 4", "x4" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "y3" to "*/ h 3 4", "y4" to "+- vc dy1 0", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "cos iwd2 900000", "sdx2" to "cos iwd2 2700000", "sdx3" to "cos iwd2 4500000", "sdy1" to "sin ihd2 4500000", "sdy2" to "sin ihd2 2700000", "sdy3" to "sin ihd2 900000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc 0 sdx3", "sx4" to "+- hc sdx3 0", "sx5" to "+- hc sdx2 0", "sx6" to "+- hc sdx1 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc 0 sdy3", "sy4" to "+- vc sdy3 0", "sy5" to "+- vc sdy2 0", "sy6" to "+- vc sdy1 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy3"), "lnTo" to listOf("x1", "hd4"), "lnTo" to listOf("sx2", "sy2"), "lnTo" to listOf("wd4", "y1"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx4", "sy1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("sx5", "sy2"), "lnTo" to listOf("x4", "hd4"), "lnTo" to listOf("sx6", "sy3"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx6", "sy4"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("sx5", "sy5"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("sx4", "sy6"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx3", "sy6"), "lnTo" to listOf("wd4", "y4"), "lnTo" to listOf("sx2", "sy5"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("sx1", "sy4"), "close" to listOf())),
-    "star16" to PresetGeomDef(listOf("adj" to "val 37500"), listOf("a" to "pin 0 adj 50000", "dx1" to "*/ wd2 92388 100000", "dx2" to "*/ wd2 70711 100000", "dx3" to "*/ wd2 38268 100000", "dy1" to "*/ hd2 92388 100000", "dy2" to "*/ hd2 70711 100000", "dy3" to "*/ hd2 38268 100000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc 0 dx3", "x4" to "+- hc dx3 0", "x5" to "+- hc dx2 0", "x6" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc 0 dy3", "y4" to "+- vc dy3 0", "y5" to "+- vc dy2 0", "y6" to "+- vc dy1 0", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "*/ iwd2 98079 100000", "sdx2" to "*/ iwd2 83147 100000", "sdx3" to "*/ iwd2 55557 100000", "sdx4" to "*/ iwd2 19509 100000", "sdy1" to "*/ ihd2 98079 100000", "sdy2" to "*/ ihd2 83147 100000", "sdy3" to "*/ ihd2 55557 100000", "sdy4" to "*/ ihd2 19509 100000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc 0 sdx3", "sx4" to "+- hc 0 sdx4", "sx5" to "+- hc sdx4 0", "sx6" to "+- hc sdx3 0", "sx7" to "+- hc sdx2 0", "sx8" to "+- hc sdx1 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc 0 sdy3", "sy4" to "+- vc 0 sdy4", "sy5" to "+- vc sdy4 0", "sy6" to "+- vc sdy3 0", "sy7" to "+- vc sdy2 0", "sy8" to "+- vc sdy1 0", "idx" to "cos iwd2 2700000", "idy" to "sin ihd2 2700000", "il" to "+- hc 0 idx", "it" to "+- vc 0 idy", "ir" to "+- hc idx 0", "ib" to "+- vc idy 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy4"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("sx2", "sy3"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("sx3", "sy2"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("sx4", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx5", "sy1"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("sx6", "sy2"), "lnTo" to listOf("x5", "y2"), "lnTo" to listOf("sx7", "sy3"), "lnTo" to listOf("x6", "y3"), "lnTo" to listOf("sx8", "sy4"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx8", "sy5"), "lnTo" to listOf("x6", "y4"), "lnTo" to listOf("sx7", "sy6"), "lnTo" to listOf("x5", "y5"), "lnTo" to listOf("sx6", "sy7"), "lnTo" to listOf("x4", "y6"), "lnTo" to listOf("sx5", "sy8"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx4", "sy8"), "lnTo" to listOf("x3", "y6"), "lnTo" to listOf("sx3", "sy7"), "lnTo" to listOf("x2", "y5"), "lnTo" to listOf("sx2", "sy6"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("sx1", "sy5"), "close" to listOf())),
-    "star24" to PresetGeomDef(listOf("adj" to "val 37500"), listOf("a" to "pin 0 adj 50000", "dx1" to "cos wd2 900000", "dx2" to "cos wd2 1800000", "dx3" to "cos wd2 2700000", "dx4" to "val wd4", "dx5" to "cos wd2 4500000", "dy1" to "sin hd2 4500000", "dy2" to "sin hd2 3600000", "dy3" to "sin hd2 2700000", "dy4" to "val hd4", "dy5" to "sin hd2 900000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc 0 dx3", "x4" to "+- hc 0 dx4", "x5" to "+- hc 0 dx5", "x6" to "+- hc dx5 0", "x7" to "+- hc dx4 0", "x8" to "+- hc dx3 0", "x9" to "+- hc dx2 0", "x10" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc 0 dy3", "y4" to "+- vc 0 dy4", "y5" to "+- vc 0 dy5", "y6" to "+- vc dy5 0", "y7" to "+- vc dy4 0", "y8" to "+- vc dy3 0", "y9" to "+- vc dy2 0", "y10" to "+- vc dy1 0", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "*/ iwd2 99144 100000", "sdx2" to "*/ iwd2 92388 100000", "sdx3" to "*/ iwd2 79335 100000", "sdx4" to "*/ iwd2 60876 100000", "sdx5" to "*/ iwd2 38268 100000", "sdx6" to "*/ iwd2 13053 100000", "sdy1" to "*/ ihd2 99144 100000", "sdy2" to "*/ ihd2 92388 100000", "sdy3" to "*/ ihd2 79335 100000", "sdy4" to "*/ ihd2 60876 100000", "sdy5" to "*/ ihd2 38268 100000", "sdy6" to "*/ ihd2 13053 100000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc 0 sdx3", "sx4" to "+- hc 0 sdx4", "sx5" to "+- hc 0 sdx5", "sx6" to "+- hc 0 sdx6", "sx7" to "+- hc sdx6 0", "sx8" to "+- hc sdx5 0", "sx9" to "+- hc sdx4 0", "sx10" to "+- hc sdx3 0", "sx11" to "+- hc sdx2 0", "sx12" to "+- hc sdx1 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc 0 sdy3", "sy4" to "+- vc 0 sdy4", "sy5" to "+- vc 0 sdy5", "sy6" to "+- vc 0 sdy6", "sy7" to "+- vc sdy6 0", "sy8" to "+- vc sdy5 0", "sy9" to "+- vc sdy4 0", "sy10" to "+- vc sdy3 0", "sy11" to "+- vc sdy2 0", "sy12" to "+- vc sdy1 0", "idx" to "cos iwd2 2700000", "idy" to "sin ihd2 2700000", "il" to "+- hc 0 idx", "it" to "+- vc 0 idy", "ir" to "+- hc idx 0", "ib" to "+- vc idy 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy6"), "lnTo" to listOf("x1", "y5"), "lnTo" to listOf("sx2", "sy5"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("sx3", "sy4"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("sx4", "sy3"), "lnTo" to listOf("x4", "y2"), "lnTo" to listOf("sx5", "sy2"), "lnTo" to listOf("x5", "y1"), "lnTo" to listOf("sx6", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx7", "sy1"), "lnTo" to listOf("x6", "y1"), "lnTo" to listOf("sx8", "sy2"), "lnTo" to listOf("x7", "y2"), "lnTo" to listOf("sx9", "sy3"), "lnTo" to listOf("x8", "y3"), "lnTo" to listOf("sx10", "sy4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("sx11", "sy5"), "lnTo" to listOf("x10", "y5"), "lnTo" to listOf("sx12", "sy6"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx12", "sy7"), "lnTo" to listOf("x10", "y6"), "lnTo" to listOf("sx11", "sy8"), "lnTo" to listOf("x9", "y7"), "lnTo" to listOf("sx10", "sy9"), "lnTo" to listOf("x8", "y8"), "lnTo" to listOf("sx9", "sy10"), "lnTo" to listOf("x7", "y9"), "lnTo" to listOf("sx8", "sy11"), "lnTo" to listOf("x6", "y10"), "lnTo" to listOf("sx7", "sy12"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx6", "sy12"), "lnTo" to listOf("x5", "y10"), "lnTo" to listOf("sx5", "sy11"), "lnTo" to listOf("x4", "y9"), "lnTo" to listOf("sx4", "sy10"), "lnTo" to listOf("x3", "y8"), "lnTo" to listOf("sx3", "sy9"), "lnTo" to listOf("x2", "y7"), "lnTo" to listOf("sx2", "sy8"), "lnTo" to listOf("x1", "y6"), "lnTo" to listOf("sx1", "sy7"), "close" to listOf())),
-    "star32" to PresetGeomDef(listOf("adj" to "val 37500"), listOf("a" to "pin 0 adj 50000", "dx1" to "*/ wd2 98079 100000", "dx2" to "*/ wd2 92388 100000", "dx3" to "*/ wd2 83147 100000", "dx4" to "cos wd2 2700000", "dx5" to "*/ wd2 55557 100000", "dx6" to "*/ wd2 38268 100000", "dx7" to "*/ wd2 19509 100000", "dy1" to "*/ hd2 98079 100000", "dy2" to "*/ hd2 92388 100000", "dy3" to "*/ hd2 83147 100000", "dy4" to "sin hd2 2700000", "dy5" to "*/ hd2 55557 100000", "dy6" to "*/ hd2 38268 100000", "dy7" to "*/ hd2 19509 100000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc 0 dx3", "x4" to "+- hc 0 dx4", "x5" to "+- hc 0 dx5", "x6" to "+- hc 0 dx6", "x7" to "+- hc 0 dx7", "x8" to "+- hc dx7 0", "x9" to "+- hc dx6 0", "x10" to "+- hc dx5 0", "x11" to "+- hc dx4 0", "x12" to "+- hc dx3 0", "x13" to "+- hc dx2 0", "x14" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "y2" to "+- vc 0 dy2", "y3" to "+- vc 0 dy3", "y4" to "+- vc 0 dy4", "y5" to "+- vc 0 dy5", "y6" to "+- vc 0 dy6", "y7" to "+- vc 0 dy7", "y8" to "+- vc dy7 0", "y9" to "+- vc dy6 0", "y10" to "+- vc dy5 0", "y11" to "+- vc dy4 0", "y12" to "+- vc dy3 0", "y13" to "+- vc dy2 0", "y14" to "+- vc dy1 0", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "*/ iwd2 99518 100000", "sdx2" to "*/ iwd2 95694 100000", "sdx3" to "*/ iwd2 88192 100000", "sdx4" to "*/ iwd2 77301 100000", "sdx5" to "*/ iwd2 63439 100000", "sdx6" to "*/ iwd2 47140 100000", "sdx7" to "*/ iwd2 29028 100000", "sdx8" to "*/ iwd2 9802 100000", "sdy1" to "*/ ihd2 99518 100000", "sdy2" to "*/ ihd2 95694 100000", "sdy3" to "*/ ihd2 88192 100000", "sdy4" to "*/ ihd2 77301 100000", "sdy5" to "*/ ihd2 63439 100000", "sdy6" to "*/ ihd2 47140 100000", "sdy7" to "*/ ihd2 29028 100000", "sdy8" to "*/ ihd2 9802 100000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc 0 sdx3", "sx4" to "+- hc 0 sdx4", "sx5" to "+- hc 0 sdx5", "sx6" to "+- hc 0 sdx6", "sx7" to "+- hc 0 sdx7", "sx8" to "+- hc 0 sdx8", "sx9" to "+- hc sdx8 0", "sx10" to "+- hc sdx7 0", "sx11" to "+- hc sdx6 0", "sx12" to "+- hc sdx5 0", "sx13" to "+- hc sdx4 0", "sx14" to "+- hc sdx3 0", "sx15" to "+- hc sdx2 0", "sx16" to "+- hc sdx1 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc 0 sdy3", "sy4" to "+- vc 0 sdy4", "sy5" to "+- vc 0 sdy5", "sy6" to "+- vc 0 sdy6", "sy7" to "+- vc 0 sdy7", "sy8" to "+- vc 0 sdy8", "sy9" to "+- vc sdy8 0", "sy10" to "+- vc sdy7 0", "sy11" to "+- vc sdy6 0", "sy12" to "+- vc sdy5 0", "sy13" to "+- vc sdy4 0", "sy14" to "+- vc sdy3 0", "sy15" to "+- vc sdy2 0", "sy16" to "+- vc sdy1 0", "idx" to "cos iwd2 2700000", "idy" to "sin ihd2 2700000", "il" to "+- hc 0 idx", "it" to "+- vc 0 idy", "ir" to "+- hc idx 0", "ib" to "+- vc idy 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy8"), "lnTo" to listOf("x1", "y7"), "lnTo" to listOf("sx2", "sy7"), "lnTo" to listOf("x2", "y6"), "lnTo" to listOf("sx3", "sy6"), "lnTo" to listOf("x3", "y5"), "lnTo" to listOf("sx4", "sy5"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("sx5", "sy4"), "lnTo" to listOf("x5", "y3"), "lnTo" to listOf("sx6", "sy3"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("sx7", "sy2"), "lnTo" to listOf("x7", "y1"), "lnTo" to listOf("sx8", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx9", "sy1"), "lnTo" to listOf("x8", "y1"), "lnTo" to listOf("sx10", "sy2"), "lnTo" to listOf("x9", "y2"), "lnTo" to listOf("sx11", "sy3"), "lnTo" to listOf("x10", "y3"), "lnTo" to listOf("sx12", "sy4"), "lnTo" to listOf("x11", "y4"), "lnTo" to listOf("sx13", "sy5"), "lnTo" to listOf("x12", "y5"), "lnTo" to listOf("sx14", "sy6"), "lnTo" to listOf("x13", "y6"), "lnTo" to listOf("sx15", "sy7"), "lnTo" to listOf("x14", "y7"), "lnTo" to listOf("sx16", "sy8"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx16", "sy9"), "lnTo" to listOf("x14", "y8"), "lnTo" to listOf("sx15", "sy10"), "lnTo" to listOf("x13", "y9"), "lnTo" to listOf("sx14", "sy11"), "lnTo" to listOf("x12", "y10"), "lnTo" to listOf("sx13", "sy12"), "lnTo" to listOf("x11", "y11"), "lnTo" to listOf("sx12", "sy13"), "lnTo" to listOf("x10", "y12"), "lnTo" to listOf("sx11", "sy14"), "lnTo" to listOf("x9", "y13"), "lnTo" to listOf("sx10", "sy15"), "lnTo" to listOf("x8", "y14"), "lnTo" to listOf("sx9", "sy16"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx8", "sy16"), "lnTo" to listOf("x7", "y14"), "lnTo" to listOf("sx7", "sy15"), "lnTo" to listOf("x6", "y13"), "lnTo" to listOf("sx6", "sy14"), "lnTo" to listOf("x5", "y12"), "lnTo" to listOf("sx5", "sy13"), "lnTo" to listOf("x4", "y11"), "lnTo" to listOf("sx4", "sy12"), "lnTo" to listOf("x3", "y10"), "lnTo" to listOf("sx3", "sy11"), "lnTo" to listOf("x2", "y9"), "lnTo" to listOf("sx2", "sy10"), "lnTo" to listOf("x1", "y8"), "lnTo" to listOf("sx1", "sy9"), "close" to listOf())),
-    "star4" to PresetGeomDef(listOf("adj" to "val 12500"), listOf("a" to "pin 0 adj 50000", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx" to "cos iwd2 2700000", "sdy" to "sin ihd2 2700000", "sx1" to "+- hc 0 sdx", "sx2" to "+- hc sdx 0", "sy1" to "+- vc 0 sdy", "sy2" to "+- vc sdy 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx2", "sy1"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx2", "sy2"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx1", "sy2"), "close" to listOf())),
-    "star5" to PresetGeomDef(listOf("adj" to "val 19098", "hf" to "val 105146", "vf" to "val 110557"), listOf("a" to "pin 0 adj 50000", "swd2" to "*/ wd2 hf 100000", "shd2" to "*/ hd2 vf 100000", "svc" to "*/ vc  vf 100000", "dx1" to "cos swd2 1080000", "dx2" to "cos swd2 18360000", "dy1" to "sin shd2 1080000", "dy2" to "sin shd2 18360000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "+- svc 0 dy1", "y2" to "+- svc 0 dy2", "iwd2" to "*/ swd2 a 50000", "ihd2" to "*/ shd2 a 50000", "sdx1" to "cos iwd2 20520000", "sdx2" to "cos iwd2 3240000", "sdy1" to "sin ihd2 3240000", "sdy2" to "sin ihd2 20520000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc sdx2 0", "sx4" to "+- hc sdx1 0", "sy1" to "+- svc 0 sdy1", "sy2" to "+- svc 0 sdy2", "sy3" to "+- svc ihd2 0", "yAdj" to "+- svc 0 ihd2"), listOf("moveTo" to listOf("x1", "y1"), "lnTo" to listOf("sx2", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("sx4", "sy2"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("hc", "sy3"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("sx1", "sy2"), "close" to listOf())),
-    "star6" to PresetGeomDef(listOf("adj" to "val 28868", "hf" to "val 115470"), listOf("a" to "pin 0 adj 50000", "swd2" to "*/ wd2 hf 100000", "dx1" to "cos swd2 1800000", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "y2" to "+- vc hd4 0", "iwd2" to "*/ swd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx2" to "*/ iwd2 1 2", "sx1" to "+- hc 0 iwd2", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc sdx2 0", "sx4" to "+- hc iwd2 0", "sdy1" to "sin ihd2 3600000", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc sdy1 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("x1", "hd4"), "lnTo" to listOf("sx2", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("x2", "hd4"), "lnTo" to listOf("sx4", "vc"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("sx3", "sy2"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx2", "sy2"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("sx1", "vc"), "close" to listOf())),
-    "star7" to PresetGeomDef(listOf("adj" to "val 34601", "hf" to "val 102572", "vf" to "val 105210"), listOf("a" to "pin 0 adj 50000", "swd2" to "*/ wd2 hf 100000", "shd2" to "*/ hd2 vf 100000", "svc" to "*/ vc  vf 100000", "dx1" to "*/ swd2 97493 100000", "dx2" to "*/ swd2 78183 100000", "dx3" to "*/ swd2 43388 100000", "dy1" to "*/ shd2 62349 100000", "dy2" to "*/ shd2 22252 100000", "dy3" to "*/ shd2 90097 100000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc 0 dx3", "x4" to "+- hc dx3 0", "x5" to "+- hc dx2 0", "x6" to "+- hc dx1 0", "y1" to "+- svc 0 dy1", "y2" to "+- svc dy2 0", "y3" to "+- svc dy3 0", "iwd2" to "*/ swd2 a 50000", "ihd2" to "*/ shd2 a 50000", "sdx1" to "*/ iwd2 97493 100000", "sdx2" to "*/ iwd2 78183 100000", "sdx3" to "*/ iwd2 43388 100000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc 0 sdx3", "sx4" to "+- hc sdx3 0", "sx5" to "+- hc sdx2 0", "sx6" to "+- hc sdx1 0", "sdy1" to "*/ ihd2 90097 100000", "sdy2" to "*/ ihd2 22252 100000", "sdy3" to "*/ ihd2 62349 100000", "sy1" to "+- svc 0 sdy1", "sy2" to "+- svc 0 sdy2", "sy3" to "+- svc sdy3 0", "sy4" to "+- svc ihd2 0", "yAdj" to "+- svc 0 ihd2"), listOf("moveTo" to listOf("x1", "y2"), "lnTo" to listOf("sx1", "sy2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx4", "sy1"), "lnTo" to listOf("x5", "y1"), "lnTo" to listOf("sx6", "sy2"), "lnTo" to listOf("x6", "y2"), "lnTo" to listOf("sx5", "sy3"), "lnTo" to listOf("x4", "y3"), "lnTo" to listOf("hc", "sy4"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("sx2", "sy3"), "close" to listOf())),
-    "star8" to PresetGeomDef(listOf("adj" to "val 37500"), listOf("a" to "pin 0 adj 50000", "dx1" to "cos wd2 2700000", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "dy1" to "sin hd2 2700000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "iwd2" to "*/ wd2 a 50000", "ihd2" to "*/ hd2 a 50000", "sdx1" to "*/ iwd2 92388 100000", "sdx2" to "*/ iwd2 38268 100000", "sdy1" to "*/ ihd2 92388 100000", "sdy2" to "*/ ihd2 38268 100000", "sx1" to "+- hc 0 sdx1", "sx2" to "+- hc 0 sdx2", "sx3" to "+- hc sdx2 0", "sx4" to "+- hc sdx1 0", "sy1" to "+- vc 0 sdy1", "sy2" to "+- vc 0 sdy2", "sy3" to "+- vc sdy2 0", "sy4" to "+- vc sdy1 0", "yAdj" to "+- vc 0 ihd2"), listOf("moveTo" to listOf("l", "vc"), "lnTo" to listOf("sx1", "sy2"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("sx2", "sy1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("sx3", "sy1"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("sx4", "sy2"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("sx4", "sy3"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("sx3", "sy4"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("sx2", "sy4"), "lnTo" to listOf("x1", "y2"), "lnTo" to listOf("sx1", "sy3"), "close" to listOf())),
-    "straightConnector1" to PresetGeomDef(listOf(), listOf(), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("r", "b"))),
-    "stripedRightArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 84375 w ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "x4" to "*/ ss 5 32", "dx5" to "*/ ss a2 100000", "x5" to "+- r 0 dx5", "dy1" to "*/ h a1 200000", "y1" to "+- vc 0 dy1", "y2" to "+- vc dy1 0", "dx6" to "*/ dy1 dx5 hd2", "x6" to "+- r 0 dx6"), listOf("moveTo" to listOf("l", "y1"), "lnTo" to listOf("ssd32", "y1"), "lnTo" to listOf("ssd32", "y2"), "lnTo" to listOf("l", "y2"), "close" to listOf(), "moveTo" to listOf("ssd16", "y1"), "lnTo" to listOf("ssd8", "y1"), "lnTo" to listOf("ssd8", "y2"), "lnTo" to listOf("ssd16", "y2"), "close" to listOf(), "moveTo" to listOf("x4", "y1"), "lnTo" to listOf("x5", "y1"), "lnTo" to listOf("x5", "t"), "lnTo" to listOf("r", "vc"), "lnTo" to listOf("x5", "b"), "lnTo" to listOf("x5", "y2"), "lnTo" to listOf("x4", "y2"), "close" to listOf())),
-    "sun" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("a" to "pin 12500 adj 46875", "g0" to "+- 50000 0 a", "g1" to "*/ g0 30274 32768", "g2" to "*/ g0 12540 32768", "g3" to "+- g1 50000 0", "g4" to "+- g2 50000 0", "g5" to "+- 50000 0 g1", "g6" to "+- 50000 0 g2", "g7" to "*/ g0 23170 32768", "g8" to "+- 50000 g7 0", "g9" to "+- 50000 0 g7", "g10" to "*/ g5 3 4", "g11" to "*/ g6 3 4", "g12" to "+- g10 3662 0", "g13" to "+- g11 3662 0", "g14" to "+- g11 12500 0", "g15" to "+- 100000 0 g10", "g16" to "+- 100000 0 g12", "g17" to "+- 100000 0 g13", "g18" to "+- 100000 0 g14", "ox1" to "*/ w 18436 21600", "oy1" to "*/ h 3163 21600", "ox2" to "*/ w 3163 21600", "oy2" to "*/ h 18436 21600", "x8" to "*/ w g8 100000", "x9" to "*/ w g9 100000", "x10" to "*/ w g10 100000", "x12" to "*/ w g12 100000", "x13" to "*/ w g13 100000", "x14" to "*/ w g14 100000", "x15" to "*/ w g15 100000", "x16" to "*/ w g16 100000", "x17" to "*/ w g17 100000", "x18" to "*/ w g18 100000", "x19" to "*/ w a 100000", "wR" to "*/ w g0 100000", "hR" to "*/ h g0 100000", "y8" to "*/ h g8 100000", "y9" to "*/ h g9 100000", "y10" to "*/ h g10 100000", "y12" to "*/ h g12 100000", "y13" to "*/ h g13 100000", "y14" to "*/ h g14 100000", "y15" to "*/ h g15 100000", "y16" to "*/ h g16 100000", "y17" to "*/ h g17 100000", "y18" to "*/ h g18 100000"), listOf("moveTo" to listOf("r", "vc"), "lnTo" to listOf("x15", "y18"), "lnTo" to listOf("x15", "y14"), "close" to listOf(), "moveTo" to listOf("ox1", "oy1"), "lnTo" to listOf("x16", "y13"), "lnTo" to listOf("x17", "y12"), "close" to listOf(), "moveTo" to listOf("hc", "t"), "lnTo" to listOf("x18", "y10"), "lnTo" to listOf("x14", "y10"), "close" to listOf(), "moveTo" to listOf("ox2", "oy1"), "lnTo" to listOf("x13", "y12"), "lnTo" to listOf("x12", "y13"), "close" to listOf(), "moveTo" to listOf("l", "vc"), "lnTo" to listOf("x10", "y14"), "lnTo" to listOf("x10", "y18"), "close" to listOf(), "moveTo" to listOf("ox2", "oy2"), "lnTo" to listOf("x12", "y17"), "lnTo" to listOf("x13", "y16"), "close" to listOf(), "moveTo" to listOf("hc", "b"), "lnTo" to listOf("x14", "y15"), "lnTo" to listOf("x18", "y15"), "close" to listOf(), "moveTo" to listOf("ox1", "oy2"), "lnTo" to listOf("x17", "y16"), "lnTo" to listOf("x16", "y17"), "close" to listOf(), "moveTo" to listOf("x19", "vc"), "arcTo" to listOf("wR", "hR", "cd2", "21600000"), "close" to listOf())),
-    "swooshArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 16667"), listOf("a1" to "pin 1 adj1 75000", "maxAdj2" to "*/ 70000 w ss", "a2" to "pin 0 adj2 maxAdj2", "ad1" to "*/ h a1 100000", "ad2" to "*/ ss a2 100000", "xB" to "+- r 0 ad2", "yB" to "+- t ssd8 0", "alfa" to "*/ cd4 1 14", "dx0" to "tan ssd8 alfa", "xC" to "+- xB 0 dx0", "dx1" to "tan ad1 alfa", "yF" to "+- yB ad1 0", "xF" to "+- xB dx1 0", "xE" to "+- xF dx0 0", "yE" to "+- yF ssd8 0", "dy2" to "+- yE 0 t", "dy22" to "*/ dy2 1 2", "dy3" to "*/ h 1 20", "yD" to "+- t dy22 dy3", "dy4" to "*/ hd6 1 1", "yP1" to "+- hd6 dy4 0", "xP1" to "val wd6", "dy5" to "*/ hd6 1 2", "yP2" to "+- yF dy5 0", "xP2" to "val wd4"), listOf("moveTo" to listOf("l", "b"), "quadBezTo" to listOf("xP1", "yP1", "xB", "yB"), "lnTo" to listOf("xC", "t"), "lnTo" to listOf("r", "yD"), "lnTo" to listOf("xE", "yE"), "lnTo" to listOf("xF", "yF"), "quadBezTo" to listOf("xP2", "yP2", "l", "b"), "close" to listOf())),
-    "teardrop" to PresetGeomDef(listOf("adj" to "val 100000"), listOf("a" to "pin 0 adj 200000", "r2" to "sqrt 2", "tw" to "*/ wd2 r2 1", "th" to "*/ hd2 r2 1", "sw" to "*/ tw a 100000", "sh" to "*/ th a 100000", "dx1" to "cos sw 2700000", "dy1" to "sin sh 2700000", "x1" to "+- hc dx1 0", "y1" to "+- vc 0 dy1", "x2" to "+/ hc x1 2", "y2" to "+/ vc y1 2", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("l", "vc"), "arcTo" to listOf("wd2", "hd2", "cd2", "cd4"), "quadBezTo" to listOf("x2", "t", "x1", "y1"), "quadBezTo" to listOf("r", "y2", "r", "vc"), "arcTo" to listOf("wd2", "hd2", "0", "cd4"), "arcTo" to listOf("wd2", "hd2", "cd4", "cd4"), "close" to listOf())),
-    "trapezoid" to PresetGeomDef(listOf("adj" to "val 25000"), listOf("maxAdj" to "*/ 50000 w ss", "a" to "pin 0 adj maxAdj", "x1" to "*/ ss a 200000", "x2" to "*/ ss a 100000", "x3" to "+- r 0 x2", "x4" to "+- r 0 x1", "il" to "*/ wd3 a maxAdj", "it" to "*/ hd3 a maxAdj", "ir" to "+- r 0 il"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("x3", "t"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "triangle" to PresetGeomDef(listOf("adj" to "val 50000"), listOf("a" to "pin 0 adj 100000", "x1" to "*/ w a 200000", "x2" to "*/ w a 100000", "x3" to "+- x1 wd2 0"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "b"), "close" to listOf())),
-    "upArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 100000 h ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "dy2" to "*/ ss a2 100000", "y2" to "+- t dy2 0", "dx1" to "*/ w a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "dy1" to "*/ x1 dy2 wd2", "y1" to "+- y2  0 dy1"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("x1", "y2"), "close" to listOf())),
-    "upArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 64977"), listOf("maxAdj2" to "*/ 50000 w ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 100000 h ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss h", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dx1" to "*/ ss a2 100000", "dx2" to "*/ ss a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "*/ ss a3 100000", "dy2" to "*/ h a4 100000", "y2" to "+- b 0 dy2", "y3" to "+/ y2 b 2"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("l", "b"), "close" to listOf())),
-    "upDownArrow" to PresetGeomDef(listOf("adj1" to "val 50000", "adj2" to "val 50000"), listOf("maxAdj2" to "*/ 50000 h ss", "a1" to "pin 0 adj1 100000", "a2" to "pin 0 adj2 maxAdj2", "y2" to "*/ ss a2 100000", "y3" to "+- b 0 y2", "dx1" to "*/ w a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc dx1 0", "dy1" to "*/ x1 y2 wd2", "y1" to "+- y2 0 dy1", "y4" to "+- y3 dy1 0"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("r", "y3"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("l", "y3"), "lnTo" to listOf("x1", "y3"), "lnTo" to listOf("x1", "y2"), "close" to listOf())),
-    "upDownArrowCallout" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 48123"), listOf("maxAdj2" to "*/ 50000 w ss", "a2" to "pin 0 adj2 maxAdj2", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "maxAdj3" to "*/ 50000 h ss", "a3" to "pin 0 adj3 maxAdj3", "q2" to "*/ a3 ss hd2", "maxAdj4" to "+- 100000 0 q2", "a4" to "pin 0 adj4 maxAdj4", "dx1" to "*/ ss a2 100000", "dx2" to "*/ ss a1 200000", "x1" to "+- hc 0 dx1", "x2" to "+- hc 0 dx2", "x3" to "+- hc dx2 0", "x4" to "+- hc dx1 0", "y1" to "*/ ss a3 100000", "y4" to "+- b 0 y1", "dy2" to "*/ h a4 200000", "y2" to "+- vc 0 dy2", "y3" to "+- vc dy2 0"), listOf("moveTo" to listOf("l", "y2"), "lnTo" to listOf("x2", "y2"), "lnTo" to listOf("x2", "y1"), "lnTo" to listOf("x1", "y1"), "lnTo" to listOf("hc", "t"), "lnTo" to listOf("x4", "y1"), "lnTo" to listOf("x3", "y1"), "lnTo" to listOf("x3", "y2"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "y3"), "lnTo" to listOf("x3", "y3"), "lnTo" to listOf("x3", "y4"), "lnTo" to listOf("x4", "y4"), "lnTo" to listOf("hc", "b"), "lnTo" to listOf("x1", "y4"), "lnTo" to listOf("x2", "y4"), "lnTo" to listOf("x2", "y3"), "lnTo" to listOf("l", "y3"), "close" to listOf())),
-    "uturnArrow" to PresetGeomDef(listOf("adj1" to "val 25000", "adj2" to "val 25000", "adj3" to "val 25000", "adj4" to "val 43750", "adj5" to "val 75000"), listOf("a2" to "pin 0 adj2 25000", "maxAdj1" to "*/ a2 2 1", "a1" to "pin 0 adj1 maxAdj1", "q2" to "*/ a1 ss h", "q3" to "+- 100000 0 q2", "maxAdj3" to "*/ q3 h ss", "a3" to "pin 0 adj3 maxAdj3", "q1" to "+- a3 a1 0", "minAdj5" to "*/ q1 ss h", "a5" to "pin minAdj5 adj5 100000", "th" to "*/ ss a1 100000", "aw2" to "*/ ss a2 100000", "th2" to "*/ th 1 2", "dh2" to "+- aw2 0 th2", "y5" to "*/ h a5 100000", "ah" to "*/ ss a3 100000", "y4" to "+- y5 0 ah", "x9" to "+- r 0 dh2", "bw" to "*/ x9 1 2", "bs" to "min bw y4", "maxAdj4" to "*/ bs 100000 ss", "a4" to "pin 0 adj4 maxAdj4", "bd" to "*/ ss a4 100000", "bd3" to "+- bd 0 th", "bd2" to "max bd3 0", "x3" to "+- th bd2 0", "x8" to "+- r 0 aw2", "x6" to "+- x8 0 aw2", "x7" to "+- x6 dh2 0", "x4" to "+- x9 0 bd", "x5" to "+- x7 0 bd2", "cx" to "+/ th x7 2"), listOf("moveTo" to listOf("l", "b"), "lnTo" to listOf("l", "bd"), "arcTo" to listOf("bd", "bd", "cd2", "cd4"), "lnTo" to listOf("x4", "t"), "arcTo" to listOf("bd", "bd", "3cd4", "cd4"), "lnTo" to listOf("x9", "y4"), "lnTo" to listOf("r", "y4"), "lnTo" to listOf("x8", "y5"), "lnTo" to listOf("x6", "y4"), "lnTo" to listOf("x7", "y4"), "lnTo" to listOf("x7", "x3"), "arcTo" to listOf("bd2", "bd2", "0", "-5400000"), "lnTo" to listOf("x3", "th"), "arcTo" to listOf("bd2", "bd2", "3cd4", "-5400000"), "lnTo" to listOf("th", "b"), "close" to listOf())),
-    "verticalScroll" to PresetGeomDef(listOf("adj" to "val 12500"), listOf("a" to "pin 0 adj 25000", "ch" to "*/ ss a 100000", "ch2" to "*/ ch 1 2", "ch4" to "*/ ch 1 4", "x3" to "+- ch ch2 0", "x4" to "+- ch ch 0", "x6" to "+- r 0 ch", "x7" to "+- r 0 ch2", "x5" to "+- x6 0 ch2", "y3" to "+- b 0 ch", "y4" to "+- b 0 ch2"), listOf("moveTo" to listOf("ch2", "b"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "lnTo" to listOf("ch2", "y4"), "arcTo" to listOf("ch4", "ch4", "cd4", "-10800000"), "lnTo" to listOf("ch", "y3"), "lnTo" to listOf("ch", "ch2"), "arcTo" to listOf("ch2", "ch2", "cd2", "cd4"), "lnTo" to listOf("x7", "t"), "arcTo" to listOf("ch2", "ch2", "3cd4", "cd2"), "lnTo" to listOf("x6", "ch"), "lnTo" to listOf("x6", "y4"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "close" to listOf(), "moveTo" to listOf("x4", "ch2"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "arcTo" to listOf("ch4", "ch4", "cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("x4", "ch2"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "arcTo" to listOf("ch4", "ch4", "cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("ch", "y4"), "arcTo" to listOf("ch2", "ch2", "0", "3cd4"), "arcTo" to listOf("ch4", "ch4", "3cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("ch", "y3"), "lnTo" to listOf("ch", "ch2"), "arcTo" to listOf("ch2", "ch2", "cd2", "cd4"), "lnTo" to listOf("x7", "t"), "arcTo" to listOf("ch2", "ch2", "3cd4", "cd2"), "lnTo" to listOf("x6", "ch"), "lnTo" to listOf("x6", "y4"), "arcTo" to listOf("ch2", "ch2", "0", "cd4"), "lnTo" to listOf("ch2", "b"), "arcTo" to listOf("ch2", "ch2", "cd4", "cd2"), "close" to listOf(), "moveTo" to listOf("x3", "t"), "arcTo" to listOf("ch2", "ch2", "3cd4", "cd2"), "arcTo" to listOf("ch4", "ch4", "cd4", "cd2"), "lnTo" to listOf("x4", "ch2"), "moveTo" to listOf("x6", "ch"), "lnTo" to listOf("x3", "ch"), "moveTo" to listOf("ch2", "y3"), "arcTo" to listOf("ch4", "ch4", "3cd4", "cd2"), "lnTo" to listOf("ch", "y4"), "moveTo" to listOf("ch2", "b"), "arcTo" to listOf("ch2", "ch2", "cd4", "-5400000"), "lnTo" to listOf("ch", "y3"))),
-    "wave" to PresetGeomDef(listOf("adj1" to "val 12500", "adj2" to "val 0"), listOf("a1" to "pin 0 adj1 20000", "a2" to "pin -10000 adj2 10000", "y1" to "*/ h a1 100000", "dy2" to "*/ y1 10 3", "y2" to "+- y1 0 dy2", "y3" to "+- y1 dy2 0", "y4" to "+- b 0 y1", "y5" to "+- y4 0 dy2", "y6" to "+- y4 dy2 0", "dx1" to "*/ w a2 100000", "of2" to "*/ w a2 50000", "x1" to "abs dx1", "dx2" to "?: of2 0 of2", "x2" to "+- l 0 dx2", "dx5" to "?: of2 of2 0", "x5" to "+- r 0 dx5", "dx3" to "+/ dx2 x5 3", "x3" to "+- x2 dx3 0", "x4" to "+/ x3 x5 2", "x6" to "+- l dx5 0", "x10" to "+- r dx2 0", "x7" to "+- x6 dx3 0", "x8" to "+/ x7 x10 2", "x9" to "+- r 0 x1", "xAdj" to "+- hc dx1 0", "xAdj2" to "+- hc 0 dx1", "il" to "max x2 x6", "ir" to "min x5 x10", "it" to "*/ h a1 50000", "ib" to "+- b 0 it"), listOf("moveTo" to listOf("x2", "y1"), "cubicBezTo" to listOf("x3", "y2", "x4", "y3", "x5", "y1"), "lnTo" to listOf("x10", "y4"), "cubicBezTo" to listOf("x8", "y6", "x7", "y5", "x6", "y4"), "close" to listOf())),
-    "wedgeEllipseCallout" to PresetGeomDef(listOf("adj1" to "val -20833", "adj2" to "val 62500"), listOf("dxPos" to "*/ w adj1 100000", "dyPos" to "*/ h adj2 100000", "xPos" to "+- hc dxPos 0", "yPos" to "+- vc dyPos 0", "sdx" to "*/ dxPos h 1", "sdy" to "*/ dyPos w 1", "pang" to "at2 sdx sdy", "stAng" to "+- pang 660000 0", "enAng" to "+- pang 0 660000", "dx1" to "cos wd2 stAng", "dy1" to "sin hd2 stAng", "x1" to "+- hc dx1 0", "y1" to "+- vc dy1 0", "dx2" to "cos wd2 enAng", "dy2" to "sin hd2 enAng", "x2" to "+- hc dx2 0", "y2" to "+- vc dy2 0", "stAng1" to "at2 dx1 dy1", "enAng1" to "at2 dx2 dy2", "swAng1" to "+- enAng1 0 stAng1", "swAng2" to "+- swAng1 21600000 0", "swAng" to "?: swAng1 swAng1 swAng2", "idx" to "cos wd2 2700000", "idy" to "sin hd2 2700000", "il" to "+- hc 0 idx", "ir" to "+- hc idx 0", "it" to "+- vc 0 idy", "ib" to "+- vc idy 0"), listOf("moveTo" to listOf("xPos", "yPos"), "lnTo" to listOf("x1", "y1"), "arcTo" to listOf("wd2", "hd2", "stAng1", "swAng"), "close" to listOf())),
-    "wedgeRectCallout" to PresetGeomDef(listOf("adj1" to "val -20833", "adj2" to "val 62500"), listOf("dxPos" to "*/ w adj1 100000", "dyPos" to "*/ h adj2 100000", "xPos" to "+- hc dxPos 0", "yPos" to "+- vc dyPos 0", "dx" to "+- xPos 0 hc", "dy" to "+- yPos 0 vc", "dq" to "*/ dxPos h w", "ady" to "abs dyPos", "adq" to "abs dq", "dz" to "+- ady 0 adq", "xg1" to "?: dxPos 7 2", "xg2" to "?: dxPos 10 5", "x1" to "*/ w xg1 12", "x2" to "*/ w xg2 12", "yg1" to "?: dyPos 7 2", "yg2" to "?: dyPos 10 5", "y1" to "*/ h yg1 12", "y2" to "*/ h yg2 12", "t1" to "?: dxPos l xPos", "xl" to "?: dz l t1", "t2" to "?: dyPos x1 xPos", "xt" to "?: dz t2 x1", "t3" to "?: dxPos xPos r", "xr" to "?: dz r t3", "t4" to "?: dyPos xPos x1", "xb" to "?: dz t4 x1", "t5" to "?: dxPos y1 yPos", "yl" to "?: dz y1 t5", "t6" to "?: dyPos t yPos", "yt" to "?: dz t6 t", "t7" to "?: dxPos yPos y1", "yr" to "?: dz y1 t7", "t8" to "?: dyPos yPos b", "yb" to "?: dz t8 b"), listOf("moveTo" to listOf("l", "t"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("xt", "yt"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("r", "t"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("xr", "yr"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "b"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("xb", "yb"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("l", "b"), "lnTo" to listOf("l", "y2"), "lnTo" to listOf("xl", "yl"), "lnTo" to listOf("l", "y1"), "close" to listOf())),
-    "wedgeRoundRectCallout" to PresetGeomDef(listOf("adj1" to "val -20833", "adj2" to "val 62500", "adj3" to "val 16667"), listOf("dxPos" to "*/ w adj1 100000", "dyPos" to "*/ h adj2 100000", "xPos" to "+- hc dxPos 0", "yPos" to "+- vc dyPos 0", "dq" to "*/ dxPos h w", "ady" to "abs dyPos", "adq" to "abs dq", "dz" to "+- ady 0 adq", "xg1" to "?: dxPos 7 2", "xg2" to "?: dxPos 10 5", "x1" to "*/ w xg1 12", "x2" to "*/ w xg2 12", "yg1" to "?: dyPos 7 2", "yg2" to "?: dyPos 10 5", "y1" to "*/ h yg1 12", "y2" to "*/ h yg2 12", "t1" to "?: dxPos l xPos", "xl" to "?: dz l t1", "t2" to "?: dyPos x1 xPos", "xt" to "?: dz t2 x1", "t3" to "?: dxPos xPos r", "xr" to "?: dz r t3", "t4" to "?: dyPos xPos x1", "xb" to "?: dz t4 x1", "t5" to "?: dxPos y1 yPos", "yl" to "?: dz y1 t5", "t6" to "?: dyPos t yPos", "yt" to "?: dz t6 t", "t7" to "?: dxPos yPos y1", "yr" to "?: dz y1 t7", "t8" to "?: dyPos yPos b", "yb" to "?: dz t8 b", "u1" to "*/ ss adj3 100000", "u2" to "+- r 0 u1", "v2" to "+- b 0 u1", "il" to "*/ u1 29289 100000", "ir" to "+- r 0 il", "ib" to "+- b 0 il"), listOf("moveTo" to listOf("l", "u1"), "arcTo" to listOf("u1", "u1", "cd2", "cd4"), "lnTo" to listOf("x1", "t"), "lnTo" to listOf("xt", "yt"), "lnTo" to listOf("x2", "t"), "lnTo" to listOf("u2", "t"), "arcTo" to listOf("u1", "u1", "3cd4", "cd4"), "lnTo" to listOf("r", "y1"), "lnTo" to listOf("xr", "yr"), "lnTo" to listOf("r", "y2"), "lnTo" to listOf("r", "v2"), "arcTo" to listOf("u1", "u1", "0", "cd4"), "lnTo" to listOf("x2", "b"), "lnTo" to listOf("xb", "yb"), "lnTo" to listOf("x1", "b"), "lnTo" to listOf("u1", "b"), "arcTo" to listOf("u1", "u1", "cd4", "cd4"), "lnTo" to listOf("l", "y2"), "lnTo" to listOf("xl", "yl"), "lnTo" to listOf("l", "y1"), "close" to listOf())),
-)
+/**
+ * Line-based encoding of every preset definition:
+ *  - a bare shape name starts a new entry;
+ *  - `A|name|formula` is an adjustment default (avLst),
+ *    `G|name|formula` a guide definition,
+ *    `P|op|arg|arg...` a path command.
+ * No data string contains the field separator, a dollar sign, quotes or
+ * newlines, so the blob is safe inside a raw string literal.
+ */
+private const val PRESET_BLOB = """
+    accentBorderCallout1
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 112500
+    A|adj4|val -38333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    accentBorderCallout2
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 112500
+    A|adj6|val -46667
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    accentBorderCallout3
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 100000
+    A|adj6|val -16667
+    A|adj7|val 112963
+    A|adj8|val -8333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    G|y4|*/ h adj7 100000
+    G|x4|*/ w adj8 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    P|lnTo|x4|y4
+    accentCallout1
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 112500
+    A|adj4|val -38333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    accentCallout2
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 112500
+    A|adj6|val -46667
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    accentCallout3
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 100000
+    A|adj6|val -16667
+    A|adj7|val 112963
+    A|adj8|val -8333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    G|y4|*/ h adj7 100000
+    G|x4|*/ w adj8 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|close
+    P|lnTo|x1|b
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    P|lnTo|x4|y4
+    actionButtonBackPrevious
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g11|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|g11|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|g11|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonBeginning
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1 8
+    G|g15|*/ g13 1 4
+    G|g16|+- g11 g14 0
+    G|g17|+- g11 g15 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g17|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|g16|g9
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|lnTo|g16|g10
+    P|close
+    P|moveTo|g17|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|g16|g9
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|lnTo|g16|g10
+    P|close
+    P|moveTo|g17|vc
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|close
+    P|moveTo|g16|g9
+    P|lnTo|g16|g10
+    P|lnTo|g11|g10
+    P|lnTo|g11|g9
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonBlank
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonDocument
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|dx1|*/ ss 9 32
+    G|g11|+- hc 0 dx1
+    G|g12|+- hc dx1 0
+    G|g13|*/ ss 3 16
+    G|g14|+- g12 0 g13
+    G|g15|+- g9 g13 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g11|g9
+    P|lnTo|g14|g9
+    P|lnTo|g12|g15
+    P|lnTo|g12|g10
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g11|g9
+    P|lnTo|g14|g9
+    P|lnTo|g14|g15
+    P|lnTo|g12|g15
+    P|lnTo|g12|g10
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g14|g9
+    P|lnTo|g14|g15
+    P|lnTo|g12|g15
+    P|close
+    P|moveTo|g11|g9
+    P|lnTo|g14|g9
+    P|lnTo|g12|g15
+    P|lnTo|g12|g10
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g12|g15
+    P|lnTo|g14|g15
+    P|lnTo|g14|g9
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonEnd
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 3 4
+    G|g15|*/ g13 7 8
+    G|g16|+- g11 g14 0
+    G|g17|+- g11 g15 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g16|vc
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g17|g9
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|lnTo|g17|g10
+    P|close
+    P|moveTo|g16|vc
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g17|g9
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|lnTo|g17|g10
+    P|close
+    P|moveTo|g16|vc
+    P|lnTo|g11|g10
+    P|lnTo|g11|g9
+    P|close
+    P|moveTo|g17|g9
+    P|lnTo|g12|g9
+    P|lnTo|g12|g10
+    P|lnTo|g17|g10
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonForwardNext
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g12|vc
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g12|vc
+    P|lnTo|g11|g9
+    P|lnTo|g11|g10
+    P|close
+    P|moveTo|g12|vc
+    P|lnTo|g11|g10
+    P|lnTo|g11|g9
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonHelp
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g11|+- hc 0 dx2
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1 7
+    G|g15|*/ g13 3 14
+    G|g16|*/ g13 2 7
+    G|g19|*/ g13 3 7
+    G|g20|*/ g13 4 7
+    G|g21|*/ g13 17 28
+    G|g23|*/ g13 21 28
+    G|g24|*/ g13 11 14
+    G|g27|+- g9 g16 0
+    G|g29|+- g9 g21 0
+    G|g30|+- g9 g23 0
+    G|g31|+- g9 g24 0
+    G|g33|+- g11 g15 0
+    G|g36|+- g11 g19 0
+    G|g37|+- g11 g20 0
+    G|g41|*/ g13 1 14
+    G|g42|*/ g13 3 28
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g33|g27
+    P|arcTo|g16|g16|cd2|cd2
+    P|arcTo|g14|g15|0|cd4
+    P|arcTo|g41|g42|3cd4|-5400000
+    P|lnTo|g37|g30
+    P|lnTo|g36|g30
+    P|lnTo|g36|g29
+    P|arcTo|g14|g15|cd2|cd4
+    P|arcTo|g41|g42|cd4|-5400000
+    P|arcTo|g14|g14|0|-10800000
+    P|close
+    P|moveTo|hc|g31
+    P|arcTo|g42|g42|3cd4|21600000
+    P|close
+    P|moveTo|g33|g27
+    P|arcTo|g16|g16|cd2|cd2
+    P|arcTo|g14|g15|0|cd4
+    P|arcTo|g41|g42|3cd4|-5400000
+    P|lnTo|g37|g30
+    P|lnTo|g36|g30
+    P|lnTo|g36|g29
+    P|arcTo|g14|g15|cd2|cd4
+    P|arcTo|g41|g42|cd4|-5400000
+    P|arcTo|g14|g14|0|-10800000
+    P|close
+    P|moveTo|hc|g31
+    P|arcTo|g42|g42|3cd4|21600000
+    P|close
+    P|moveTo|g33|g27
+    P|arcTo|g16|g16|cd2|cd2
+    P|arcTo|g14|g15|0|cd4
+    P|arcTo|g41|g42|3cd4|-5400000
+    P|lnTo|g37|g30
+    P|lnTo|g36|g30
+    P|lnTo|g36|g29
+    P|arcTo|g14|g15|cd2|cd4
+    P|arcTo|g41|g42|cd4|-5400000
+    P|arcTo|g14|g14|0|-10800000
+    P|close
+    P|moveTo|hc|g31
+    P|arcTo|g42|g42|3cd4|21600000
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonHome
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1 16
+    G|g15|*/ g13 1 8
+    G|g16|*/ g13 3 16
+    G|g17|*/ g13 5 16
+    G|g18|*/ g13 7 16
+    G|g19|*/ g13 9 16
+    G|g20|*/ g13 11 16
+    G|g21|*/ g13 3 4
+    G|g22|*/ g13 13 16
+    G|g23|*/ g13 7 8
+    G|g24|+- g9 g14 0
+    G|g25|+- g9 g16 0
+    G|g26|+- g9 g17 0
+    G|g27|+- g9 g21 0
+    G|g28|+- g11 g15 0
+    G|g29|+- g11 g18 0
+    G|g30|+- g11 g19 0
+    G|g31|+- g11 g20 0
+    G|g32|+- g11 g22 0
+    G|g33|+- g11 g23 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|hc|g9
+    P|lnTo|g11|vc
+    P|lnTo|g28|vc
+    P|lnTo|g28|g10
+    P|lnTo|g33|g10
+    P|lnTo|g33|vc
+    P|lnTo|g12|vc
+    P|lnTo|g32|g26
+    P|lnTo|g32|g24
+    P|lnTo|g31|g24
+    P|lnTo|g31|g25
+    P|close
+    P|moveTo|g32|g26
+    P|lnTo|g32|g24
+    P|lnTo|g31|g24
+    P|lnTo|g31|g25
+    P|close
+    P|moveTo|g28|vc
+    P|lnTo|g28|g10
+    P|lnTo|g29|g10
+    P|lnTo|g29|g27
+    P|lnTo|g30|g27
+    P|lnTo|g30|g10
+    P|lnTo|g33|g10
+    P|lnTo|g33|vc
+    P|close
+    P|moveTo|hc|g9
+    P|lnTo|g11|vc
+    P|lnTo|g12|vc
+    P|close
+    P|moveTo|g29|g27
+    P|lnTo|g30|g27
+    P|lnTo|g30|g10
+    P|lnTo|g29|g10
+    P|close
+    P|moveTo|hc|g9
+    P|lnTo|g31|g25
+    P|lnTo|g31|g24
+    P|lnTo|g32|g24
+    P|lnTo|g32|g26
+    P|lnTo|g12|vc
+    P|lnTo|g33|vc
+    P|lnTo|g33|g10
+    P|lnTo|g28|g10
+    P|lnTo|g28|vc
+    P|lnTo|g11|vc
+    P|close
+    P|moveTo|g31|g25
+    P|lnTo|g32|g26
+    P|moveTo|g33|vc
+    P|lnTo|g28|vc
+    P|moveTo|g29|g10
+    P|lnTo|g29|g27
+    P|lnTo|g30|g27
+    P|lnTo|g30|g10
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonInformation
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g11|+- hc 0 dx2
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1 32
+    G|g17|*/ g13 5 16
+    G|g18|*/ g13 3 8
+    G|g19|*/ g13 13 32
+    G|g20|*/ g13 19 32
+    G|g22|*/ g13 11 16
+    G|g23|*/ g13 13 16
+    G|g24|*/ g13 7 8
+    G|g25|+- g9 g14 0
+    G|g28|+- g9 g17 0
+    G|g29|+- g9 g18 0
+    G|g30|+- g9 g23 0
+    G|g31|+- g9 g24 0
+    G|g32|+- g11 g17 0
+    G|g34|+- g11 g19 0
+    G|g35|+- g11 g20 0
+    G|g37|+- g11 g22 0
+    G|g38|*/ g13 3 32
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|hc|g9
+    P|arcTo|dx2|dx2|3cd4|21600000
+    P|close
+    P|moveTo|hc|g9
+    P|arcTo|dx2|dx2|3cd4|21600000
+    P|close
+    P|moveTo|hc|g25
+    P|arcTo|g38|g38|3cd4|21600000
+    P|moveTo|g32|g28
+    P|lnTo|g32|g29
+    P|lnTo|g34|g29
+    P|lnTo|g34|g30
+    P|lnTo|g32|g30
+    P|lnTo|g32|g31
+    P|lnTo|g37|g31
+    P|lnTo|g37|g30
+    P|lnTo|g35|g30
+    P|lnTo|g35|g28
+    P|close
+    P|moveTo|hc|g25
+    P|arcTo|g38|g38|3cd4|21600000
+    P|moveTo|g32|g28
+    P|lnTo|g35|g28
+    P|lnTo|g35|g30
+    P|lnTo|g37|g30
+    P|lnTo|g37|g31
+    P|lnTo|g32|g31
+    P|lnTo|g32|g30
+    P|lnTo|g34|g30
+    P|lnTo|g34|g29
+    P|lnTo|g32|g29
+    P|close
+    P|moveTo|hc|g9
+    P|arcTo|dx2|dx2|3cd4|21600000
+    P|close
+    P|moveTo|hc|g25
+    P|arcTo|g38|g38|3cd4|21600000
+    P|moveTo|g32|g28
+    P|lnTo|g35|g28
+    P|lnTo|g35|g30
+    P|lnTo|g37|g30
+    P|lnTo|g37|g31
+    P|lnTo|g32|g31
+    P|lnTo|g32|g30
+    P|lnTo|g34|g30
+    P|lnTo|g34|g29
+    P|lnTo|g32|g29
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonMovie
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1455 21600
+    G|g15|*/ g13 1905 21600
+    G|g16|*/ g13 2325 21600
+    G|g17|*/ g13 16155 21600
+    G|g18|*/ g13 17010 21600
+    G|g19|*/ g13 19335 21600
+    G|g20|*/ g13 19725 21600
+    G|g21|*/ g13 20595 21600
+    G|g22|*/ g13 5280 21600
+    G|g23|*/ g13 5730 21600
+    G|g24|*/ g13 6630 21600
+    G|g25|*/ g13 7492 21600
+    G|g26|*/ g13 9067 21600
+    G|g27|*/ g13 9555 21600
+    G|g28|*/ g13 13342 21600
+    G|g29|*/ g13 14580 21600
+    G|g30|*/ g13 15592 21600
+    G|g31|+- g11 g14 0
+    G|g32|+- g11 g15 0
+    G|g33|+- g11 g16 0
+    G|g34|+- g11 g17 0
+    G|g35|+- g11 g18 0
+    G|g36|+- g11 g19 0
+    G|g37|+- g11 g20 0
+    G|g38|+- g11 g21 0
+    G|g39|+- g9 g22 0
+    G|g40|+- g9 g23 0
+    G|g41|+- g9 g24 0
+    G|g42|+- g9 g25 0
+    G|g43|+- g9 g26 0
+    G|g44|+- g9 g27 0
+    G|g45|+- g9 g28 0
+    G|g46|+- g9 g29 0
+    G|g47|+- g9 g30 0
+    G|g48|+- g9 g31 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g11|g39
+    P|lnTo|g11|g44
+    P|lnTo|g31|g44
+    P|lnTo|g32|g43
+    P|lnTo|g33|g43
+    P|lnTo|g33|g47
+    P|lnTo|g35|g47
+    P|lnTo|g35|g45
+    P|lnTo|g36|g45
+    P|lnTo|g38|g46
+    P|lnTo|g12|g46
+    P|lnTo|g12|g41
+    P|lnTo|g38|g41
+    P|lnTo|g37|g42
+    P|lnTo|g35|g42
+    P|lnTo|g35|g41
+    P|lnTo|g34|g40
+    P|lnTo|g32|g40
+    P|lnTo|g31|g39
+    P|close
+    P|moveTo|g11|g39
+    P|lnTo|g11|g44
+    P|lnTo|g31|g44
+    P|lnTo|g32|g43
+    P|lnTo|g33|g43
+    P|lnTo|g33|g47
+    P|lnTo|g35|g47
+    P|lnTo|g35|g45
+    P|lnTo|g36|g45
+    P|lnTo|g38|g46
+    P|lnTo|g12|g46
+    P|lnTo|g12|g41
+    P|lnTo|g38|g41
+    P|lnTo|g37|g42
+    P|lnTo|g35|g42
+    P|lnTo|g35|g41
+    P|lnTo|g34|g40
+    P|lnTo|g32|g40
+    P|lnTo|g31|g39
+    P|close
+    P|moveTo|g11|g39
+    P|lnTo|g31|g39
+    P|lnTo|g32|g40
+    P|lnTo|g34|g40
+    P|lnTo|g35|g41
+    P|lnTo|g35|g42
+    P|lnTo|g37|g42
+    P|lnTo|g38|g41
+    P|lnTo|g12|g41
+    P|lnTo|g12|g46
+    P|lnTo|g38|g46
+    P|lnTo|g36|g45
+    P|lnTo|g35|g45
+    P|lnTo|g35|g47
+    P|lnTo|g33|g47
+    P|lnTo|g33|g43
+    P|lnTo|g32|g43
+    P|lnTo|g31|g44
+    P|lnTo|g11|g44
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonReturn
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 7 8
+    G|g15|*/ g13 3 4
+    G|g16|*/ g13 5 8
+    G|g17|*/ g13 3 8
+    G|g18|*/ g13 1 4
+    G|g19|+- g9 g15 0
+    G|g20|+- g9 g16 0
+    G|g21|+- g9 g18 0
+    G|g22|+- g11 g14 0
+    G|g23|+- g11 g15 0
+    G|g24|+- g11 g16 0
+    G|g25|+- g11 g17 0
+    G|g26|+- g11 g18 0
+    G|g27|*/ g13 1 8
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g12|g21
+    P|lnTo|g23|g9
+    P|lnTo|hc|g21
+    P|lnTo|g24|g21
+    P|lnTo|g24|g20
+    P|arcTo|g27|g27|0|cd4
+    P|lnTo|g25|g19
+    P|arcTo|g27|g27|cd4|cd4
+    P|lnTo|g26|g21
+    P|lnTo|g11|g21
+    P|lnTo|g11|g20
+    P|arcTo|g17|g17|cd2|-5400000
+    P|lnTo|hc|g10
+    P|arcTo|g17|g17|cd4|-5400000
+    P|lnTo|g22|g21
+    P|close
+    P|moveTo|g12|g21
+    P|lnTo|g23|g9
+    P|lnTo|hc|g21
+    P|lnTo|g24|g21
+    P|lnTo|g24|g20
+    P|arcTo|g27|g27|0|cd4
+    P|lnTo|g25|g19
+    P|arcTo|g27|g27|cd4|cd4
+    P|lnTo|g26|g21
+    P|lnTo|g11|g21
+    P|lnTo|g11|g20
+    P|arcTo|g17|g17|cd2|-5400000
+    P|lnTo|hc|g10
+    P|arcTo|g17|g17|cd4|-5400000
+    P|lnTo|g22|g21
+    P|close
+    P|moveTo|g12|g21
+    P|lnTo|g22|g21
+    P|lnTo|g22|g20
+    P|arcTo|g17|g17|0|cd4
+    P|lnTo|g25|g10
+    P|arcTo|g17|g17|cd4|cd4
+    P|lnTo|g11|g21
+    P|lnTo|g26|g21
+    P|lnTo|g26|g20
+    P|arcTo|g27|g27|cd2|-5400000
+    P|lnTo|hc|g19
+    P|arcTo|g27|g27|cd4|-5400000
+    P|lnTo|g24|g21
+    P|lnTo|hc|g21
+    P|lnTo|g23|g9
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    actionButtonSound
+    G|dx2|*/ ss 3 8
+    G|g9|+- vc 0 dx2
+    G|g10|+- vc dx2 0
+    G|g11|+- hc 0 dx2
+    G|g12|+- hc dx2 0
+    G|g13|*/ ss 3 4
+    G|g14|*/ g13 1 8
+    G|g15|*/ g13 5 16
+    G|g16|*/ g13 5 8
+    G|g17|*/ g13 11 16
+    G|g18|*/ g13 3 4
+    G|g19|*/ g13 7 8
+    G|g20|+- g9 g14 0
+    G|g21|+- g9 g15 0
+    G|g22|+- g9 g17 0
+    G|g23|+- g9 g19 0
+    G|g24|+- g11 g15 0
+    G|g25|+- g11 g16 0
+    G|g26|+- g11 g18 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|g11|g21
+    P|lnTo|g11|g22
+    P|lnTo|g24|g22
+    P|lnTo|g25|g10
+    P|lnTo|g25|g9
+    P|lnTo|g24|g21
+    P|close
+    P|moveTo|g11|g21
+    P|lnTo|g11|g22
+    P|lnTo|g24|g22
+    P|lnTo|g25|g10
+    P|lnTo|g25|g9
+    P|lnTo|g24|g21
+    P|close
+    P|moveTo|g11|g21
+    P|lnTo|g24|g21
+    P|lnTo|g25|g9
+    P|lnTo|g25|g10
+    P|lnTo|g24|g22
+    P|lnTo|g11|g22
+    P|close
+    P|moveTo|g26|g21
+    P|lnTo|g12|g20
+    P|moveTo|g26|vc
+    P|lnTo|g12|vc
+    P|moveTo|g26|g22
+    P|lnTo|g12|g23
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    arc
+    A|adj1|val 16200000
+    A|adj2|val 0
+    G|stAng|pin 0 adj1 21599999
+    G|enAng|pin 0 adj2 21599999
+    G|sw11|+- enAng 0 stAng
+    G|sw12|+- sw11 21600000 0
+    G|swAng|?: sw11 sw11 sw12
+    G|wt1|sin wd2 stAng
+    G|ht1|cos hd2 stAng
+    G|dx1|cat2 wd2 ht1 wt1
+    G|dy1|sat2 hd2 ht1 wt1
+    G|wt2|sin wd2 enAng
+    G|ht2|cos hd2 enAng
+    G|dx2|cat2 wd2 ht2 wt2
+    G|dy2|sat2 hd2 ht2 wt2
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|x2|+- hc dx2 0
+    G|y2|+- vc dy2 0
+    G|sw0|+- 21600000 0 stAng
+    G|da1|+- swAng 0 sw0
+    G|g1|max x1 x2
+    G|ir|?: da1 r g1
+    G|sw1|+- cd4 0 stAng
+    G|sw2|+- 27000000 0 stAng
+    G|sw3|?: sw1 sw1 sw2
+    G|da2|+- swAng 0 sw3
+    G|g5|max y1 y2
+    G|ib|?: da2 b g5
+    G|sw4|+- cd2 0 stAng
+    G|sw5|+- 32400000 0 stAng
+    G|sw6|?: sw4 sw4 sw5
+    G|da3|+- swAng 0 sw6
+    G|g9|min x1 x2
+    G|il|?: da3 l g9
+    G|sw7|+- 3cd4 0 stAng
+    G|sw8|+- 37800000 0 stAng
+    G|sw9|?: sw7 sw7 sw8
+    G|da4|+- swAng 0 sw9
+    G|g13|min y1 y2
+    G|it|?: da4 t g13
+    G|cang1|+- stAng 0 cd4
+    G|cang2|+- enAng cd4 0
+    G|cang3|+/ cang1 cang2 2
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd2|stAng|swAng
+    P|lnTo|hc|vc
+    P|close
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd2|stAng|swAng
+    bentArrow
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 43750
+    G|a2|pin 0 adj2 50000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|a3|pin 0 adj3 50000
+    G|th|*/ ss a1 100000
+    G|aw2|*/ ss a2 100000
+    G|th2|*/ th 1 2
+    G|dh2|+- aw2 0 th2
+    G|ah|*/ ss a3 100000
+    G|bw|+- r 0 ah
+    G|bh|+- b 0 dh2
+    G|bs|min bw bh
+    G|maxAdj4|*/ 100000 bs ss
+    G|a4|pin 0 adj4 maxAdj4
+    G|bd|*/ ss a4 100000
+    G|bd3|+- bd 0 th
+    G|bd2|max bd3 0
+    G|x3|+- th bd2 0
+    G|x4|+- r 0 ah
+    G|y3|+- dh2 th 0
+    G|y4|+- y3 dh2 0
+    G|y5|+- dh2 bd 0
+    G|y6|+- y3 bd2 0
+    P|moveTo|l|b
+    P|lnTo|l|y5
+    P|arcTo|bd|bd|cd2|cd4
+    P|lnTo|x4|dh2
+    P|lnTo|x4|t
+    P|lnTo|r|aw2
+    P|lnTo|x4|y4
+    P|lnTo|x4|y3
+    P|lnTo|x3|y3
+    P|arcTo|bd2|bd2|3cd4|-5400000
+    P|lnTo|th|b
+    P|close
+    bentConnector2
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    bentConnector3
+    A|adj1|val 50000
+    G|x1|*/ w adj1 100000
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|x1|b
+    P|lnTo|r|b
+    bentConnector4
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|x1|*/ w adj1 100000
+    G|x2|+/ x1 r 2
+    G|y2|*/ h adj2 100000
+    G|y1|+/ t y2 2
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|x1|y2
+    P|lnTo|r|y2
+    P|lnTo|r|b
+    bentConnector5
+    A|adj1|val 50000
+    A|adj2|val 50000
+    A|adj3|val 50000
+    G|x1|*/ w adj1 100000
+    G|x3|*/ w adj3 100000
+    G|x2|+/ x1 x3 2
+    G|y2|*/ h adj2 100000
+    G|y1|+/ t y2 2
+    G|y3|+/ b y2 2
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|x1|y2
+    P|lnTo|x3|y2
+    P|lnTo|x3|b
+    P|lnTo|r|b
+    bentUpArrow
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|a3|pin 0 adj3 50000
+    G|y1|*/ ss a3 100000
+    G|dx1|*/ ss a2 50000
+    G|x1|+- r 0 dx1
+    G|dx3|*/ ss a2 100000
+    G|x3|+- r 0 dx3
+    G|dx2|*/ ss a1 200000
+    G|x2|+- x3 0 dx2
+    G|x4|+- x3 dx2 0
+    G|dy2|*/ ss a1 100000
+    G|y2|+- b 0 dy2
+    G|x0|*/ x4 1 2
+    G|y3|+/ y2 b 2
+    G|y15|+/ y1 b 2
+    P|moveTo|l|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|y1
+    P|lnTo|x1|y1
+    P|lnTo|x3|t
+    P|lnTo|r|y1
+    P|lnTo|x4|y1
+    P|lnTo|x4|b
+    P|lnTo|l|b
+    P|close
+    bevel
+    A|adj|val 12500
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    P|moveTo|x1|x1
+    P|lnTo|x2|x1
+    P|lnTo|x2|y2
+    P|lnTo|x1|y2
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|x2|x1
+    P|lnTo|x1|x1
+    P|close
+    P|moveTo|l|b
+    P|lnTo|x1|y2
+    P|lnTo|x2|y2
+    P|lnTo|r|b
+    P|close
+    P|moveTo|l|t
+    P|lnTo|x1|x1
+    P|lnTo|x1|y2
+    P|lnTo|l|b
+    P|close
+    P|moveTo|r|t
+    P|lnTo|r|b
+    P|lnTo|x2|y2
+    P|lnTo|x2|x1
+    P|close
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|x1
+    P|lnTo|x2|x1
+    P|lnTo|x2|y2
+    P|lnTo|x1|y2
+    P|close
+    P|moveTo|l|t
+    P|lnTo|x1|x1
+    P|moveTo|l|b
+    P|lnTo|x1|y2
+    P|moveTo|r|t
+    P|lnTo|x2|x1
+    P|moveTo|r|b
+    P|lnTo|x2|y2
+    blockArc
+    A|adj1|val 10800000
+    A|adj2|val 0
+    A|adj3|val 25000
+    G|stAng|pin 0 adj1 21599999
+    G|istAng|pin 0 adj2 21599999
+    G|a3|pin 0 adj3 50000
+    G|sw11|+- istAng 0 stAng
+    G|sw12|+- sw11 21600000 0
+    G|swAng|?: sw11 sw11 sw12
+    G|iswAng|+- 0 0 swAng
+    G|wt1|sin wd2 stAng
+    G|ht1|cos hd2 stAng
+    G|wt3|sin wd2 istAng
+    G|ht3|cos hd2 istAng
+    G|dx1|cat2 wd2 ht1 wt1
+    G|dy1|sat2 hd2 ht1 wt1
+    G|dx3|cat2 wd2 ht3 wt3
+    G|dy3|sat2 hd2 ht3 wt3
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|x3|+- hc dx3 0
+    G|y3|+- vc dy3 0
+    G|dr|*/ ss a3 100000
+    G|iwd2|+- wd2 0 dr
+    G|ihd2|+- hd2 0 dr
+    G|wt2|sin iwd2 istAng
+    G|ht2|cos ihd2 istAng
+    G|wt4|sin iwd2 stAng
+    G|ht4|cos ihd2 stAng
+    G|dx2|cat2 iwd2 ht2 wt2
+    G|dy2|sat2 ihd2 ht2 wt2
+    G|dx4|cat2 iwd2 ht4 wt4
+    G|dy4|sat2 ihd2 ht4 wt4
+    G|x2|+- hc dx2 0
+    G|y2|+- vc dy2 0
+    G|x4|+- hc dx4 0
+    G|y4|+- vc dy4 0
+    G|sw0|+- 21600000 0 stAng
+    G|da1|+- swAng 0 sw0
+    G|g1|max x1 x2
+    G|g2|max x3 x4
+    G|g3|max g1 g2
+    G|ir|?: da1 r g3
+    G|sw1|+- cd4 0 stAng
+    G|sw2|+- 27000000 0 stAng
+    G|sw3|?: sw1 sw1 sw2
+    G|da2|+- swAng 0 sw3
+    G|g5|max y1 y2
+    G|g6|max y3 y4
+    G|g7|max g5 g6
+    G|ib|?: da2 b g7
+    G|sw4|+- cd2 0 stAng
+    G|sw5|+- 32400000 0 stAng
+    G|sw6|?: sw4 sw4 sw5
+    G|da3|+- swAng 0 sw6
+    G|g9|min x1 x2
+    G|g10|min x3 x4
+    G|g11|min g9 g10
+    G|il|?: da3 l g11
+    G|sw7|+- 3cd4 0 stAng
+    G|sw8|+- 37800000 0 stAng
+    G|sw9|?: sw7 sw7 sw8
+    G|da4|+- swAng 0 sw9
+    G|g13|min y1 y2
+    G|g14|min y3 y4
+    G|g15|min g13 g14
+    G|it|?: da4 t g15
+    G|x5|+/ x1 x4 2
+    G|y5|+/ y1 y4 2
+    G|x6|+/ x3 x2 2
+    G|y6|+/ y3 y2 2
+    G|cang1|+- stAng 0 cd4
+    G|cang2|+- istAng cd4 0
+    G|cang3|+/ cang1 cang2 2
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd2|stAng|swAng
+    P|lnTo|x2|y2
+    P|arcTo|iwd2|ihd2|istAng|iswAng
+    P|close
+    borderCallout1
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 112500
+    A|adj4|val -38333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    borderCallout2
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 112500
+    A|adj6|val -46667
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    borderCallout3
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 100000
+    A|adj6|val -16667
+    A|adj7|val 112963
+    A|adj8|val -8333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    G|y4|*/ h adj7 100000
+    G|x4|*/ w adj8 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    P|lnTo|x4|y4
+    bracePair
+    A|adj|val 8333
+    G|a|pin 0 adj 25000
+    G|x1|*/ ss a 100000
+    G|x2|*/ ss a 50000
+    G|x3|+- r 0 x2
+    G|x4|+- r 0 x1
+    G|y2|+- vc 0 x1
+    G|y3|+- vc x1 0
+    G|y4|+- b 0 x1
+    G|it|*/ x1 29289 100000
+    G|il|+- x1 it 0
+    G|ir|+- r 0 il
+    G|ib|+- b 0 it
+    P|moveTo|x2|b
+    P|arcTo|x1|x1|cd4|cd4
+    P|lnTo|x1|y3
+    P|arcTo|x1|x1|0|-5400000
+    P|arcTo|x1|x1|cd4|-5400000
+    P|lnTo|x1|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|lnTo|x3|t
+    P|arcTo|x1|x1|3cd4|cd4
+    P|lnTo|x4|y2
+    P|arcTo|x1|x1|cd2|-5400000
+    P|arcTo|x1|x1|3cd4|-5400000
+    P|lnTo|x4|y4
+    P|arcTo|x1|x1|0|cd4
+    P|close
+    P|moveTo|x2|b
+    P|arcTo|x1|x1|cd4|cd4
+    P|lnTo|x1|y3
+    P|arcTo|x1|x1|0|-5400000
+    P|arcTo|x1|x1|cd4|-5400000
+    P|lnTo|x1|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|moveTo|x3|t
+    P|arcTo|x1|x1|3cd4|cd4
+    P|lnTo|x4|y2
+    P|arcTo|x1|x1|cd2|-5400000
+    P|arcTo|x1|x1|3cd4|-5400000
+    P|lnTo|x4|y4
+    P|arcTo|x1|x1|0|cd4
+    bracketPair
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    G|il|*/ x1 29289 100000
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|lnTo|x2|t
+    P|arcTo|x1|x1|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|x1|x1|0|cd4
+    P|lnTo|x1|b
+    P|arcTo|x1|x1|cd4|cd4
+    P|close
+    P|moveTo|x1|b
+    P|arcTo|x1|x1|cd4|cd4
+    P|lnTo|l|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|moveTo|x2|t
+    P|arcTo|x1|x1|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|x1|x1|0|cd4
+    callout1
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 112500
+    A|adj4|val -38333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    callout2
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 112500
+    A|adj6|val -46667
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    callout3
+    A|adj1|val 18750
+    A|adj2|val -8333
+    A|adj3|val 18750
+    A|adj4|val -16667
+    A|adj5|val 100000
+    A|adj6|val -16667
+    A|adj7|val 112963
+    A|adj8|val -8333
+    G|y1|*/ h adj1 100000
+    G|x1|*/ w adj2 100000
+    G|y2|*/ h adj3 100000
+    G|x2|*/ w adj4 100000
+    G|y3|*/ h adj5 100000
+    G|x3|*/ w adj6 100000
+    G|y4|*/ h adj7 100000
+    G|x4|*/ w adj8 100000
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|x2|y2
+    P|lnTo|x3|y3
+    P|lnTo|x4|y4
+    can
+    A|adj|val 25000
+    G|maxAdj|*/ 50000 h ss
+    G|a|pin 0 adj maxAdj
+    G|y1|*/ ss a 200000
+    G|y2|+- y1 y1 0
+    G|y3|+- b 0 y1
+    P|moveTo|l|y1
+    P|arcTo|wd2|y1|cd2|-10800000
+    P|lnTo|r|y3
+    P|arcTo|wd2|y1|0|cd2
+    P|close
+    P|moveTo|l|y1
+    P|arcTo|wd2|y1|cd2|cd2
+    P|arcTo|wd2|y1|0|cd2
+    P|close
+    P|moveTo|r|y1
+    P|arcTo|wd2|y1|0|cd2
+    P|arcTo|wd2|y1|cd2|cd2
+    P|lnTo|r|y3
+    P|arcTo|wd2|y1|0|cd2
+    P|lnTo|l|y1
+    chartPlus
+    P|moveTo|5|0
+    P|lnTo|5|10
+    P|moveTo|0|5
+    P|lnTo|10|5
+    P|moveTo|0|0
+    P|lnTo|0|10
+    P|lnTo|10|10
+    P|lnTo|10|0
+    P|close
+    chartStar
+    P|moveTo|0|0
+    P|lnTo|10|10
+    P|moveTo|0|10
+    P|lnTo|10|0
+    P|moveTo|5|0
+    P|lnTo|5|10
+    P|moveTo|0|0
+    P|lnTo|0|10
+    P|lnTo|10|10
+    P|lnTo|10|0
+    P|close
+    chartX
+    P|moveTo|0|0
+    P|lnTo|10|10
+    P|moveTo|0|10
+    P|lnTo|10|0
+    P|moveTo|0|0
+    P|lnTo|0|10
+    P|lnTo|10|10
+    P|lnTo|10|0
+    P|close
+    chevron
+    A|adj|val 50000
+    G|maxAdj|*/ 100000 w ss
+    G|a|pin 0 adj maxAdj
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|x3|*/ x2 1 2
+    G|dx|+- x2 0 x1
+    G|il|?: dx x1 l
+    G|ir|?: dx x2 r
+    P|moveTo|l|t
+    P|lnTo|x2|t
+    P|lnTo|r|vc
+    P|lnTo|x2|b
+    P|lnTo|l|b
+    P|lnTo|x1|vc
+    P|close
+    chord
+    A|adj1|val 2700000
+    A|adj2|val 16200000
+    G|stAng|pin 0 adj1 21599999
+    G|enAng|pin 0 adj2 21599999
+    G|sw1|+- enAng 0 stAng
+    G|sw2|+- sw1 21600000 0
+    G|swAng|?: sw1 sw1 sw2
+    G|wt1|sin wd2 stAng
+    G|ht1|cos hd2 stAng
+    G|dx1|cat2 wd2 ht1 wt1
+    G|dy1|sat2 hd2 ht1 wt1
+    G|wt2|sin wd2 enAng
+    G|ht2|cos hd2 enAng
+    G|dx2|cat2 wd2 ht2 wt2
+    G|dy2|sat2 hd2 ht2 wt2
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|x2|+- hc dx2 0
+    G|y2|+- vc dy2 0
+    G|x3|+/ x1 x2 2
+    G|y3|+/ y1 y2 2
+    G|midAng0|*/ swAng 1 2
+    G|midAng|+- stAng midAng0 cd2
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd2|stAng|swAng
+    P|close
+    circularArrow
+    A|adj1|val 12500
+    A|adj2|val 1142319
+    A|adj3|val 20457681
+    A|adj4|val 10800000
+    A|adj5|val 12500
+    G|a5|pin 0 adj5 25000
+    G|maxAdj1|*/ a5 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|enAng|pin 1 adj3 21599999
+    G|stAng|pin 0 adj4 21599999
+    G|th|*/ ss a1 100000
+    G|thh|*/ ss a5 100000
+    G|th2|*/ th 1 2
+    G|rw1|+- wd2 th2 thh
+    G|rh1|+- hd2 th2 thh
+    G|rw2|+- rw1 0 th
+    G|rh2|+- rh1 0 th
+    G|rw3|+- rw2 th2 0
+    G|rh3|+- rh2 th2 0
+    G|wtH|sin rw3 enAng
+    G|htH|cos rh3 enAng
+    G|dxH|cat2 rw3 htH wtH
+    G|dyH|sat2 rh3 htH wtH
+    G|xH|+- hc dxH 0
+    G|yH|+- vc dyH 0
+    G|rI|min rw2 rh2
+    G|u1|*/ dxH dxH 1
+    G|u2|*/ dyH dyH 1
+    G|u3|*/ rI rI 1
+    G|u4|+- u1 0 u3
+    G|u5|+- u2 0 u3
+    G|u6|*/ u4 u5 u1
+    G|u7|*/ u6 1 u2
+    G|u8|+- 1 0 u7
+    G|u9|sqrt u8
+    G|u10|*/ u4 1 dxH
+    G|u11|*/ u10 1 dyH
+    G|u12|+/ 1 u9 u11
+    G|u13|at2 1 u12
+    G|u14|+- u13 21600000 0
+    G|u15|?: u13 u13 u14
+    G|u16|+- u15 0 enAng
+    G|u17|+- u16 21600000 0
+    G|u18|?: u16 u16 u17
+    G|u19|+- u18 0 cd2
+    G|u20|+- u18 0 21600000
+    G|u21|?: u19 u20 u18
+    G|maxAng|abs u21
+    G|aAng|pin 0 adj2 maxAng
+    G|ptAng|+- enAng aAng 0
+    G|wtA|sin rw3 ptAng
+    G|htA|cos rh3 ptAng
+    G|dxA|cat2 rw3 htA wtA
+    G|dyA|sat2 rh3 htA wtA
+    G|xA|+- hc dxA 0
+    G|yA|+- vc dyA 0
+    G|wtE|sin rw1 stAng
+    G|htE|cos rh1 stAng
+    G|dxE|cat2 rw1 htE wtE
+    G|dyE|sat2 rh1 htE wtE
+    G|xE|+- hc dxE 0
+    G|yE|+- vc dyE 0
+    G|dxG|cos thh ptAng
+    G|dyG|sin thh ptAng
+    G|xG|+- xH dxG 0
+    G|yG|+- yH dyG 0
+    G|dxB|cos thh ptAng
+    G|dyB|sin thh ptAng
+    G|xB|+- xH 0 dxB 0
+    G|yB|+- yH 0 dyB 0
+    G|sx1|+- xB 0 hc
+    G|sy1|+- yB 0 vc
+    G|sx2|+- xG 0 hc
+    G|sy2|+- yG 0 vc
+    G|rO|min rw1 rh1
+    G|x1O|*/ sx1 rO rw1
+    G|y1O|*/ sy1 rO rh1
+    G|x2O|*/ sx2 rO rw1
+    G|y2O|*/ sy2 rO rh1
+    G|dxO|+- x2O 0 x1O
+    G|dyO|+- y2O 0 y1O
+    G|dO|mod dxO dyO 0
+    G|q1|*/ x1O y2O 1
+    G|q2|*/ x2O y1O 1
+    G|DO|+- q1 0 q2
+    G|q3|*/ rO rO 1
+    G|q4|*/ dO dO 1
+    G|q5|*/ q3 q4 1
+    G|q6|*/ DO DO 1
+    G|q7|+- q5 0 q6
+    G|q8|max q7 0
+    G|sdelO|sqrt q8
+    G|ndyO|*/ dyO -1 1
+    G|sdyO|?: ndyO -1 1
+    G|q9|*/ sdyO dxO 1
+    G|q10|*/ q9 sdelO 1
+    G|q11|*/ DO dyO 1
+    G|dxF1|+/ q11 q10 q4
+    G|q12|+- q11 0 q10
+    G|dxF2|*/ q12 1 q4
+    G|adyO|abs dyO
+    G|q13|*/ adyO sdelO 1
+    G|q14|*/ DO dxO -1
+    G|dyF1|+/ q14 q13 q4
+    G|q15|+- q14 0 q13
+    G|dyF2|*/ q15 1 q4
+    G|q16|+- x2O 0 dxF1
+    G|q17|+- x2O 0 dxF2
+    G|q18|+- y2O 0 dyF1
+    G|q19|+- y2O 0 dyF2
+    G|q20|mod q16 q18 0
+    G|q21|mod q17 q19 0
+    G|q22|+- q21 0 q20
+    G|dxF|?: q22 dxF1 dxF2
+    G|dyF|?: q22 dyF1 dyF2
+    G|sdxF|*/ dxF rw1 rO
+    G|sdyF|*/ dyF rh1 rO
+    G|xF|+- hc sdxF 0
+    G|yF|+- vc sdyF 0
+    G|x1I|*/ sx1 rI rw2
+    G|y1I|*/ sy1 rI rh2
+    G|x2I|*/ sx2 rI rw2
+    G|y2I|*/ sy2 rI rh2
+    G|dxI|+- x2I 0 x1I
+    G|dyI|+- y2I 0 y1I
+    G|dI|mod dxI dyI 0
+    G|v1|*/ x1I y2I 1
+    G|v2|*/ x2I y1I 1
+    G|DI|+- v1 0 v2
+    G|v3|*/ rI rI 1
+    G|v4|*/ dI dI 1
+    G|v5|*/ v3 v4 1
+    G|v6|*/ DI DI 1
+    G|v7|+- v5 0 v6
+    G|v8|max v7 0
+    G|sdelI|sqrt v8
+    G|v9|*/ sdyO dxI 1
+    G|v10|*/ v9 sdelI 1
+    G|v11|*/ DI dyI 1
+    G|dxC1|+/ v11 v10 v4
+    G|v12|+- v11 0 v10
+    G|dxC2|*/ v12 1 v4
+    G|adyI|abs dyI
+    G|v13|*/ adyI sdelI 1
+    G|v14|*/ DI dxI -1
+    G|dyC1|+/ v14 v13 v4
+    G|v15|+- v14 0 v13
+    G|dyC2|*/ v15 1 v4
+    G|v16|+- x1I 0 dxC1
+    G|v17|+- x1I 0 dxC2
+    G|v18|+- y1I 0 dyC1
+    G|v19|+- y1I 0 dyC2
+    G|v20|mod v16 v18 0
+    G|v21|mod v17 v19 0
+    G|v22|+- v21 0 v20
+    G|dxC|?: v22 dxC1 dxC2
+    G|dyC|?: v22 dyC1 dyC2
+    G|sdxC|*/ dxC rw2 rI
+    G|sdyC|*/ dyC rh2 rI
+    G|xC|+- hc sdxC 0
+    G|yC|+- vc sdyC 0
+    G|ist0|at2 sdxC sdyC
+    G|ist1|+- ist0 21600000 0
+    G|istAng|?: ist0 ist0 ist1
+    G|isw1|+- stAng 0 istAng
+    G|isw2|+- isw1 0 21600000
+    G|iswAng|?: isw1 isw2 isw1
+    G|p1|+- xF 0 xC
+    G|p2|+- yF 0 yC
+    G|p3|mod p1 p2 0
+    G|p4|*/ p3 1 2
+    G|p5|+- p4 0 thh
+    G|xGp|?: p5 xF xG
+    G|yGp|?: p5 yF yG
+    G|xBp|?: p5 xC xB
+    G|yBp|?: p5 yC yB
+    G|en0|at2 sdxF sdyF
+    G|en1|+- en0 21600000 0
+    G|en2|?: en0 en0 en1
+    G|sw0|+- en2 0 stAng
+    G|sw1|+- sw0 21600000 0
+    G|swAng|?: sw0 sw0 sw1
+    G|wtI|sin rw3 stAng
+    G|htI|cos rh3 stAng
+    G|dxI|cat2 rw3 htI wtI
+    G|dyI|sat2 rh3 htI wtI
+    G|xI|+- hc dxI 0
+    G|yI|+- vc dyI 0
+    G|aI|+- stAng 0 cd4
+    G|aA|+- ptAng cd4 0
+    G|aB|+- ptAng cd2 0
+    G|idx|cos rw1 2700000
+    G|idy|sin rh1 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|xE|yE
+    P|arcTo|rw1|rh1|stAng|swAng
+    P|lnTo|xGp|yGp
+    P|lnTo|xA|yA
+    P|lnTo|xBp|yBp
+    P|lnTo|xC|yC
+    P|arcTo|rw2|rh2|istAng|iswAng
+    P|close
+    cloud
+    G|il|*/ w 2977 21600
+    G|it|*/ h 3262 21600
+    G|ir|*/ w 17087 21600
+    G|ib|*/ h 17337 21600
+    G|g27|*/ w 67 21600
+    G|g28|*/ h 21577 21600
+    G|g29|*/ w 21582 21600
+    G|g30|*/ h 1235 21600
+    P|moveTo|3900|14370
+    P|arcTo|6753|9190|-11429249|7426832
+    P|arcTo|5333|7267|-8646143|5396714
+    P|arcTo|4365|5945|-8748475|5983381
+    P|arcTo|4857|6595|-7859164|7034504
+    P|arcTo|5333|7273|-4722533|6541615
+    P|arcTo|6775|9220|-2776035|7816140
+    P|arcTo|5785|7867|37501|6842000
+    P|arcTo|6752|9215|1347096|6910353
+    P|arcTo|7720|10543|3974558|4542661
+    P|arcTo|4360|5918|-16496525|8804134
+    P|arcTo|4345|5945|-14809710|9151131
+    P|close
+    P|moveTo|4693|26177
+    P|arcTo|4345|5945|5204520|1585770
+    P|moveTo|6928|34899
+    P|arcTo|4360|5918|4416628|686848
+    P|moveTo|16478|39090
+    P|arcTo|6752|9215|8257449|844866
+    P|moveTo|28827|34751
+    P|arcTo|6752|9215|387196|959901
+    P|moveTo|34129|22954
+    P|arcTo|5785|7867|-4217541|4255042
+    P|moveTo|41798|15354
+    P|arcTo|5333|7273|1819082|1665090
+    P|moveTo|38324|5426
+    P|arcTo|4857|6595|-824660|891534
+    P|moveTo|29078|3952
+    P|arcTo|4857|6595|-8950887|1091722
+    P|moveTo|22141|4720
+    P|arcTo|4365|5945|-9809656|1061181
+    P|moveTo|14000|5192
+    P|arcTo|6753|9190|-4002417|739161
+    P|moveTo|4127|15789
+    P|arcTo|6753|9190|9459261|711490
+    cloudCallout
+    A|adj1|val -20833
+    A|adj2|val 62500
+    G|dxPos|*/ w adj1 100000
+    G|dyPos|*/ h adj2 100000
+    G|xPos|+- hc dxPos 0
+    G|yPos|+- vc dyPos 0
+    G|ht|cat2 hd2 dxPos dyPos
+    G|wt|sat2 wd2 dxPos dyPos
+    G|g2|cat2 wd2 ht wt
+    G|g3|sat2 hd2 ht wt
+    G|g4|+- hc g2 0
+    G|g5|+- vc g3 0
+    G|g6|+- g4 0 xPos
+    G|g7|+- g5 0 yPos
+    G|g8|mod g6 g7 0
+    G|g9|*/ ss 6600 21600
+    G|g10|+- g8 0 g9
+    G|g11|*/ g10 1 3
+    G|g12|*/ ss 1800 21600
+    G|g13|+- g11 g12 0
+    G|g14|*/ g13 g6 g8
+    G|g15|*/ g13 g7 g8
+    G|g16|+- g14 xPos 0
+    G|g17|+- g15 yPos 0
+    G|g18|*/ ss 4800 21600
+    G|g19|*/ g11 2 1
+    G|g20|+- g18 g19 0
+    G|g21|*/ g20 g6 g8
+    G|g22|*/ g20 g7 g8
+    G|g23|+- g21 xPos 0
+    G|g24|+- g22 yPos 0
+    G|g25|*/ ss 1200 21600
+    G|g26|*/ ss 600 21600
+    G|x23|+- xPos g26 0
+    G|x24|+- g16 g25 0
+    G|x25|+- g23 g12 0
+    G|il|*/ w 2977 21600
+    G|it|*/ h 3262 21600
+    G|ir|*/ w 17087 21600
+    G|ib|*/ h 17337 21600
+    G|g27|*/ w 67 21600
+    G|g28|*/ h 21577 21600
+    G|g29|*/ w 21582 21600
+    G|g30|*/ h 1235 21600
+    G|pang|at2 dxPos dyPos
+    P|moveTo|3900|14370
+    P|arcTo|6753|9190|-11429249|7426832
+    P|arcTo|5333|7267|-8646143|5396714
+    P|arcTo|4365|5945|-8748475|5983381
+    P|arcTo|4857|6595|-7859164|7034504
+    P|arcTo|5333|7273|-4722533|6541615
+    P|arcTo|6775|9220|-2776035|7816140
+    P|arcTo|5785|7867|37501|6842000
+    P|arcTo|6752|9215|1347096|6910353
+    P|arcTo|7720|10543|3974558|4542661
+    P|arcTo|4360|5918|-16496525|8804134
+    P|arcTo|4345|5945|-14809710|9151131
+    P|close
+    P|moveTo|x23|yPos
+    P|arcTo|g26|g26|0|21600000
+    P|close
+    P|moveTo|x24|g17
+    P|arcTo|g25|g25|0|21600000
+    P|close
+    P|moveTo|x25|g24
+    P|arcTo|g12|g12|0|21600000
+    P|close
+    P|moveTo|4693|26177
+    P|arcTo|4345|5945|5204520|1585770
+    P|moveTo|6928|34899
+    P|arcTo|4360|5918|4416628|686848
+    P|moveTo|16478|39090
+    P|arcTo|6752|9215|8257449|844866
+    P|moveTo|28827|34751
+    P|arcTo|6752|9215|387196|959901
+    P|moveTo|34129|22954
+    P|arcTo|5785|7867|-4217541|4255042
+    P|moveTo|41798|15354
+    P|arcTo|5333|7273|1819082|1665090
+    P|moveTo|38324|5426
+    P|arcTo|4857|6595|-824660|891534
+    P|moveTo|29078|3952
+    P|arcTo|4857|6595|-8950887|1091722
+    P|moveTo|22141|4720
+    P|arcTo|4365|5945|-9809656|1061181
+    P|moveTo|14000|5192
+    P|arcTo|6753|9190|-4002417|739161
+    P|moveTo|4127|15789
+    P|arcTo|6753|9190|9459261|711490
+    corner
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj1|*/ 100000 h ss
+    G|maxAdj2|*/ 100000 w ss
+    G|a1|pin 0 adj1 maxAdj1
+    G|a2|pin 0 adj2 maxAdj2
+    G|x1|*/ ss a2 100000
+    G|dy1|*/ ss a1 100000
+    G|y1|+- b 0 dy1
+    G|cx1|*/ x1 1 2
+    G|cy1|+/ y1 b 2
+    G|d|+- w 0 h
+    G|it|?: d y1 t
+    G|ir|?: d r x1
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|x1|y1
+    P|lnTo|r|y1
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    cornerTabs
+    G|md|mod w h 0
+    G|dx|*/ 1 md 20
+    G|y1|+- 0 b dx
+    G|x1|+- 0 r dx
+    P|moveTo|l|t
+    P|lnTo|dx|t
+    P|lnTo|l|dx
+    P|close
+    P|moveTo|l|y1
+    P|lnTo|dx|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|lnTo|r|t
+    P|lnTo|r|dx
+    P|close
+    P|moveTo|r|y1
+    P|lnTo|r|b
+    P|lnTo|x1|b
+    P|close
+    cube
+    A|adj|val 25000
+    G|a|pin 0 adj 100000
+    G|y1|*/ ss a 100000
+    G|y4|+- b 0 y1
+    G|y2|*/ y4 1 2
+    G|y3|+/ y1 b 2
+    G|x4|+- r 0 y1
+    G|x2|*/ x4 1 2
+    G|x3|+/ y1 r 2
+    P|moveTo|l|y1
+    P|lnTo|x4|y1
+    P|lnTo|x4|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x4|y1
+    P|lnTo|r|t
+    P|lnTo|r|y4
+    P|lnTo|x4|b
+    P|close
+    P|moveTo|l|y1
+    P|lnTo|y1|t
+    P|lnTo|r|t
+    P|lnTo|x4|y1
+    P|close
+    P|moveTo|l|y1
+    P|lnTo|y1|t
+    P|lnTo|r|t
+    P|lnTo|r|y4
+    P|lnTo|x4|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|l|y1
+    P|lnTo|x4|y1
+    P|lnTo|r|t
+    P|moveTo|x4|y1
+    P|lnTo|x4|b
+    curvedConnector2
+    P|moveTo|l|t
+    P|cubicBezTo|wd2|t|r|hd2|r|b
+    curvedConnector3
+    A|adj1|val 50000
+    G|x2|*/ w adj1 100000
+    G|x1|+/ l x2 2
+    G|x3|+/ r x2 2
+    G|y3|*/ h 3 4
+    P|moveTo|l|t
+    P|cubicBezTo|x1|t|x2|hd4|x2|vc
+    P|cubicBezTo|x2|y3|x3|b|r|b
+    curvedConnector4
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|x2|*/ w adj1 100000
+    G|x1|+/ l x2 2
+    G|x3|+/ r x2 2
+    G|x4|+/ x2 x3 2
+    G|x5|+/ x3 r 2
+    G|y4|*/ h adj2 100000
+    G|y1|+/ t y4 2
+    G|y2|+/ t y1 2
+    G|y3|+/ y1 y4 2
+    G|y5|+/ b y4 2
+    P|moveTo|l|t
+    P|cubicBezTo|x1|t|x2|y2|x2|y1
+    P|cubicBezTo|x2|y3|x4|y4|x3|y4
+    P|cubicBezTo|x5|y4|r|y5|r|b
+    curvedConnector5
+    A|adj1|val 50000
+    A|adj2|val 50000
+    A|adj3|val 50000
+    G|x3|*/ w adj1 100000
+    G|x6|*/ w adj3 100000
+    G|x1|+/ x3 x6 2
+    G|x2|+/ l x3 2
+    G|x4|+/ x3 x1 2
+    G|x5|+/ x6 x1 2
+    G|x7|+/ x6 r 2
+    G|y4|*/ h adj2 100000
+    G|y1|+/ t y4 2
+    G|y2|+/ t y1 2
+    G|y3|+/ y1 y4 2
+    G|y5|+/ b y4 2
+    G|y6|+/ y5 y4 2
+    G|y7|+/ y5 b 2
+    P|moveTo|l|t
+    P|cubicBezTo|x2|t|x3|y2|x3|y1
+    P|cubicBezTo|x3|y3|x4|y4|x1|y4
+    P|cubicBezTo|x5|y4|x6|y6|x6|y5
+    P|cubicBezTo|x6|y7|x7|b|r|b
+    curvedDownArrow
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 25000
+    G|maxAdj2|*/ 50000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|a1|pin 0 adj1 100000
+    G|th|*/ ss a1 100000
+    G|aw|*/ ss a2 100000
+    G|q1|+/ th aw 4
+    G|wR|+- wd2 0 q1
+    G|q7|*/ wR 2 1
+    G|q8|*/ q7 q7 1
+    G|q9|*/ th th 1
+    G|q10|+- q8 0 q9
+    G|q11|sqrt q10
+    G|idy|*/ q11 h q7
+    G|maxAdj3|*/ 100000 idy ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|ah|*/ ss adj3 100000
+    G|x3|+- wR th 0
+    G|q2|*/ h h 1
+    G|q3|*/ ah ah 1
+    G|q4|+- q2 0 q3
+    G|q5|sqrt q4
+    G|dx|*/ q5 wR h
+    G|x5|+- wR dx 0
+    G|x7|+- x3 dx 0
+    G|q6|+- aw 0 th
+    G|dh|*/ q6 1 2
+    G|x4|+- x5 0 dh
+    G|x8|+- x7 dh 0
+    G|aw2|*/ aw 1 2
+    G|x6|+- r 0 aw2
+    G|y1|+- b 0 ah
+    G|swAng|at2 ah dx
+    G|mswAng|+- 0 0 swAng
+    G|iy|+- b 0 idy
+    G|ix|+/ wR x3 2
+    G|q12|*/ th 1 2
+    G|dang2|at2 idy q12
+    G|stAng|+- 3cd4 swAng 0
+    G|stAng2|+- 3cd4 0 dang2
+    G|swAng2|+- dang2 0 cd4
+    G|swAng3|+- cd4 dang2 0
+    P|moveTo|x6|b
+    P|lnTo|x4|y1
+    P|lnTo|x5|y1
+    P|arcTo|wR|h|stAng|mswAng
+    P|lnTo|x3|t
+    P|arcTo|wR|h|3cd4|swAng
+    P|lnTo|x8|y1
+    P|close
+    P|moveTo|ix|iy
+    P|arcTo|wR|h|stAng2|swAng2
+    P|lnTo|l|b
+    P|arcTo|wR|h|cd2|swAng3
+    P|close
+    P|moveTo|ix|iy
+    P|arcTo|wR|h|stAng2|swAng2
+    P|lnTo|l|b
+    P|arcTo|wR|h|cd2|cd4
+    P|lnTo|x3|t
+    P|arcTo|wR|h|3cd4|swAng
+    P|lnTo|x8|y1
+    P|lnTo|x6|b
+    P|lnTo|x4|y1
+    P|lnTo|x5|y1
+    P|arcTo|wR|h|stAng|mswAng
+    curvedLeftArrow
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 25000
+    G|maxAdj2|*/ 50000 h ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|a1|pin 0 adj1 a2
+    G|th|*/ ss a1 100000
+    G|aw|*/ ss a2 100000
+    G|q1|+/ th aw 4
+    G|hR|+- hd2 0 q1
+    G|q7|*/ hR 2 1
+    G|q8|*/ q7 q7 1
+    G|q9|*/ th th 1
+    G|q10|+- q8 0 q9
+    G|q11|sqrt q10
+    G|idx|*/ q11 w q7
+    G|maxAdj3|*/ 100000 idx ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|ah|*/ ss a3 100000
+    G|y3|+- hR th 0
+    G|q2|*/ w w 1
+    G|q3|*/ ah ah 1
+    G|q4|+- q2 0 q3
+    G|q5|sqrt q4
+    G|dy|*/ q5 hR w
+    G|y5|+- hR dy 0
+    G|y7|+- y3 dy 0
+    G|q6|+- aw 0 th
+    G|dh|*/ q6 1 2
+    G|y4|+- y5 0 dh
+    G|y8|+- y7 dh 0
+    G|aw2|*/ aw 1 2
+    G|y6|+- b 0 aw2
+    G|x1|+- l ah 0
+    G|swAng|at2 ah dy
+    G|mswAng|+- 0 0 swAng
+    G|ix|+- l idx 0
+    G|iy|+/ hR y3 2
+    G|q12|*/ th 1 2
+    G|dang2|at2 idx q12
+    G|swAng2|+- dang2 0 swAng
+    G|swAng3|+- swAng dang2 0
+    G|stAng3|+- 0 0 dang2
+    P|moveTo|l|y6
+    P|lnTo|x1|y4
+    P|lnTo|x1|y5
+    P|arcTo|w|hR|swAng|swAng2
+    P|arcTo|w|hR|stAng3|swAng3
+    P|lnTo|x1|y8
+    P|close
+    P|moveTo|r|y3
+    P|arcTo|w|hR|0|-5400000
+    P|lnTo|l|t
+    P|arcTo|w|hR|3cd4|cd4
+    P|close
+    P|moveTo|r|y3
+    P|arcTo|w|hR|0|-5400000
+    P|lnTo|l|t
+    P|arcTo|w|hR|3cd4|cd4
+    P|lnTo|r|y3
+    P|arcTo|w|hR|0|swAng
+    P|lnTo|x1|y8
+    P|lnTo|l|y6
+    P|lnTo|x1|y4
+    P|lnTo|x1|y5
+    P|arcTo|w|hR|swAng|swAng2
+    curvedRightArrow
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 25000
+    G|maxAdj2|*/ 50000 h ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|a1|pin 0 adj1 a2
+    G|th|*/ ss a1 100000
+    G|aw|*/ ss a2 100000
+    G|q1|+/ th aw 4
+    G|hR|+- hd2 0 q1
+    G|q7|*/ hR 2 1
+    G|q8|*/ q7 q7 1
+    G|q9|*/ th th 1
+    G|q10|+- q8 0 q9
+    G|q11|sqrt q10
+    G|idx|*/ q11 w q7
+    G|maxAdj3|*/ 100000 idx ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|ah|*/ ss a3 100000
+    G|y3|+- hR th 0
+    G|q2|*/ w w 1
+    G|q3|*/ ah ah 1
+    G|q4|+- q2 0 q3
+    G|q5|sqrt q4
+    G|dy|*/ q5 hR w
+    G|y5|+- hR dy 0
+    G|y7|+- y3 dy 0
+    G|q6|+- aw 0 th
+    G|dh|*/ q6 1 2
+    G|y4|+- y5 0 dh
+    G|y8|+- y7 dh 0
+    G|aw2|*/ aw 1 2
+    G|y6|+- b 0 aw2
+    G|x1|+- r 0 ah
+    G|swAng|at2 ah dy
+    G|stAng|+- cd2 0 swAng
+    G|mswAng|+- 0 0 swAng
+    G|ix|+- r 0 idx
+    G|iy|+/ hR y3 2
+    G|q12|*/ th 1 2
+    G|dang2|at2 idx q12
+    G|swAng2|+- dang2 0 cd4
+    G|swAng3|+- cd4 dang2 0
+    G|stAng3|+- cd2 0 dang2
+    P|moveTo|l|hR
+    P|arcTo|w|hR|cd2|mswAng
+    P|lnTo|x1|y4
+    P|lnTo|r|y6
+    P|lnTo|x1|y8
+    P|lnTo|x1|y7
+    P|arcTo|w|hR|stAng|swAng
+    P|close
+    P|moveTo|r|th
+    P|arcTo|w|hR|3cd4|swAng2
+    P|arcTo|w|hR|stAng3|swAng3
+    P|close
+    P|moveTo|l|hR
+    P|arcTo|w|hR|cd2|mswAng
+    P|lnTo|x1|y4
+    P|lnTo|r|y6
+    P|lnTo|x1|y8
+    P|lnTo|x1|y7
+    P|arcTo|w|hR|stAng|swAng
+    P|lnTo|l|hR
+    P|arcTo|w|hR|cd2|cd4
+    P|lnTo|r|th
+    P|arcTo|w|hR|3cd4|swAng2
+    curvedUpArrow
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 25000
+    G|maxAdj2|*/ 50000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|a1|pin 0 adj1 100000
+    G|th|*/ ss a1 100000
+    G|aw|*/ ss a2 100000
+    G|q1|+/ th aw 4
+    G|wR|+- wd2 0 q1
+    G|q7|*/ wR 2 1
+    G|q8|*/ q7 q7 1
+    G|q9|*/ th th 1
+    G|q10|+- q8 0 q9
+    G|q11|sqrt q10
+    G|idy|*/ q11 h q7
+    G|maxAdj3|*/ 100000 idy ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|ah|*/ ss adj3 100000
+    G|x3|+- wR th 0
+    G|q2|*/ h h 1
+    G|q3|*/ ah ah 1
+    G|q4|+- q2 0 q3
+    G|q5|sqrt q4
+    G|dx|*/ q5 wR h
+    G|x5|+- wR dx 0
+    G|x7|+- x3 dx 0
+    G|q6|+- aw 0 th
+    G|dh|*/ q6 1 2
+    G|x4|+- x5 0 dh
+    G|x8|+- x7 dh 0
+    G|aw2|*/ aw 1 2
+    G|x6|+- r 0 aw2
+    G|y1|+- t ah 0
+    G|swAng|at2 ah dx
+    G|mswAng|+- 0 0 swAng
+    G|iy|+- t idy 0
+    G|ix|+/ wR x3 2
+    G|q12|*/ th 1 2
+    G|dang2|at2 idy q12
+    G|swAng2|+- dang2 0 swAng
+    G|mswAng2|+- 0 0 swAng2
+    G|stAng3|+- cd4 0 swAng
+    G|swAng3|+- swAng dang2 0
+    G|stAng2|+- cd4 0 dang2
+    P|moveTo|x6|t
+    P|lnTo|x8|y1
+    P|lnTo|x7|y1
+    P|arcTo|wR|h|stAng3|swAng3
+    P|arcTo|wR|h|stAng2|swAng2
+    P|lnTo|x4|y1
+    P|close
+    P|moveTo|wR|b
+    P|arcTo|wR|h|cd4|cd4
+    P|lnTo|th|t
+    P|arcTo|wR|h|cd2|-5400000
+    P|close
+    P|moveTo|ix|iy
+    P|arcTo|wR|h|stAng2|swAng2
+    P|lnTo|x4|y1
+    P|lnTo|x6|t
+    P|lnTo|x8|y1
+    P|lnTo|x7|y1
+    P|arcTo|wR|h|stAng3|swAng
+    P|lnTo|wR|b
+    P|arcTo|wR|h|cd4|cd4
+    P|lnTo|th|t
+    P|arcTo|wR|h|cd2|-5400000
+    decagon
+    A|vf|val 105146
+    G|shd2|*/ hd2 vf 100000
+    G|dx1|cos wd2 2160000
+    G|dx2|cos wd2 4320000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|dy1|sin shd2 4320000
+    G|dy2|sin shd2 2160000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y4|+- vc dy1 0
+    P|moveTo|l|vc
+    P|lnTo|x1|y2
+    P|lnTo|x2|y1
+    P|lnTo|x3|y1
+    P|lnTo|x4|y2
+    P|lnTo|r|vc
+    P|lnTo|x4|y3
+    P|lnTo|x3|y4
+    P|lnTo|x2|y4
+    P|lnTo|x1|y3
+    P|close
+    diagStripe
+    A|adj|val 50000
+    G|a|pin 0 adj 100000
+    G|x2|*/ w a 100000
+    G|x1|*/ x2 1 2
+    G|x3|+/ x2 r 2
+    G|y2|*/ h a 100000
+    G|y1|*/ y2 1 2
+    G|y3|+/ y2 b 2
+    P|moveTo|l|y2
+    P|lnTo|x2|t
+    P|lnTo|r|t
+    P|lnTo|l|b
+    P|close
+    diamond
+    G|ir|*/ w 3 4
+    G|ib|*/ h 3 4
+    P|moveTo|l|vc
+    P|lnTo|hc|t
+    P|lnTo|r|vc
+    P|lnTo|hc|b
+    P|close
+    dodecagon
+    G|x1|*/ w 2894 21600
+    G|x2|*/ w 7906 21600
+    G|x3|*/ w 13694 21600
+    G|x4|*/ w 18706 21600
+    G|y1|*/ h 2894 21600
+    G|y2|*/ h 7906 21600
+    G|y3|*/ h 13694 21600
+    G|y4|*/ h 18706 21600
+    P|moveTo|l|y2
+    P|lnTo|x1|y1
+    P|lnTo|x2|t
+    P|lnTo|x3|t
+    P|lnTo|x4|y1
+    P|lnTo|r|y2
+    P|lnTo|r|y3
+    P|lnTo|x4|y4
+    P|lnTo|x3|b
+    P|lnTo|x2|b
+    P|lnTo|x1|y4
+    P|lnTo|l|y3
+    P|close
+    donut
+    A|adj|val 25000
+    G|a|pin 0 adj 50000
+    G|dr|*/ ss a 100000
+    G|iwd2|+- wd2 0 dr
+    G|ihd2|+- hd2 0 dr
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    P|moveTo|dr|vc
+    P|arcTo|iwd2|ihd2|cd2|-5400000
+    P|arcTo|iwd2|ihd2|cd4|-5400000
+    P|arcTo|iwd2|ihd2|0|-5400000
+    P|arcTo|iwd2|ihd2|3cd4|-5400000
+    P|close
+    doubleWave
+    A|adj1|val 6250
+    A|adj2|val 0
+    G|a1|pin 0 adj1 12500
+    G|a2|pin -10000 adj2 10000
+    G|y1|*/ h a1 100000
+    G|dy2|*/ y1 10 3
+    G|y2|+- y1 0 dy2
+    G|y3|+- y1 dy2 0
+    G|y4|+- b 0 y1
+    G|y5|+- y4 0 dy2
+    G|y6|+- y4 dy2 0
+    G|dx1|*/ w a2 100000
+    G|of2|*/ w a2 50000
+    G|x1|abs dx1
+    G|dx2|?: of2 0 of2
+    G|x2|+- l 0 dx2
+    G|dx8|?: of2 of2 0
+    G|x8|+- r 0 dx8
+    G|dx3|+/ dx2 x8 6
+    G|x3|+- x2 dx3 0
+    G|dx4|+/ dx2 x8 3
+    G|x4|+- x2 dx4 0
+    G|x5|+/ x2 x8 2
+    G|x6|+- x5 dx3 0
+    G|x7|+/ x6 x8 2
+    G|x9|+- l dx8 0
+    G|x15|+- r dx2 0
+    G|x10|+- x9 dx3 0
+    G|x11|+- x9 dx4 0
+    G|x12|+/ x9 x15 2
+    G|x13|+- x12 dx3 0
+    G|x14|+/ x13 x15 2
+    G|x16|+- r 0 x1
+    G|xAdj|+- hc dx1 0
+    G|il|max x2 x9
+    G|ir|min x8 x15
+    G|it|*/ h a1 50000
+    G|ib|+- b 0 it
+    P|moveTo|x2|y1
+    P|cubicBezTo|x3|y2|x4|y3|x5|y1
+    P|cubicBezTo|x6|y2|x7|y3|x8|y1
+    P|lnTo|x15|y4
+    P|cubicBezTo|x14|y6|x13|y5|x12|y4
+    P|cubicBezTo|x11|y6|x10|y5|x9|y4
+    P|close
+    downArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 100000 h ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|dy1|*/ ss a2 100000
+    G|y1|+- b 0 dy1
+    G|dx1|*/ w a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|dy2|*/ x1 dy1 wd2
+    G|y2|+- y1 dy2 0
+    P|moveTo|l|y1
+    P|lnTo|x1|y1
+    P|lnTo|x1|t
+    P|lnTo|x2|t
+    P|lnTo|x2|y1
+    P|lnTo|r|y1
+    P|lnTo|hc|b
+    P|close
+    downArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 64977
+    G|maxAdj2|*/ 50000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 100000 h ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss h
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dx1|*/ ss a2 100000
+    G|dx2|*/ ss a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|dy3|*/ ss a3 100000
+    G|y3|+- b 0 dy3
+    G|y2|*/ h a4 100000
+    G|y1|*/ y2 1 2
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|y2
+    P|lnTo|x3|y2
+    P|lnTo|x3|y3
+    P|lnTo|x4|y3
+    P|lnTo|hc|b
+    P|lnTo|x1|y3
+    P|lnTo|x2|y3
+    P|lnTo|x2|y2
+    P|lnTo|l|y2
+    P|close
+    ellipse
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    ellipseRibbon
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 12500
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 25000 adj2 75000
+    G|q10|+- 100000 0 a1
+    G|q11|*/ q10 1 2
+    G|q12|+- a1 0 q11
+    G|minAdj3|max 0 q12
+    G|a3|pin minAdj3 adj3 a1
+    G|dx2|*/ w a2 200000
+    G|x2|+- hc 0 dx2
+    G|x3|+- x2 wd8 0
+    G|x4|+- r 0 x3
+    G|x5|+- r 0 x2
+    G|x6|+- r 0 wd8
+    G|dy1|*/ h a3 100000
+    G|f1|*/ 4 dy1 w
+    G|q1|*/ x3 x3 w
+    G|q2|+- x3 0 q1
+    G|y1|*/ f1 q2 1
+    G|cx1|*/ x3 1 2
+    G|cy1|*/ f1 cx1 1
+    G|cx2|+- r 0 cx1
+    G|q1|*/ h a1 100000
+    G|dy3|+- q1 0 dy1
+    G|q3|*/ x2 x2 w
+    G|q4|+- x2 0 q3
+    G|q5|*/ f1 q4 1
+    G|y3|+- q5 dy3 0
+    G|q6|+- dy1 dy3 y3
+    G|q7|+- q6 dy1 0
+    G|cy3|+- q7 dy3 0
+    G|rh|+- b 0 q1
+    G|q8|*/ dy1 14 16
+    G|y2|+/ q8 rh 2
+    G|y5|+- q5 rh 0
+    G|y6|+- y3 rh 0
+    G|cx4|*/ x2 1 2
+    G|q9|*/ f1 cx4 1
+    G|cy4|+- q9 rh 0
+    G|cx5|+- r 0 cx4
+    G|cy6|+- cy3 rh 0
+    G|y7|+- y1 dy3 0
+    G|cy7|+- q1 q1 y7
+    G|y8|+- b 0 dy1
+    P|moveTo|l|t
+    P|quadBezTo|cx1|cy1|x3|y1
+    P|lnTo|x2|y3
+    P|quadBezTo|hc|cy3|x5|y3
+    P|lnTo|x4|y1
+    P|quadBezTo|cx2|cy1|r|t
+    P|lnTo|x6|y2
+    P|lnTo|r|rh
+    P|quadBezTo|cx5|cy4|x5|y5
+    P|lnTo|x5|y6
+    P|quadBezTo|hc|cy6|x2|y6
+    P|lnTo|x2|y5
+    P|quadBezTo|cx4|cy4|l|rh
+    P|lnTo|wd8|y2
+    P|close
+    P|moveTo|x3|y7
+    P|lnTo|x3|y1
+    P|lnTo|x2|y3
+    P|quadBezTo|hc|cy3|x5|y3
+    P|lnTo|x4|y1
+    P|lnTo|x4|y7
+    P|quadBezTo|hc|cy7|x3|y7
+    P|close
+    P|moveTo|l|t
+    P|quadBezTo|cx1|cy1|x3|y1
+    P|lnTo|x2|y3
+    P|quadBezTo|hc|cy3|x5|y3
+    P|lnTo|x4|y1
+    P|quadBezTo|cx2|cy1|r|t
+    P|lnTo|x6|y2
+    P|lnTo|r|rh
+    P|quadBezTo|cx5|cy4|x5|y5
+    P|lnTo|x5|y6
+    P|quadBezTo|hc|cy6|x2|y6
+    P|lnTo|x2|y5
+    P|quadBezTo|cx4|cy4|l|rh
+    P|lnTo|wd8|y2
+    P|close
+    P|moveTo|x2|y5
+    P|lnTo|x2|y3
+    P|moveTo|x5|y3
+    P|lnTo|x5|y5
+    P|moveTo|x3|y1
+    P|lnTo|x3|y7
+    P|moveTo|x4|y7
+    P|lnTo|x4|y1
+    ellipseRibbon2
+    A|adj1|val 25000
+    A|adj2|val 50000
+    A|adj3|val 12500
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 25000 adj2 75000
+    G|q10|+- 100000 0 a1
+    G|q11|*/ q10 1 2
+    G|q12|+- a1 0 q11
+    G|minAdj3|max 0 q12
+    G|a3|pin minAdj3 adj3 a1
+    G|dx2|*/ w a2 200000
+    G|x2|+- hc 0 dx2
+    G|x3|+- x2 wd8 0
+    G|x4|+- r 0 x3
+    G|x5|+- r 0 x2
+    G|x6|+- r 0 wd8
+    G|dy1|*/ h a3 100000
+    G|f1|*/ 4 dy1 w
+    G|q1|*/ x3 x3 w
+    G|q2|+- x3 0 q1
+    G|u1|*/ f1 q2 1
+    G|y1|+- b 0 u1
+    G|cx1|*/ x3 1 2
+    G|cu1|*/ f1 cx1 1
+    G|cy1|+- b 0 cu1
+    G|cx2|+- r 0 cx1
+    G|q1|*/ h a1 100000
+    G|dy3|+- q1 0 dy1
+    G|q3|*/ x2 x2 w
+    G|q4|+- x2 0 q3
+    G|q5|*/ f1 q4 1
+    G|u3|+- q5 dy3 0
+    G|y3|+- b 0 u3
+    G|q6|+- dy1 dy3 u3
+    G|q7|+- q6 dy1 0
+    G|cu3|+- q7 dy3 0
+    G|cy3|+- b 0 cu3
+    G|rh|+- b 0 q1
+    G|q8|*/ dy1 14 16
+    G|u2|+/ q8 rh 2
+    G|y2|+- b 0 u2
+    G|u5|+- q5 rh 0
+    G|y5|+- b 0 u5
+    G|u6|+- u3 rh 0
+    G|y6|+- b 0 u6
+    G|cx4|*/ x2 1 2
+    G|q9|*/ f1 cx4 1
+    G|cu4|+- q9 rh 0
+    G|cy4|+- b 0 cu4
+    G|cx5|+- r 0 cx4
+    G|cu6|+- cu3 rh 0
+    G|cy6|+- b 0 cu6
+    G|u7|+- u1 dy3 0
+    G|y7|+- b 0 u7
+    G|cu7|+- q1 q1 u7
+    G|cy7|+- b 0 cu7
+    P|moveTo|l|b
+    P|quadBezTo|cx1|cy1|x3|y1
+    P|lnTo|x2|y3
+    P|quadBezTo|hc|cy3|x5|y3
+    P|lnTo|x4|y1
+    P|quadBezTo|cx2|cy1|r|b
+    P|lnTo|x6|y2
+    P|lnTo|r|q1
+    P|quadBezTo|cx5|cy4|x5|y5
+    P|lnTo|x5|y6
+    P|quadBezTo|hc|cy6|x2|y6
+    P|lnTo|x2|y5
+    P|quadBezTo|cx4|cy4|l|q1
+    P|lnTo|wd8|y2
+    P|close
+    P|moveTo|x3|y7
+    P|lnTo|x3|y1
+    P|lnTo|x2|y3
+    P|quadBezTo|hc|cy3|x5|y3
+    P|lnTo|x4|y1
+    P|lnTo|x4|y7
+    P|quadBezTo|hc|cy7|x3|y7
+    P|close
+    P|moveTo|l|b
+    P|lnTo|wd8|y2
+    P|lnTo|l|q1
+    P|quadBezTo|cx4|cy4|x2|y5
+    P|lnTo|x2|y6
+    P|quadBezTo|hc|cy6|x5|y6
+    P|lnTo|x5|y5
+    P|quadBezTo|cx5|cy4|r|q1
+    P|lnTo|x6|y2
+    P|lnTo|r|b
+    P|quadBezTo|cx2|cy1|x4|y1
+    P|lnTo|x5|y3
+    P|quadBezTo|hc|cy3|x2|y3
+    P|lnTo|x3|y1
+    P|quadBezTo|cx1|cy1|l|b
+    P|close
+    P|moveTo|x2|y3
+    P|lnTo|x2|y5
+    P|moveTo|x5|y5
+    P|lnTo|x5|y3
+    P|moveTo|x3|y7
+    P|lnTo|x3|y1
+    P|moveTo|x4|y1
+    P|lnTo|x4|y7
+    flowChartAlternateProcess
+    G|x2|+- r 0 ssd6
+    G|y2|+- b 0 ssd6
+    G|il|*/ ssd6 29289 100000
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|ssd6
+    P|arcTo|ssd6|ssd6|cd2|cd4
+    P|lnTo|x2|t
+    P|arcTo|ssd6|ssd6|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|ssd6|ssd6|0|cd4
+    P|lnTo|ssd6|b
+    P|arcTo|ssd6|ssd6|cd4|cd4
+    P|close
+    flowChartCollate
+    G|ir|*/ w 3 4
+    G|ib|*/ h 3 4
+    P|moveTo|0|0
+    P|lnTo|2|0
+    P|lnTo|1|1
+    P|lnTo|2|2
+    P|lnTo|0|2
+    P|lnTo|1|1
+    P|close
+    flowChartConnector
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    flowChartDecision
+    G|ir|*/ w 3 4
+    G|ib|*/ h 3 4
+    P|moveTo|0|1
+    P|lnTo|1|0
+    P|lnTo|2|1
+    P|lnTo|1|2
+    P|close
+    flowChartDelay
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|t
+    P|lnTo|hc|t
+    P|arcTo|wd2|hd2|3cd4|cd2
+    P|lnTo|l|b
+    P|close
+    flowChartDisplay
+    G|x2|*/ w 5 6
+    P|moveTo|0|3
+    P|lnTo|1|0
+    P|lnTo|5|0
+    P|arcTo|1|3|3cd4|cd2
+    P|lnTo|1|6
+    P|close
+    flowChartDocument
+    G|y1|*/ h 17322 21600
+    G|y2|*/ h 20172 21600
+    P|moveTo|0|0
+    P|lnTo|21600|0
+    P|lnTo|21600|17322
+    P|cubicBezTo|10800|17322|10800|23922|0|20172
+    P|close
+    flowChartExtract
+    G|x2|*/ w 3 4
+    P|moveTo|0|2
+    P|lnTo|1|0
+    P|lnTo|2|2
+    P|close
+    flowChartInputOutput
+    G|x3|*/ w 2 5
+    G|x4|*/ w 3 5
+    G|x5|*/ w 4 5
+    G|x6|*/ w 9 10
+    P|moveTo|0|5
+    P|lnTo|1|0
+    P|lnTo|5|0
+    P|lnTo|4|5
+    P|close
+    flowChartInternalStorage
+    P|moveTo|0|0
+    P|lnTo|1|0
+    P|lnTo|1|1
+    P|lnTo|0|1
+    P|close
+    P|moveTo|1|0
+    P|lnTo|1|8
+    P|moveTo|0|1
+    P|lnTo|8|1
+    P|moveTo|0|0
+    P|lnTo|1|0
+    P|lnTo|1|1
+    P|lnTo|0|1
+    P|close
+    flowChartMagneticDisk
+    G|y3|*/ h 5 6
+    P|moveTo|0|1
+    P|arcTo|3|1|cd2|cd2
+    P|lnTo|6|5
+    P|arcTo|3|1|0|cd2
+    P|close
+    P|moveTo|6|1
+    P|arcTo|3|1|0|cd2
+    P|moveTo|0|1
+    P|arcTo|3|1|cd2|cd2
+    P|lnTo|6|5
+    P|arcTo|3|1|0|cd2
+    P|close
+    flowChartMagneticDrum
+    G|x2|*/ w 2 3
+    P|moveTo|1|0
+    P|lnTo|5|0
+    P|arcTo|1|3|3cd4|cd2
+    P|lnTo|1|6
+    P|arcTo|1|3|cd4|cd2
+    P|close
+    P|moveTo|5|6
+    P|arcTo|1|3|cd4|cd2
+    P|moveTo|1|0
+    P|lnTo|5|0
+    P|arcTo|1|3|3cd4|cd2
+    P|lnTo|1|6
+    P|arcTo|1|3|cd4|cd2
+    P|close
+    flowChartMagneticTape
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    G|ang1|at2 w h
+    P|moveTo|hc|b
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|ang1
+    P|lnTo|r|ib
+    P|lnTo|r|b
+    P|close
+    flowChartManualInput
+    P|moveTo|0|1
+    P|lnTo|5|0
+    P|lnTo|5|5
+    P|lnTo|0|5
+    P|close
+    flowChartManualOperation
+    G|x3|*/ w 4 5
+    G|x4|*/ w 9 10
+    P|moveTo|0|0
+    P|lnTo|5|0
+    P|lnTo|4|5
+    P|lnTo|1|5
+    P|close
+    flowChartMerge
+    G|x2|*/ w 3 4
+    P|moveTo|0|0
+    P|lnTo|2|0
+    P|lnTo|1|2
+    P|close
+    flowChartMultidocument
+    G|y2|*/ h 3675 21600
+    G|y8|*/ h 20782 21600
+    G|x3|*/ w 9298 21600
+    G|x4|*/ w 12286 21600
+    G|x5|*/ w 18595 21600
+    P|moveTo|0|20782
+    P|cubicBezTo|9298|23542|9298|18022|18595|18022
+    P|lnTo|18595|3675
+    P|lnTo|0|3675
+    P|close
+    P|moveTo|1532|3675
+    P|lnTo|1532|1815
+    P|lnTo|20000|1815
+    P|lnTo|20000|16252
+    P|cubicBezTo|19298|16252|18595|16352|18595|16352
+    P|lnTo|18595|3675
+    P|close
+    P|moveTo|2972|1815
+    P|lnTo|2972|0
+    P|lnTo|21600|0
+    P|lnTo|21600|14392
+    P|cubicBezTo|20800|14392|20000|14467|20000|14467
+    P|lnTo|20000|1815
+    P|close
+    P|moveTo|0|3675
+    P|lnTo|18595|3675
+    P|lnTo|18595|18022
+    P|cubicBezTo|9298|18022|9298|23542|0|20782
+    P|close
+    P|moveTo|1532|3675
+    P|lnTo|1532|1815
+    P|lnTo|20000|1815
+    P|lnTo|20000|16252
+    P|cubicBezTo|19298|16252|18595|16352|18595|16352
+    P|moveTo|2972|1815
+    P|lnTo|2972|0
+    P|lnTo|21600|0
+    P|lnTo|21600|14392
+    P|cubicBezTo|20800|14392|20000|14467|20000|14467
+    P|moveTo|0|20782
+    P|cubicBezTo|9298|23542|9298|18022|18595|18022
+    P|lnTo|18595|16352
+    P|cubicBezTo|18595|16352|19298|16252|20000|16252
+    P|lnTo|20000|14467
+    P|cubicBezTo|20000|14467|20800|14392|21600|14392
+    P|lnTo|21600|0
+    P|lnTo|2972|0
+    P|lnTo|2972|1815
+    P|lnTo|1532|1815
+    P|lnTo|1532|3675
+    P|lnTo|0|3675
+    P|close
+    flowChartOfflineStorage
+    G|x4|*/ w 3 4
+    P|moveTo|0|0
+    P|lnTo|2|0
+    P|lnTo|1|2
+    P|close
+    P|moveTo|2|4
+    P|lnTo|3|4
+    P|moveTo|0|0
+    P|lnTo|2|0
+    P|lnTo|1|2
+    P|close
+    flowChartOffpageConnector
+    G|y1|*/ h 4 5
+    P|moveTo|0|0
+    P|lnTo|10|0
+    P|lnTo|10|8
+    P|lnTo|5|10
+    P|lnTo|0|8
+    P|close
+    flowChartOnlineStorage
+    G|x2|*/ w 5 6
+    P|moveTo|1|0
+    P|lnTo|6|0
+    P|arcTo|1|3|3cd4|-10800000
+    P|lnTo|1|6
+    P|arcTo|1|3|cd4|cd2
+    P|close
+    flowChartOr
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    P|moveTo|hc|t
+    P|lnTo|hc|b
+    P|moveTo|l|vc
+    P|lnTo|r|vc
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    flowChartPredefinedProcess
+    G|x2|*/ w 7 8
+    P|moveTo|0|0
+    P|lnTo|1|0
+    P|lnTo|1|1
+    P|lnTo|0|1
+    P|close
+    P|moveTo|1|0
+    P|lnTo|1|8
+    P|moveTo|7|0
+    P|lnTo|7|8
+    P|moveTo|0|0
+    P|lnTo|1|0
+    P|lnTo|1|1
+    P|lnTo|0|1
+    P|close
+    flowChartPreparation
+    G|x2|*/ w 4 5
+    P|moveTo|0|5
+    P|lnTo|2|0
+    P|lnTo|8|0
+    P|lnTo|10|5
+    P|lnTo|8|10
+    P|lnTo|2|10
+    P|close
+    flowChartProcess
+    P|moveTo|0|0
+    P|lnTo|1|0
+    P|lnTo|1|1
+    P|lnTo|0|1
+    P|close
+    flowChartPunchedCard
+    P|moveTo|0|1
+    P|lnTo|1|0
+    P|lnTo|5|0
+    P|lnTo|5|5
+    P|lnTo|0|5
+    P|close
+    flowChartPunchedTape
+    G|y2|*/ h 9 10
+    G|ib|*/ h 4 5
+    P|moveTo|0|2
+    P|arcTo|5|2|cd2|-10800000
+    P|arcTo|5|2|cd2|cd2
+    P|lnTo|20|18
+    P|arcTo|5|2|0|-10800000
+    P|arcTo|5|2|0|cd2
+    P|close
+    flowChartSort
+    G|ir|*/ w 3 4
+    G|ib|*/ h 3 4
+    P|moveTo|0|1
+    P|lnTo|1|0
+    P|lnTo|2|1
+    P|lnTo|1|2
+    P|close
+    P|moveTo|0|1
+    P|lnTo|2|1
+    P|moveTo|0|1
+    P|lnTo|1|0
+    P|lnTo|2|1
+    P|lnTo|1|2
+    P|close
+    flowChartSummingJunction
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    P|moveTo|il|it
+    P|lnTo|ir|ib
+    P|moveTo|ir|it
+    P|lnTo|il|ib
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    flowChartTerminator
+    G|il|*/ w 1018 21600
+    G|ir|*/ w 20582 21600
+    G|it|*/ h 3163 21600
+    G|ib|*/ h 18437 21600
+    P|moveTo|3475|0
+    P|lnTo|18125|0
+    P|arcTo|3475|10800|3cd4|cd2
+    P|lnTo|3475|21600
+    P|arcTo|3475|10800|cd4|cd2
+    P|close
+    foldedCorner
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|dy2|*/ ss a 100000
+    G|dy1|*/ dy2 1 5
+    G|x1|+- r 0 dy2
+    G|x2|+- x1 dy1 0
+    G|y2|+- b 0 dy2
+    G|y1|+- y2 dy1 0
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|y2
+    P|lnTo|x1|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|b
+    P|lnTo|x2|y1
+    P|lnTo|r|y2
+    P|close
+    P|moveTo|x1|b
+    P|lnTo|x2|y1
+    P|lnTo|r|y2
+    P|lnTo|x1|b
+    P|lnTo|l|b
+    P|lnTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|y2
+    frame
+    A|adj1|val 12500
+    G|a1|pin 0 adj1 50000
+    G|x1|*/ ss a1 100000
+    G|x4|+- r 0 x1
+    G|y4|+- b 0 x1
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|x1
+    P|lnTo|x1|y4
+    P|lnTo|x4|y4
+    P|lnTo|x4|x1
+    P|close
+    funnel
+    G|d|*/ ss 1 20
+    G|rw2|+- wd2 0 d
+    G|rh2|+- hd4 0 d
+    G|t1|cos wd2 480000
+    G|t2|sin hd4 480000
+    G|da|at2 t1 t2
+    G|2da|*/ da 2 1
+    G|stAng1|+- cd2 0 da
+    G|swAng1|+- cd2 2da 0
+    G|swAng3|+- cd2 0 2da
+    G|rw3|*/ wd2 1 4
+    G|rh3|*/ hd4 1 4
+    G|ct1|cos hd4 stAng1
+    G|st1|sin wd2 stAng1
+    G|m1|mod ct1 st1 0
+    G|n1|*/ wd2 hd4 m1
+    G|dx1|cos n1 stAng1
+    G|dy1|sin n1 stAng1
+    G|x1|+- hc dx1 0
+    G|y1|+- hd4 dy1 0
+    G|ct3|cos rh3 da
+    G|st3|sin rw3 da
+    G|m3|mod ct3 st3 0
+    G|n3|*/ rw3 rh3 m3
+    G|dx3|cos n3 da
+    G|dy3|sin n3 da
+    G|x3|+- hc dx3 0
+    G|vc3|+- b 0 rh3
+    G|y2|+- vc3 dy3 0
+    G|x2|+- wd2 0 rw2
+    G|cd|*/ cd2 2 1
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd4|stAng1|swAng1
+    P|lnTo|x3|y2
+    P|arcTo|rw3|rh3|da|swAng3
+    P|close
+    P|moveTo|x2|hd4
+    P|arcTo|rw2|rh2|cd2|-21600000
+    P|close
+    gear6
+    A|adj1|val 15000
+    A|adj2|val 3526
+    G|a1|pin 0 adj1 20000
+    G|a2|pin 0 adj2 5358
+    G|th|*/ ss a1 100000
+    G|lFD|*/ ss a2 100000
+    G|th2|*/ th 1 2
+    G|l2|*/ lFD 1 2
+    G|l3|+- th2 l2 0
+    G|rh|+- hd2 0 th
+    G|rw|+- wd2 0 th
+    G|dr|+- rw 0 rh
+    G|maxr|?: dr rh rw
+    G|ha|at2 maxr l3
+    G|aA1|+- 19800000 0 ha
+    G|aD1|+- 19800000 ha 0
+    G|ta11|cos rw aA1
+    G|ta12|sin rh aA1
+    G|bA1|at2 ta11 ta12
+    G|cta1|cos rh bA1
+    G|sta1|sin rw bA1
+    G|ma1|mod cta1 sta1 0
+    G|na1|*/ rw rh ma1
+    G|dxa1|cos na1 bA1
+    G|dya1|sin na1 bA1
+    G|xA1|+- hc dxa1 0
+    G|yA1|+- vc dya1 0
+    G|td11|cos rw aD1
+    G|td12|sin rh aD1
+    G|bD1|at2 td11 td12
+    G|ctd1|cos rh bD1
+    G|std1|sin rw bD1
+    G|md1|mod ctd1 std1 0
+    G|nd1|*/ rw rh md1
+    G|dxd1|cos nd1 bD1
+    G|dyd1|sin nd1 bD1
+    G|xD1|+- hc dxd1 0
+    G|yD1|+- vc dyd1 0
+    G|xAD1|+- xA1 0 xD1
+    G|yAD1|+- yA1 0 yD1
+    G|lAD1|mod xAD1 yAD1 0
+    G|a1|at2 yAD1 xAD1
+    G|dxF1|sin lFD a1
+    G|dyF1|cos lFD a1
+    G|xF1|+- xD1 dxF1 0
+    G|yF1|+- yD1 dyF1 0
+    G|xE1|+- xA1 0 dxF1
+    G|yE1|+- yA1 0 dyF1
+    G|yC1t|sin th a1
+    G|xC1t|cos th a1
+    G|yC1|+- yF1 yC1t 0
+    G|xC1|+- xF1 0 xC1t
+    G|yB1|+- yE1 yC1t 0
+    G|xB1|+- xE1 0 xC1t
+    G|aD6|+- 3cd4 ha 0
+    G|td61|cos rw aD6
+    G|td62|sin rh aD6
+    G|bD6|at2 td61 td62
+    G|ctd6|cos rh bD6
+    G|std6|sin rw bD6
+    G|md6|mod ctd6 std6 0
+    G|nd6|*/ rw rh md6
+    G|dxd6|cos nd6 bD6
+    G|dyd6|sin nd6 bD6
+    G|xD6|+- hc dxd6 0
+    G|yD6|+- vc dyd6 0
+    G|xA6|+- hc 0 dxd6
+    G|xF6|+- xD6 0 lFD
+    G|xE6|+- xA6 lFD 0
+    G|yC6|+- yD6 0 th
+    G|swAng1|+- bA1 0 bD6
+    G|aA2|+- 1800000 0 ha
+    G|aD2|+- 1800000 ha 0
+    G|ta21|cos rw aA2
+    G|ta22|sin rh aA2
+    G|bA2|at2 ta21 ta22
+    G|yA2|+- h 0 yD1
+    G|td21|cos rw aD2
+    G|td22|sin rh aD2
+    G|bD2|at2 td21 td22
+    G|yD2|+- h 0 yA1
+    G|yC2|+- h 0 yB1
+    G|yB2|+- h 0 yC1
+    G|xB2|val xC1
+    G|swAng2|+- bA2 0 bD1
+    G|aD3|+- cd4 ha 0
+    G|td31|cos rw aD3
+    G|td32|sin rh aD3
+    G|bD3|at2 td31 td32
+    G|yD3|+- h 0 yD6
+    G|yB3|+- h 0 yC6
+    G|aD4|+- 9000000 ha 0
+    G|td41|cos rw aD4
+    G|td42|sin rh aD4
+    G|bD4|at2 td41 td42
+    G|xD4|+- w 0 xD1
+    G|xC4|+- w 0 xC1
+    G|xB4|+- w 0 xB1
+    G|aD5|+- 12600000 ha 0
+    G|td51|cos rw aD5
+    G|td52|sin rh aD5
+    G|bD5|at2 td51 td52
+    G|xD5|+- w 0 xA1
+    G|xC5|+- w 0 xB1
+    G|xB5|+- w 0 xC1
+    G|xCxn1|+/ xB1 xC1 2
+    G|yCxn1|+/ yB1 yC1 2
+    G|yCxn2|+- b 0 yCxn1
+    G|xCxn4|+/ r 0 xCxn1
+    P|moveTo|xA1|yA1
+    P|lnTo|xB1|yB1
+    P|lnTo|xC1|yC1
+    P|lnTo|xD1|yD1
+    P|arcTo|rw|rh|bD1|swAng2
+    P|lnTo|xC1|yB2
+    P|lnTo|xB1|yC2
+    P|lnTo|xA1|yD2
+    P|arcTo|rw|rh|bD2|swAng1
+    P|lnTo|xF6|yB3
+    P|lnTo|xE6|yB3
+    P|lnTo|xA6|yD3
+    P|arcTo|rw|rh|bD3|swAng1
+    P|lnTo|xB4|yC2
+    P|lnTo|xC4|yB2
+    P|lnTo|xD4|yA2
+    P|arcTo|rw|rh|bD4|swAng2
+    P|lnTo|xB5|yC1
+    P|lnTo|xC5|yB1
+    P|lnTo|xD5|yA1
+    P|arcTo|rw|rh|bD5|swAng1
+    P|lnTo|xE6|yC6
+    P|lnTo|xF6|yC6
+    P|lnTo|xD6|yD6
+    P|arcTo|rw|rh|bD6|swAng1
+    P|close
+    gear9
+    A|adj1|val 10000
+    A|adj2|val 1763
+    G|a1|pin 0 adj1 20000
+    G|a2|pin 0 adj2 2679
+    G|th|*/ ss a1 100000
+    G|lFD|*/ ss a2 100000
+    G|th2|*/ th 1 2
+    G|l2|*/ lFD 1 2
+    G|l3|+- th2 l2 0
+    G|rh|+- hd2 0 th
+    G|rw|+- wd2 0 th
+    G|dr|+- rw 0 rh
+    G|maxr|?: dr rh rw
+    G|ha|at2 maxr l3
+    G|aA1|+- 18600000 0 ha
+    G|aD1|+- 18600000 ha 0
+    G|ta11|cos rw aA1
+    G|ta12|sin rh aA1
+    G|bA1|at2 ta11 ta12
+    G|cta1|cos rh bA1
+    G|sta1|sin rw bA1
+    G|ma1|mod cta1 sta1 0
+    G|na1|*/ rw rh ma1
+    G|dxa1|cos na1 bA1
+    G|dya1|sin na1 bA1
+    G|xA1|+- hc dxa1 0
+    G|yA1|+- vc dya1 0
+    G|td11|cos rw aD1
+    G|td12|sin rh aD1
+    G|bD1|at2 td11 td12
+    G|ctd1|cos rh bD1
+    G|std1|sin rw bD1
+    G|md1|mod ctd1 std1 0
+    G|nd1|*/ rw rh md1
+    G|dxd1|cos nd1 bD1
+    G|dyd1|sin nd1 bD1
+    G|xD1|+- hc dxd1 0
+    G|yD1|+- vc dyd1 0
+    G|xAD1|+- xA1 0 xD1
+    G|yAD1|+- yA1 0 yD1
+    G|lAD1|mod xAD1 yAD1 0
+    G|a1|at2 yAD1 xAD1
+    G|dxF1|sin lFD a1
+    G|dyF1|cos lFD a1
+    G|xF1|+- xD1 dxF1 0
+    G|yF1|+- yD1 dyF1 0
+    G|xE1|+- xA1 0 dxF1
+    G|yE1|+- yA1 0 dyF1
+    G|yC1t|sin th a1
+    G|xC1t|cos th a1
+    G|yC1|+- yF1 yC1t 0
+    G|xC1|+- xF1 0 xC1t
+    G|yB1|+- yE1 yC1t 0
+    G|xB1|+- xE1 0 xC1t
+    G|aA2|+- 21000000 0 ha
+    G|aD2|+- 21000000 ha 0
+    G|ta21|cos rw aA2
+    G|ta22|sin rh aA2
+    G|bA2|at2 ta21 ta22
+    G|cta2|cos rh bA2
+    G|sta2|sin rw bA2
+    G|ma2|mod cta2 sta2 0
+    G|na2|*/ rw rh ma2
+    G|dxa2|cos na2 bA2
+    G|dya2|sin na2 bA2
+    G|xA2|+- hc dxa2 0
+    G|yA2|+- vc dya2 0
+    G|td21|cos rw aD2
+    G|td22|sin rh aD2
+    G|bD2|at2 td21 td22
+    G|ctd2|cos rh bD2
+    G|std2|sin rw bD2
+    G|md2|mod ctd2 std2 0
+    G|nd2|*/ rw rh md2
+    G|dxd2|cos nd2 bD2
+    G|dyd2|sin nd2 bD2
+    G|xD2|+- hc dxd2 0
+    G|yD2|+- vc dyd2 0
+    G|xAD2|+- xA2 0 xD2
+    G|yAD2|+- yA2 0 yD2
+    G|lAD2|mod xAD2 yAD2 0
+    G|a2|at2 yAD2 xAD2
+    G|dxF2|sin lFD a2
+    G|dyF2|cos lFD a2
+    G|xF2|+- xD2 dxF2 0
+    G|yF2|+- yD2 dyF2 0
+    G|xE2|+- xA2 0 dxF2
+    G|yE2|+- yA2 0 dyF2
+    G|yC2t|sin th a2
+    G|xC2t|cos th a2
+    G|yC2|+- yF2 yC2t 0
+    G|xC2|+- xF2 0 xC2t
+    G|yB2|+- yE2 yC2t 0
+    G|xB2|+- xE2 0 xC2t
+    G|swAng1|+- bA2 0 bD1
+    G|aA3|+- 1800000 0 ha
+    G|aD3|+- 1800000 ha 0
+    G|ta31|cos rw aA3
+    G|ta32|sin rh aA3
+    G|bA3|at2 ta31 ta32
+    G|cta3|cos rh bA3
+    G|sta3|sin rw bA3
+    G|ma3|mod cta3 sta3 0
+    G|na3|*/ rw rh ma3
+    G|dxa3|cos na3 bA3
+    G|dya3|sin na3 bA3
+    G|xA3|+- hc dxa3 0
+    G|yA3|+- vc dya3 0
+    G|td31|cos rw aD3
+    G|td32|sin rh aD3
+    G|bD3|at2 td31 td32
+    G|ctd3|cos rh bD3
+    G|std3|sin rw bD3
+    G|md3|mod ctd3 std3 0
+    G|nd3|*/ rw rh md3
+    G|dxd3|cos nd3 bD3
+    G|dyd3|sin nd3 bD3
+    G|xD3|+- hc dxd3 0
+    G|yD3|+- vc dyd3 0
+    G|xAD3|+- xA3 0 xD3
+    G|yAD3|+- yA3 0 yD3
+    G|lAD3|mod xAD3 yAD3 0
+    G|a3|at2 yAD3 xAD3
+    G|dxF3|sin lFD a3
+    G|dyF3|cos lFD a3
+    G|xF3|+- xD3 dxF3 0
+    G|yF3|+- yD3 dyF3 0
+    G|xE3|+- xA3 0 dxF3
+    G|yE3|+- yA3 0 dyF3
+    G|yC3t|sin th a3
+    G|xC3t|cos th a3
+    G|yC3|+- yF3 yC3t 0
+    G|xC3|+- xF3 0 xC3t
+    G|yB3|+- yE3 yC3t 0
+    G|xB3|+- xE3 0 xC3t
+    G|swAng2|+- bA3 0 bD2
+    G|aA4|+- 4200000 0 ha
+    G|aD4|+- 4200000 ha 0
+    G|ta41|cos rw aA4
+    G|ta42|sin rh aA4
+    G|bA4|at2 ta41 ta42
+    G|cta4|cos rh bA4
+    G|sta4|sin rw bA4
+    G|ma4|mod cta4 sta4 0
+    G|na4|*/ rw rh ma4
+    G|dxa4|cos na4 bA4
+    G|dya4|sin na4 bA4
+    G|xA4|+- hc dxa4 0
+    G|yA4|+- vc dya4 0
+    G|td41|cos rw aD4
+    G|td42|sin rh aD4
+    G|bD4|at2 td41 td42
+    G|ctd4|cos rh bD4
+    G|std4|sin rw bD4
+    G|md4|mod ctd4 std4 0
+    G|nd4|*/ rw rh md4
+    G|dxd4|cos nd4 bD4
+    G|dyd4|sin nd4 bD4
+    G|xD4|+- hc dxd4 0
+    G|yD4|+- vc dyd4 0
+    G|xAD4|+- xA4 0 xD4
+    G|yAD4|+- yA4 0 yD4
+    G|lAD4|mod xAD4 yAD4 0
+    G|a4|at2 yAD4 xAD4
+    G|dxF4|sin lFD a4
+    G|dyF4|cos lFD a4
+    G|xF4|+- xD4 dxF4 0
+    G|yF4|+- yD4 dyF4 0
+    G|xE4|+- xA4 0 dxF4
+    G|yE4|+- yA4 0 dyF4
+    G|yC4t|sin th a4
+    G|xC4t|cos th a4
+    G|yC4|+- yF4 yC4t 0
+    G|xC4|+- xF4 0 xC4t
+    G|yB4|+- yE4 yC4t 0
+    G|xB4|+- xE4 0 xC4t
+    G|swAng3|+- bA4 0 bD3
+    G|aA5|+- 6600000 0 ha
+    G|aD5|+- 6600000 ha 0
+    G|ta51|cos rw aA5
+    G|ta52|sin rh aA5
+    G|bA5|at2 ta51 ta52
+    G|td51|cos rw aD5
+    G|td52|sin rh aD5
+    G|bD5|at2 td51 td52
+    G|xD5|+- w 0 xA4
+    G|xC5|+- w 0 xB4
+    G|xB5|+- w 0 xC4
+    G|swAng4|+- bA5 0 bD4
+    G|aD6|+- 9000000 ha 0
+    G|td61|cos rw aD6
+    G|td62|sin rh aD6
+    G|bD6|at2 td61 td62
+    G|xD6|+- w 0 xA3
+    G|xC6|+- w 0 xB3
+    G|xB6|+- w 0 xC3
+    G|aD7|+- 11400000 ha 0
+    G|td71|cos rw aD7
+    G|td72|sin rh aD7
+    G|bD7|at2 td71 td72
+    G|xD7|+- w 0 xA2
+    G|xC7|+- w 0 xB2
+    G|xB7|+- w 0 xC2
+    G|aD8|+- 13800000 ha 0
+    G|td81|cos rw aD8
+    G|td82|sin rh aD8
+    G|bD8|at2 td81 td82
+    G|xA8|+- w 0 xD1
+    G|xD8|+- w 0 xA1
+    G|xC8|+- w 0 xB1
+    G|xB8|+- w 0 xC1
+    G|aA9|+- 3cd4 0 ha
+    G|aD9|+- 3cd4 ha 0
+    G|td91|cos rw aD9
+    G|td92|sin rh aD9
+    G|bD9|at2 td91 td92
+    G|ctd9|cos rh bD9
+    G|std9|sin rw bD9
+    G|md9|mod ctd9 std9 0
+    G|nd9|*/ rw rh md9
+    G|dxd9|cos nd9 bD9
+    G|dyd9|sin nd9 bD9
+    G|xD9|+- hc dxd9 0
+    G|yD9|+- vc dyd9 0
+    G|ta91|cos rw aA9
+    G|ta92|sin rh aA9
+    G|bA9|at2 ta91 ta92
+    G|xA9|+- hc 0 dxd9
+    G|xF9|+- xD9 0 lFD
+    G|xE9|+- xA9 lFD 0
+    G|yC9|+- yD9 0 th
+    G|swAng5|+- bA9 0 bD8
+    G|xCxn1|+/ xB1 xC1 2
+    G|yCxn1|+/ yB1 yC1 2
+    G|xCxn2|+/ xB2 xC2 2
+    G|yCxn2|+/ yB2 yC2 2
+    G|xCxn3|+/ xB3 xC3 2
+    G|yCxn3|+/ yB3 yC3 2
+    G|xCxn4|+/ xB4 xC4 2
+    G|yCxn4|+/ yB4 yC4 2
+    G|xCxn5|+/ r 0 xCxn4
+    G|xCxn6|+/ r 0 xCxn3
+    G|xCxn7|+/ r 0 xCxn2
+    G|xCxn8|+/ r 0 xCxn1
+    P|moveTo|xA1|yA1
+    P|lnTo|xB1|yB1
+    P|lnTo|xC1|yC1
+    P|lnTo|xD1|yD1
+    P|arcTo|rw|rh|bD1|swAng1
+    P|lnTo|xB2|yB2
+    P|lnTo|xC2|yC2
+    P|lnTo|xD2|yD2
+    P|arcTo|rw|rh|bD2|swAng2
+    P|lnTo|xB3|yB3
+    P|lnTo|xC3|yC3
+    P|lnTo|xD3|yD3
+    P|arcTo|rw|rh|bD3|swAng3
+    P|lnTo|xB4|yB4
+    P|lnTo|xC4|yC4
+    P|lnTo|xD4|yD4
+    P|arcTo|rw|rh|bD4|swAng4
+    P|lnTo|xB5|yC4
+    P|lnTo|xC5|yB4
+    P|lnTo|xD5|yA4
+    P|arcTo|rw|rh|bD5|swAng3
+    P|lnTo|xB6|yC3
+    P|lnTo|xC6|yB3
+    P|lnTo|xD6|yA3
+    P|arcTo|rw|rh|bD6|swAng2
+    P|lnTo|xB7|yC2
+    P|lnTo|xC7|yB2
+    P|lnTo|xD7|yA2
+    P|arcTo|rw|rh|bD7|swAng1
+    P|lnTo|xB8|yC1
+    P|lnTo|xC8|yB1
+    P|lnTo|xD8|yA1
+    P|arcTo|rw|rh|bD8|swAng5
+    P|lnTo|xE9|yC9
+    P|lnTo|xF9|yC9
+    P|lnTo|xD9|yD9
+    P|arcTo|rw|rh|bD9|swAng5
+    P|close
+    halfFrame
+    A|adj1|val 33333
+    A|adj2|val 33333
+    G|maxAdj2|*/ 100000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|x1|*/ ss a2 100000
+    G|g1|*/ h x1 w
+    G|g2|+- h 0 g1
+    G|maxAdj1|*/ 100000 g2 ss
+    G|a1|pin 0 adj1 maxAdj1
+    G|y1|*/ ss a1 100000
+    G|dx2|*/ y1 w h
+    G|x2|+- r 0 dx2
+    G|dy2|*/ x1 h w
+    G|y2|+- b 0 dy2
+    G|cx1|*/ x1 1 2
+    G|cy1|+/ y2 b 2
+    G|cx2|+/ x2 r 2
+    G|cy2|*/ y1 1 2
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|x2|y1
+    P|lnTo|x1|y1
+    P|lnTo|x1|y2
+    P|lnTo|l|b
+    P|close
+    heart
+    G|dx1|*/ w 49 48
+    G|dx2|*/ w 10 48
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|+- t 0 hd3
+    G|il|*/ w 1 6
+    G|ir|*/ w 5 6
+    G|ib|*/ h 2 3
+    P|moveTo|hc|hd4
+    P|cubicBezTo|x3|y1|x4|hd4|hc|b
+    P|cubicBezTo|x1|hd4|x2|y1|hc|hd4
+    P|close
+    heptagon
+    A|hf|val 102572
+    A|vf|val 105210
+    G|swd2|*/ wd2 hf 100000
+    G|shd2|*/ hd2 vf 100000
+    G|svc|*/ vc  vf 100000
+    G|dx1|*/ swd2 97493 100000
+    G|dx2|*/ swd2 78183 100000
+    G|dx3|*/ swd2 43388 100000
+    G|dy1|*/ shd2 62349 100000
+    G|dy2|*/ shd2 22252 100000
+    G|dy3|*/ shd2 90097 100000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc dx3 0
+    G|x5|+- hc dx2 0
+    G|x6|+- hc dx1 0
+    G|y1|+- svc 0 dy1
+    G|y2|+- svc dy2 0
+    G|y3|+- svc dy3 0
+    G|ib|+- b 0 y1
+    P|moveTo|x1|y2
+    P|lnTo|x2|y1
+    P|lnTo|hc|t
+    P|lnTo|x5|y1
+    P|lnTo|x6|y2
+    P|lnTo|x4|y3
+    P|lnTo|x3|y3
+    P|close
+    hexagon
+    A|adj|val 25000
+    A|vf|val 115470
+    G|maxAdj|*/ 50000 w ss
+    G|a|pin 0 adj maxAdj
+    G|shd2|*/ hd2 vf 100000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|dy1|sin shd2 3600000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|q1|*/ maxAdj -1 2
+    G|q2|+- a q1 0
+    G|q3|?: q2 4 2
+    G|q4|?: q2 3 2
+    G|q5|?: q2 q1 0
+    G|q6|+/ a q5 q1
+    G|q7|*/ q6 q4 -1
+    G|q8|+- q3 q7 0
+    G|il|*/ w q8 24
+    G|it|*/ h q8 24
+    G|ir|+- r 0 il
+    G|ib|+- b 0 it
+    P|moveTo|l|vc
+    P|lnTo|x1|y1
+    P|lnTo|x2|y1
+    P|lnTo|r|vc
+    P|lnTo|x2|y2
+    P|lnTo|x1|y2
+    P|close
+    homePlate
+    A|adj|val 50000
+    G|maxAdj|*/ 100000 w ss
+    G|a|pin 0 adj maxAdj
+    G|dx1|*/ ss a 100000
+    G|x1|+- r 0 dx1
+    G|ir|+/ x1 r 2
+    G|x2|*/ x1 1 2
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|r|vc
+    P|lnTo|x1|b
+    P|lnTo|l|b
+    P|close
+    horizontalScroll
+    A|adj|val 12500
+    G|a|pin 0 adj 25000
+    G|ch|*/ ss a 100000
+    G|ch2|*/ ch 1 2
+    G|ch4|*/ ch 1 4
+    G|y3|+- ch ch2 0
+    G|y4|+- ch ch 0
+    G|y6|+- b 0 ch
+    G|y7|+- b 0 ch2
+    G|y5|+- y6 0 ch2
+    G|x3|+- r 0 ch
+    G|x4|+- r 0 ch2
+    P|moveTo|r|ch2
+    P|arcTo|ch2|ch2|0|cd4
+    P|lnTo|x4|ch2
+    P|arcTo|ch4|ch4|0|cd2
+    P|lnTo|x3|ch
+    P|lnTo|ch2|ch
+    P|arcTo|ch2|ch2|3cd4|-5400000
+    P|lnTo|l|y7
+    P|arcTo|ch2|ch2|cd2|-10800000
+    P|lnTo|ch|y6
+    P|lnTo|x4|y6
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|close
+    P|moveTo|ch2|y4
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|arcTo|ch4|ch4|0|-10800000
+    P|close
+    P|moveTo|ch2|y4
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|arcTo|ch4|ch4|0|-10800000
+    P|close
+    P|moveTo|x4|ch
+    P|arcTo|ch2|ch2|cd4|-16200000
+    P|arcTo|ch4|ch4|cd2|-10800000
+    P|close
+    P|moveTo|l|y3
+    P|arcTo|ch2|ch2|cd2|cd4
+    P|lnTo|x3|ch
+    P|lnTo|x3|ch2
+    P|arcTo|ch2|ch2|cd2|cd2
+    P|lnTo|r|y5
+    P|arcTo|ch2|ch2|0|cd4
+    P|lnTo|ch|y6
+    P|lnTo|ch|y7
+    P|arcTo|ch2|ch2|0|cd2
+    P|close
+    P|moveTo|x3|ch
+    P|lnTo|x4|ch
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|moveTo|x4|ch
+    P|lnTo|x4|ch2
+    P|arcTo|ch4|ch4|0|cd2
+    P|moveTo|ch2|y4
+    P|lnTo|ch2|y3
+    P|arcTo|ch4|ch4|cd2|cd2
+    P|arcTo|ch2|ch2|0|cd2
+    P|moveTo|ch|y3
+    P|lnTo|ch|y6
+    irregularSeal1
+    G|x5|*/ w 4627 21600
+    G|x12|*/ w 8485 21600
+    G|x21|*/ w 16702 21600
+    G|x24|*/ w 14522 21600
+    G|y3|*/ h 6320 21600
+    G|y6|*/ h 8615 21600
+    G|y9|*/ h 13937 21600
+    G|y18|*/ h 13290 21600
+    P|moveTo|10800|5800
+    P|lnTo|14522|0
+    P|lnTo|14155|5325
+    P|lnTo|18380|4457
+    P|lnTo|16702|7315
+    P|lnTo|21097|8137
+    P|lnTo|17607|10475
+    P|lnTo|21600|13290
+    P|lnTo|16837|12942
+    P|lnTo|18145|18095
+    P|lnTo|14020|14457
+    P|lnTo|13247|19737
+    P|lnTo|10532|14935
+    P|lnTo|8485|21600
+    P|lnTo|7715|15627
+    P|lnTo|4762|17617
+    P|lnTo|5667|13937
+    P|lnTo|135|14587
+    P|lnTo|3722|11775
+    P|lnTo|0|8615
+    P|lnTo|4627|7617
+    P|lnTo|370|2295
+    P|lnTo|7312|6320
+    P|lnTo|8352|2295
+    P|close
+    irregularSeal2
+    G|x2|*/ w 9722 21600
+    G|x5|*/ w 5372 21600
+    G|x16|*/ w 11612 21600
+    G|x19|*/ w 14640 21600
+    G|y2|*/ h 1887 21600
+    G|y3|*/ h 6382 21600
+    G|y8|*/ h 12877 21600
+    G|y14|*/ h 19712 21600
+    G|y16|*/ h 18842 21600
+    G|y17|*/ h 15935 21600
+    G|y24|*/ h 6645 21600
+    P|moveTo|11462|4342
+    P|lnTo|14790|0
+    P|lnTo|14525|5777
+    P|lnTo|18007|3172
+    P|lnTo|16380|6532
+    P|lnTo|21600|6645
+    P|lnTo|16985|9402
+    P|lnTo|18270|11290
+    P|lnTo|16380|12310
+    P|lnTo|18877|15632
+    P|lnTo|14640|14350
+    P|lnTo|14942|17370
+    P|lnTo|12180|15935
+    P|lnTo|11612|18842
+    P|lnTo|9872|17370
+    P|lnTo|8700|19712
+    P|lnTo|7527|18125
+    P|lnTo|4917|21600
+    P|lnTo|4805|18240
+    P|lnTo|1285|17825
+    P|lnTo|3330|15370
+    P|lnTo|0|12877
+    P|lnTo|3935|11592
+    P|lnTo|1172|8270
+    P|lnTo|5372|7817
+    P|lnTo|4502|3625
+    P|lnTo|8550|6382
+    P|lnTo|9722|1887
+    P|close
+    leftArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 100000 w ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|dx2|*/ ss a2 100000
+    G|x2|+- l dx2 0
+    G|dy1|*/ h a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|dx1|*/ y1 dx2 hd2
+    G|x1|+- x2  0 dx1
+    P|moveTo|l|vc
+    P|lnTo|x2|t
+    P|lnTo|x2|y1
+    P|lnTo|r|y1
+    P|lnTo|r|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|b
+    P|close
+    leftArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 64977
+    G|maxAdj2|*/ 50000 h ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 100000 w ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss w
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dy1|*/ ss a2 100000
+    G|dy2|*/ ss a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y4|+- vc dy1 0
+    G|x1|*/ ss a3 100000
+    G|dx2|*/ w a4 100000
+    G|x2|+- r 0 dx2
+    G|x3|+/ x2 r 2
+    P|moveTo|l|vc
+    P|lnTo|x1|y1
+    P|lnTo|x1|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|x2|b
+    P|lnTo|x2|y3
+    P|lnTo|x1|y3
+    P|lnTo|x1|y4
+    P|close
+    leftBrace
+    A|adj1|val 8333
+    A|adj2|val 50000
+    G|a2|pin 0 adj2 100000
+    G|q1|+- 100000 0 a2
+    G|q2|min q1 a2
+    G|q3|*/ q2 1 2
+    G|maxAdj1|*/ q3 h ss
+    G|a1|pin 0 adj1 maxAdj1
+    G|y1|*/ ss a1 100000
+    G|y3|*/ h a2 100000
+    G|y4|+- y3 y1 0
+    G|dx1|cos wd2 2700000
+    G|dy1|sin y1 2700000
+    G|il|+- r 0 dx1
+    G|it|+- y1 0 dy1
+    G|ib|+- b dy1 y1
+    P|moveTo|r|b
+    P|arcTo|wd2|y1|cd4|cd4
+    P|lnTo|hc|y4
+    P|arcTo|wd2|y1|0|-5400000
+    P|arcTo|wd2|y1|cd4|-5400000
+    P|lnTo|hc|y1
+    P|arcTo|wd2|y1|cd2|cd4
+    P|close
+    P|moveTo|r|b
+    P|arcTo|wd2|y1|cd4|cd4
+    P|lnTo|hc|y4
+    P|arcTo|wd2|y1|0|-5400000
+    P|arcTo|wd2|y1|cd4|-5400000
+    P|lnTo|hc|y1
+    P|arcTo|wd2|y1|cd2|cd4
+    leftBracket
+    A|adj|val 8333
+    G|maxAdj|*/ 50000 h ss
+    G|a|pin 0 adj maxAdj
+    G|y1|*/ ss a 100000
+    G|y2|+- b 0 y1
+    G|dx1|cos w 2700000
+    G|dy1|sin y1 2700000
+    G|il|+- r 0 dx1
+    G|it|+- y1 0 dy1
+    G|ib|+- b dy1 y1
+    P|moveTo|r|b
+    P|arcTo|w|y1|cd4|cd4
+    P|lnTo|l|y1
+    P|arcTo|w|y1|cd2|cd4
+    P|close
+    P|moveTo|r|b
+    P|arcTo|w|y1|cd4|cd4
+    P|lnTo|l|y1
+    P|arcTo|w|y1|cd2|cd4
+    leftCircularArrow
+    A|adj1|val 12500
+    A|adj2|val -1142319
+    A|adj3|val 1142319
+    A|adj4|val 10800000
+    A|adj5|val 12500
+    G|a5|pin 0 adj5 25000
+    G|maxAdj1|*/ a5 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|enAng|pin 1 adj3 21599999
+    G|stAng|pin 0 adj4 21599999
+    G|th|*/ ss a1 100000
+    G|thh|*/ ss a5 100000
+    G|th2|*/ th 1 2
+    G|rw1|+- wd2 th2 thh
+    G|rh1|+- hd2 th2 thh
+    G|rw2|+- rw1 0 th
+    G|rh2|+- rh1 0 th
+    G|rw3|+- rw2 th2 0
+    G|rh3|+- rh2 th2 0
+    G|wtH|sin rw3 enAng
+    G|htH|cos rh3 enAng
+    G|dxH|cat2 rw3 htH wtH
+    G|dyH|sat2 rh3 htH wtH
+    G|xH|+- hc dxH 0
+    G|yH|+- vc dyH 0
+    G|rI|min rw2 rh2
+    G|u1|*/ dxH dxH 1
+    G|u2|*/ dyH dyH 1
+    G|u3|*/ rI rI 1
+    G|u4|+- u1 0 u3
+    G|u5|+- u2 0 u3
+    G|u6|*/ u4 u5 u1
+    G|u7|*/ u6 1 u2
+    G|u8|+- 1 0 u7
+    G|u9|sqrt u8
+    G|u10|*/ u4 1 dxH
+    G|u11|*/ u10 1 dyH
+    G|u12|+/ 1 u9 u11
+    G|u13|at2 1 u12
+    G|u14|+- u13 21600000 0
+    G|u15|?: u13 u13 u14
+    G|u16|+- u15 0 enAng
+    G|u17|+- u16 21600000 0
+    G|u18|?: u16 u16 u17
+    G|u19|+- u18 0 cd2
+    G|u20|+- u18 0 21600000
+    G|u21|?: u19 u20 u18
+    G|u22|abs u21
+    G|minAng|*/ u22 -1 1
+    G|u23|abs adj2
+    G|a2|*/ u23 -1 1
+    G|aAng|pin minAng a2 0
+    G|ptAng|+- enAng aAng 0
+    G|wtA|sin rw3 ptAng
+    G|htA|cos rh3 ptAng
+    G|dxA|cat2 rw3 htA wtA
+    G|dyA|sat2 rh3 htA wtA
+    G|xA|+- hc dxA 0
+    G|yA|+- vc dyA 0
+    G|wtE|sin rw1 stAng
+    G|htE|cos rh1 stAng
+    G|dxE|cat2 rw1 htE wtE
+    G|dyE|sat2 rh1 htE wtE
+    G|xE|+- hc dxE 0
+    G|yE|+- vc dyE 0
+    G|wtD|sin rw2 stAng
+    G|htD|cos rh2 stAng
+    G|dxD|cat2 rw2 htD wtD
+    G|dyD|sat2 rh2 htD wtD
+    G|xD|+- hc dxD 0
+    G|yD|+- vc dyD 0
+    G|dxG|cos thh ptAng
+    G|dyG|sin thh ptAng
+    G|xG|+- xH dxG 0
+    G|yG|+- yH dyG 0
+    G|dxB|cos thh ptAng
+    G|dyB|sin thh ptAng
+    G|xB|+- xH 0 dxB 0
+    G|yB|+- yH 0 dyB 0
+    G|sx1|+- xB 0 hc
+    G|sy1|+- yB 0 vc
+    G|sx2|+- xG 0 hc
+    G|sy2|+- yG 0 vc
+    G|rO|min rw1 rh1
+    G|x1O|*/ sx1 rO rw1
+    G|y1O|*/ sy1 rO rh1
+    G|x2O|*/ sx2 rO rw1
+    G|y2O|*/ sy2 rO rh1
+    G|dxO|+- x2O 0 x1O
+    G|dyO|+- y2O 0 y1O
+    G|dO|mod dxO dyO 0
+    G|q1|*/ x1O y2O 1
+    G|q2|*/ x2O y1O 1
+    G|DO|+- q1 0 q2
+    G|q3|*/ rO rO 1
+    G|q4|*/ dO dO 1
+    G|q5|*/ q3 q4 1
+    G|q6|*/ DO DO 1
+    G|q7|+- q5 0 q6
+    G|q8|max q7 0
+    G|sdelO|sqrt q8
+    G|ndyO|*/ dyO -1 1
+    G|sdyO|?: ndyO -1 1
+    G|q9|*/ sdyO dxO 1
+    G|q10|*/ q9 sdelO 1
+    G|q11|*/ DO dyO 1
+    G|dxF1|+/ q11 q10 q4
+    G|q12|+- q11 0 q10
+    G|dxF2|*/ q12 1 q4
+    G|adyO|abs dyO
+    G|q13|*/ adyO sdelO 1
+    G|q14|*/ DO dxO -1
+    G|dyF1|+/ q14 q13 q4
+    G|q15|+- q14 0 q13
+    G|dyF2|*/ q15 1 q4
+    G|q16|+- x2O 0 dxF1
+    G|q17|+- x2O 0 dxF2
+    G|q18|+- y2O 0 dyF1
+    G|q19|+- y2O 0 dyF2
+    G|q20|mod q16 q18 0
+    G|q21|mod q17 q19 0
+    G|q22|+- q21 0 q20
+    G|dxF|?: q22 dxF1 dxF2
+    G|dyF|?: q22 dyF1 dyF2
+    G|sdxF|*/ dxF rw1 rO
+    G|sdyF|*/ dyF rh1 rO
+    G|xF|+- hc sdxF 0
+    G|yF|+- vc sdyF 0
+    G|x1I|*/ sx1 rI rw2
+    G|y1I|*/ sy1 rI rh2
+    G|x2I|*/ sx2 rI rw2
+    G|y2I|*/ sy2 rI rh2
+    G|dxI|+- x2I 0 x1I
+    G|dyI|+- y2I 0 y1I
+    G|dI|mod dxI dyI 0
+    G|v1|*/ x1I y2I 1
+    G|v2|*/ x2I y1I 1
+    G|DI|+- v1 0 v2
+    G|v3|*/ rI rI 1
+    G|v4|*/ dI dI 1
+    G|v5|*/ v3 v4 1
+    G|v6|*/ DI DI 1
+    G|v7|+- v5 0 v6
+    G|v8|max v7 0
+    G|sdelI|sqrt v8
+    G|v9|*/ sdyO dxI 1
+    G|v10|*/ v9 sdelI 1
+    G|v11|*/ DI dyI 1
+    G|dxC1|+/ v11 v10 v4
+    G|v12|+- v11 0 v10
+    G|dxC2|*/ v12 1 v4
+    G|adyI|abs dyI
+    G|v13|*/ adyI sdelI 1
+    G|v14|*/ DI dxI -1
+    G|dyC1|+/ v14 v13 v4
+    G|v15|+- v14 0 v13
+    G|dyC2|*/ v15 1 v4
+    G|v16|+- x1I 0 dxC1
+    G|v17|+- x1I 0 dxC2
+    G|v18|+- y1I 0 dyC1
+    G|v19|+- y1I 0 dyC2
+    G|v20|mod v16 v18 0
+    G|v21|mod v17 v19 0
+    G|v22|+- v21 0 v20
+    G|dxC|?: v22 dxC1 dxC2
+    G|dyC|?: v22 dyC1 dyC2
+    G|sdxC|*/ dxC rw2 rI
+    G|sdyC|*/ dyC rh2 rI
+    G|xC|+- hc sdxC 0
+    G|yC|+- vc sdyC 0
+    G|ist0|at2 sdxC sdyC
+    G|ist1|+- ist0 21600000 0
+    G|istAng0|?: ist0 ist0 ist1
+    G|isw1|+- stAng 0 istAng0
+    G|isw2|+- isw1 21600000 0
+    G|iswAng0|?: isw1 isw1 isw2
+    G|istAng|+- istAng0 iswAng0 0
+    G|iswAng|+- 0 0 iswAng0
+    G|p1|+- xF 0 xC
+    G|p2|+- yF 0 yC
+    G|p3|mod p1 p2 0
+    G|p4|*/ p3 1 2
+    G|p5|+- p4 0 thh
+    G|xGp|?: p5 xF xG
+    G|yGp|?: p5 yF yG
+    G|xBp|?: p5 xC xB
+    G|yBp|?: p5 yC yB
+    G|en0|at2 sdxF sdyF
+    G|en1|+- en0 21600000 0
+    G|en2|?: en0 en0 en1
+    G|sw0|+- en2 0 stAng
+    G|sw1|+- sw0 0 21600000
+    G|swAng|?: sw0 sw1 sw0
+    G|stAng0|+- stAng swAng 0
+    G|swAng0|+- 0 0 swAng
+    G|wtI|sin rw3 stAng
+    G|htI|cos rh3 stAng
+    G|dxI|cat2 rw3 htI wtI
+    G|dyI|sat2 rh3 htI wtI
+    G|xI|+- hc dxI 0
+    G|yI|+- vc dyI 0
+    G|aI|+- stAng cd4 0
+    G|aA|+- ptAng 0 cd4
+    G|aB|+- ptAng cd2 0
+    G|idx|cos rw1 2700000
+    G|idy|sin rh1 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|xE|yE
+    P|lnTo|xD|yD
+    P|arcTo|rw2|rh2|istAng|iswAng
+    P|lnTo|xBp|yBp
+    P|lnTo|xA|yA
+    P|lnTo|xGp|yGp
+    P|lnTo|xF|yF
+    P|arcTo|rw1|rh1|stAng0|swAng0
+    P|close
+    leftRightArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 50000 w ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|x2|*/ ss a2 100000
+    G|x3|+- r 0 x2
+    G|dy|*/ h a1 200000
+    G|y1|+- vc 0 dy
+    G|y2|+- vc dy 0
+    G|dx1|*/ y1 x2 hd2
+    G|x1|+- x2 0 dx1
+    G|x4|+- x3 dx1 0
+    P|moveTo|l|vc
+    P|lnTo|x2|t
+    P|lnTo|x2|y1
+    P|lnTo|x3|y1
+    P|lnTo|x3|t
+    P|lnTo|r|vc
+    P|lnTo|x3|b
+    P|lnTo|x3|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|b
+    P|close
+    leftRightArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 48123
+    G|maxAdj2|*/ 50000 h ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 50000 w ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss wd2
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dy1|*/ ss a2 100000
+    G|dy2|*/ ss a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y4|+- vc dy1 0
+    G|x1|*/ ss a3 100000
+    G|x4|+- r 0 x1
+    G|dx2|*/ w a4 200000
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    P|moveTo|l|vc
+    P|lnTo|x1|y1
+    P|lnTo|x1|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|t
+    P|lnTo|x3|t
+    P|lnTo|x3|y2
+    P|lnTo|x4|y2
+    P|lnTo|x4|y1
+    P|lnTo|r|vc
+    P|lnTo|x4|y4
+    P|lnTo|x4|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|b
+    P|lnTo|x2|b
+    P|lnTo|x2|y3
+    P|lnTo|x1|y3
+    P|lnTo|x1|y4
+    P|close
+    leftRightCircularArrow
+    A|adj1|val 12500
+    A|adj2|val 1142319
+    A|adj3|val 20457681
+    A|adj4|val 11942319
+    A|adj5|val 12500
+    G|a5|pin 0 adj5 25000
+    G|maxAdj1|*/ a5 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|enAng|pin 1 adj3 21599999
+    G|stAng|pin 0 adj4 21599999
+    G|th|*/ ss a1 100000
+    G|thh|*/ ss a5 100000
+    G|th2|*/ th 1 2
+    G|rw1|+- wd2 th2 thh
+    G|rh1|+- hd2 th2 thh
+    G|rw2|+- rw1 0 th
+    G|rh2|+- rh1 0 th
+    G|rw3|+- rw2 th2 0
+    G|rh3|+- rh2 th2 0
+    G|wtH|sin rw3 enAng
+    G|htH|cos rh3 enAng
+    G|dxH|cat2 rw3 htH wtH
+    G|dyH|sat2 rh3 htH wtH
+    G|xH|+- hc dxH 0
+    G|yH|+- vc dyH 0
+    G|rI|min rw2 rh2
+    G|u1|*/ dxH dxH 1
+    G|u2|*/ dyH dyH 1
+    G|u3|*/ rI rI 1
+    G|u4|+- u1 0 u3
+    G|u5|+- u2 0 u3
+    G|u6|*/ u4 u5 u1
+    G|u7|*/ u6 1 u2
+    G|u8|+- 1 0 u7
+    G|u9|sqrt u8
+    G|u10|*/ u4 1 dxH
+    G|u11|*/ u10 1 dyH
+    G|u12|+/ 1 u9 u11
+    G|u13|at2 1 u12
+    G|u14|+- u13 21600000 0
+    G|u15|?: u13 u13 u14
+    G|u16|+- u15 0 enAng
+    G|u17|+- u16 21600000 0
+    G|u18|?: u16 u16 u17
+    G|u19|+- u18 0 cd2
+    G|u20|+- u18 0 21600000
+    G|u21|?: u19 u20 u18
+    G|maxAng|abs u21
+    G|aAng|pin 0 adj2 maxAng
+    G|ptAng|+- enAng aAng 0
+    G|wtA|sin rw3 ptAng
+    G|htA|cos rh3 ptAng
+    G|dxA|cat2 rw3 htA wtA
+    G|dyA|sat2 rh3 htA wtA
+    G|xA|+- hc dxA 0
+    G|yA|+- vc dyA 0
+    G|dxG|cos thh ptAng
+    G|dyG|sin thh ptAng
+    G|xG|+- xH dxG 0
+    G|yG|+- yH dyG 0
+    G|dxB|cos thh ptAng
+    G|dyB|sin thh ptAng
+    G|xB|+- xH 0 dxB 0
+    G|yB|+- yH 0 dyB 0
+    G|sx1|+- xB 0 hc
+    G|sy1|+- yB 0 vc
+    G|sx2|+- xG 0 hc
+    G|sy2|+- yG 0 vc
+    G|rO|min rw1 rh1
+    G|x1O|*/ sx1 rO rw1
+    G|y1O|*/ sy1 rO rh1
+    G|x2O|*/ sx2 rO rw1
+    G|y2O|*/ sy2 rO rh1
+    G|dxO|+- x2O 0 x1O
+    G|dyO|+- y2O 0 y1O
+    G|dO|mod dxO dyO 0
+    G|q1|*/ x1O y2O 1
+    G|q2|*/ x2O y1O 1
+    G|DO|+- q1 0 q2
+    G|q3|*/ rO rO 1
+    G|q4|*/ dO dO 1
+    G|q5|*/ q3 q4 1
+    G|q6|*/ DO DO 1
+    G|q7|+- q5 0 q6
+    G|q8|max q7 0
+    G|sdelO|sqrt q8
+    G|ndyO|*/ dyO -1 1
+    G|sdyO|?: ndyO -1 1
+    G|q9|*/ sdyO dxO 1
+    G|q10|*/ q9 sdelO 1
+    G|q11|*/ DO dyO 1
+    G|dxF1|+/ q11 q10 q4
+    G|q12|+- q11 0 q10
+    G|dxF2|*/ q12 1 q4
+    G|adyO|abs dyO
+    G|q13|*/ adyO sdelO 1
+    G|q14|*/ DO dxO -1
+    G|dyF1|+/ q14 q13 q4
+    G|q15|+- q14 0 q13
+    G|dyF2|*/ q15 1 q4
+    G|q16|+- x2O 0 dxF1
+    G|q17|+- x2O 0 dxF2
+    G|q18|+- y2O 0 dyF1
+    G|q19|+- y2O 0 dyF2
+    G|q20|mod q16 q18 0
+    G|q21|mod q17 q19 0
+    G|q22|+- q21 0 q20
+    G|dxF|?: q22 dxF1 dxF2
+    G|dyF|?: q22 dyF1 dyF2
+    G|sdxF|*/ dxF rw1 rO
+    G|sdyF|*/ dyF rh1 rO
+    G|xF|+- hc sdxF 0
+    G|yF|+- vc sdyF 0
+    G|x1I|*/ sx1 rI rw2
+    G|y1I|*/ sy1 rI rh2
+    G|x2I|*/ sx2 rI rw2
+    G|y2I|*/ sy2 rI rh2
+    G|dxI|+- x2I 0 x1I
+    G|dyI|+- y2I 0 y1I
+    G|dI|mod dxI dyI 0
+    G|v1|*/ x1I y2I 1
+    G|v2|*/ x2I y1I 1
+    G|DI|+- v1 0 v2
+    G|v3|*/ rI rI 1
+    G|v4|*/ dI dI 1
+    G|v5|*/ v3 v4 1
+    G|v6|*/ DI DI 1
+    G|v7|+- v5 0 v6
+    G|v8|max v7 0
+    G|sdelI|sqrt v8
+    G|v9|*/ sdyO dxI 1
+    G|v10|*/ v9 sdelI 1
+    G|v11|*/ DI dyI 1
+    G|dxC1|+/ v11 v10 v4
+    G|v12|+- v11 0 v10
+    G|dxC2|*/ v12 1 v4
+    G|adyI|abs dyI
+    G|v13|*/ adyI sdelI 1
+    G|v14|*/ DI dxI -1
+    G|dyC1|+/ v14 v13 v4
+    G|v15|+- v14 0 v13
+    G|dyC2|*/ v15 1 v4
+    G|v16|+- x1I 0 dxC1
+    G|v17|+- x1I 0 dxC2
+    G|v18|+- y1I 0 dyC1
+    G|v19|+- y1I 0 dyC2
+    G|v20|mod v16 v18 0
+    G|v21|mod v17 v19 0
+    G|v22|+- v21 0 v20
+    G|dxC|?: v22 dxC1 dxC2
+    G|dyC|?: v22 dyC1 dyC2
+    G|sdxC|*/ dxC rw2 rI
+    G|sdyC|*/ dyC rh2 rI
+    G|xC|+- hc sdxC 0
+    G|yC|+- vc sdyC 0
+    G|wtI|sin rw3 stAng
+    G|htI|cos rh3 stAng
+    G|dxI|cat2 rw3 htI wtI
+    G|dyI|sat2 rh3 htI wtI
+    G|xI|+- hc dxI 0
+    G|yI|+- vc dyI 0
+    G|lptAng|+- stAng 0 aAng
+    G|wtL|sin rw3 lptAng
+    G|htL|cos rh3 lptAng
+    G|dxL|cat2 rw3 htL wtL
+    G|dyL|sat2 rh3 htL wtL
+    G|xL|+- hc dxL 0
+    G|yL|+- vc dyL 0
+    G|dxK|cos thh lptAng
+    G|dyK|sin thh lptAng
+    G|xK|+- xI dxK 0
+    G|yK|+- yI dyK 0
+    G|dxJ|cos thh lptAng
+    G|dyJ|sin thh lptAng
+    G|xJ|+- xI 0 dxJ 0
+    G|yJ|+- yI 0 dyJ 0
+    G|p1|+- xF 0 xC
+    G|p2|+- yF 0 yC
+    G|p3|mod p1 p2 0
+    G|p4|*/ p3 1 2
+    G|p5|+- p4 0 thh
+    G|xGp|?: p5 xF xG
+    G|yGp|?: p5 yF yG
+    G|xBp|?: p5 xC xB
+    G|yBp|?: p5 yC yB
+    G|en0|at2 sdxF sdyF
+    G|en1|+- en0 21600000 0
+    G|en2|?: en0 en0 en1
+    G|od0|+- en2 0 enAng
+    G|od1|+- od0 21600000 0
+    G|od2|?: od0 od0 od1
+    G|st0|+- stAng 0 od2
+    G|st1|+- st0 21600000 0
+    G|st2|?: st0 st0 st1
+    G|sw0|+- en2 0 st2
+    G|sw1|+- sw0 21600000 0
+    G|swAng|?: sw0 sw0 sw1
+    G|ist0|at2 sdxC sdyC
+    G|ist1|+- ist0 21600000 0
+    G|istAng|?: ist0 ist0 ist1
+    G|id0|+- istAng 0 enAng
+    G|id1|+- id0 0 21600000
+    G|id2|?: id0 id1 id0
+    G|ien0|+- stAng 0 id2
+    G|ien1|+- ien0 0 21600000
+    G|ien2|?: ien1 ien1 ien0
+    G|isw1|+- ien2 0 istAng
+    G|isw2|+- isw1 0 21600000
+    G|iswAng|?: isw1 isw2 isw1
+    G|wtE|sin rw1 st2
+    G|htE|cos rh1 st2
+    G|dxE|cat2 rw1 htE wtE
+    G|dyE|sat2 rh1 htE wtE
+    G|xE|+- hc dxE 0
+    G|yE|+- vc dyE 0
+    G|wtD|sin rw2 ien2
+    G|htD|cos rh2 ien2
+    G|dxD|cat2 rw2 htD wtD
+    G|dyD|sat2 rh2 htD wtD
+    G|xD|+- hc dxD 0
+    G|yD|+- vc dyD 0
+    G|xKp|?: p5 xE xK
+    G|yKp|?: p5 yE yK
+    G|xJp|?: p5 xD xJ
+    G|yJp|?: p5 yD yJ
+    G|aL|+- lptAng 0 cd4
+    G|aA|+- ptAng cd4 0
+    G|aB|+- ptAng cd2 0
+    G|aJ|+- lptAng cd2 0
+    G|idx|cos rw1 2700000
+    G|idy|sin rh1 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|xL|yL
+    P|lnTo|xKp|yKp
+    P|lnTo|xE|yE
+    P|arcTo|rw1|rh1|st2|swAng
+    P|lnTo|xGp|yGp
+    P|lnTo|xA|yA
+    P|lnTo|xBp|yBp
+    P|lnTo|xC|yC
+    P|arcTo|rw2|rh2|istAng|iswAng
+    P|lnTo|xJp|yJp
+    P|close
+    leftRightRibbon
+    A|adj1|val 50000
+    A|adj2|val 50000
+    A|adj3|val 16667
+    G|a3|pin 0 adj3 33333
+    G|maxAdj1|+- 100000 0 a3
+    G|a1|pin 0 adj1 maxAdj1
+    G|w1|+- wd2 0 wd32
+    G|maxAdj2|*/ 100000 w1 ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|x1|*/ ss a2 100000
+    G|x4|+- r 0 x1
+    G|dy1|*/ h a1 200000
+    G|dy2|*/ h a3 -200000
+    G|ly1|+- vc dy2 dy1
+    G|ry4|+- vc dy1 dy2
+    G|ly2|+- ly1 dy1 0
+    G|ry3|+- b 0 ly2
+    G|ly4|*/ ly2 2 1
+    G|ry1|+- b 0 ly4
+    G|ly3|+- ly4 0 ly1
+    G|ry2|+- b 0 ly3
+    G|hR|*/ a3 ss 400000
+    G|x2|+- hc 0 wd32
+    G|x3|+- hc wd32 0
+    G|y1|+- ly1 hR 0
+    G|y2|+- ry2 0 hR
+    P|moveTo|l|ly2
+    P|lnTo|x1|t
+    P|lnTo|x1|ly1
+    P|lnTo|hc|ly1
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x4|ry2
+    P|lnTo|x4|ry1
+    P|lnTo|r|ry3
+    P|lnTo|x4|b
+    P|lnTo|x4|ry4
+    P|lnTo|hc|ry4
+    P|arcTo|wd32|hR|cd4|cd4
+    P|lnTo|x2|ly3
+    P|lnTo|x1|ly3
+    P|lnTo|x1|ly4
+    P|close
+    P|moveTo|x3|y1
+    P|arcTo|wd32|hR|0|cd4
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x3|ry2
+    P|close
+    P|moveTo|l|ly2
+    P|lnTo|x1|t
+    P|lnTo|x1|ly1
+    P|lnTo|hc|ly1
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x4|ry2
+    P|lnTo|x4|ry1
+    P|lnTo|r|ry3
+    P|lnTo|x4|b
+    P|lnTo|x4|ry4
+    P|lnTo|hc|ry4
+    P|arcTo|wd32|hR|cd4|cd4
+    P|lnTo|x2|ly3
+    P|lnTo|x1|ly3
+    P|lnTo|x1|ly4
+    P|close
+    P|moveTo|x3|y1
+    P|lnTo|x3|ry2
+    P|moveTo|x2|y2
+    P|lnTo|x2|ly3
+    leftRightUpArrow
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    G|a2|pin 0 adj2 50000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|q1|+- 100000 0 maxAdj1
+    G|maxAdj3|*/ q1 1 2
+    G|a3|pin 0 adj3 maxAdj3
+    G|x1|*/ ss a3 100000
+    G|dx2|*/ ss a2 100000
+    G|x2|+- hc 0 dx2
+    G|x5|+- hc dx2 0
+    G|dx3|*/ ss a1 200000
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc dx3 0
+    G|x6|+- r 0 x1
+    G|dy2|*/ ss a2 50000
+    G|y2|+- b 0 dy2
+    G|y4|+- b 0 dx2
+    G|y3|+- y4 0 dx3
+    G|y5|+- y4 dx3 0
+    G|il|*/ dx3 x1 dx2
+    G|ir|+- r 0 il
+    P|moveTo|l|y4
+    P|lnTo|x1|y2
+    P|lnTo|x1|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|x1
+    P|lnTo|x2|x1
+    P|lnTo|hc|t
+    P|lnTo|x5|x1
+    P|lnTo|x4|x1
+    P|lnTo|x4|y3
+    P|lnTo|x6|y3
+    P|lnTo|x6|y2
+    P|lnTo|r|y4
+    P|lnTo|x6|b
+    P|lnTo|x6|y5
+    P|lnTo|x1|y5
+    P|lnTo|x1|b
+    P|close
+    leftUpArrow
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    G|a2|pin 0 adj2 50000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|+- 100000 0 maxAdj1
+    G|a3|pin 0 adj3 maxAdj3
+    G|x1|*/ ss a3 100000
+    G|dx2|*/ ss a2 50000
+    G|x2|+- r 0 dx2
+    G|y2|+- b 0 dx2
+    G|dx4|*/ ss a2 100000
+    G|x4|+- r 0 dx4
+    G|y4|+- b 0 dx4
+    G|dx3|*/ ss a1 200000
+    G|x3|+- x4 0 dx3
+    G|x5|+- x4 dx3 0
+    G|y3|+- y4 0 dx3
+    G|y5|+- y4 dx3 0
+    G|il|*/ dx3 x1 dx4
+    G|cx1|+/ x1 x5 2
+    G|cy1|+/ x1 y5 2
+    P|moveTo|l|y4
+    P|lnTo|x1|y2
+    P|lnTo|x1|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|x1
+    P|lnTo|x2|x1
+    P|lnTo|x4|t
+    P|lnTo|r|x1
+    P|lnTo|x5|x1
+    P|lnTo|x5|y5
+    P|lnTo|x1|y5
+    P|lnTo|x1|b
+    P|close
+    lightningBolt
+    G|x1|*/ w 5022 21600
+    G|x3|*/ w 8472 21600
+    G|x4|*/ w 8757 21600
+    G|x5|*/ w 10012 21600
+    G|x8|*/ w 12860 21600
+    G|x9|*/ w 13917 21600
+    G|x11|*/ w 16577 21600
+    G|y1|*/ h 3890 21600
+    G|y2|*/ h 6080 21600
+    G|y4|*/ h 7437 21600
+    G|y6|*/ h 9705 21600
+    G|y7|*/ h 12007 21600
+    G|y10|*/ h 14277 21600
+    G|y11|*/ h 14915 21600
+    P|moveTo|8472|0
+    P|lnTo|12860|6080
+    P|lnTo|11050|6797
+    P|lnTo|16577|12007
+    P|lnTo|14767|12877
+    P|lnTo|21600|21600
+    P|lnTo|10012|14915
+    P|lnTo|12222|13987
+    P|lnTo|5022|9705
+    P|lnTo|7602|8382
+    P|lnTo|0|3890
+    P|close
+    line
+    P|moveTo|l|t
+    P|lnTo|r|b
+    lineInv
+    P|moveTo|l|b
+    P|lnTo|r|t
+    mathDivide
+    A|adj1|val 23520
+    A|adj2|val 5880
+    A|adj3|val 11760
+    G|a1|pin 1000 adj1 36745
+    G|ma1|+- 0 0 a1
+    G|ma3h|+/ 73490 ma1 4
+    G|ma3w|*/ 36745 w h
+    G|maxAdj3|min ma3h ma3w
+    G|a3|pin 1000 adj3 maxAdj3
+    G|m4a3|*/ -4 a3 1
+    G|maxAdj2|+- 73490 m4a3 a1
+    G|a2|pin 0 adj2 maxAdj2
+    G|dy1|*/ h a1 200000
+    G|yg|*/ h a2 100000
+    G|rad|*/ h a3 100000
+    G|dx1|*/ w 73490 200000
+    G|y3|+- vc 0 dy1
+    G|y4|+- vc dy1 0
+    G|a|+- yg rad 0
+    G|y2|+- y3 0 a
+    G|y1|+- y2 0 rad
+    G|y5|+- b 0 y1
+    G|x1|+- hc 0 dx1
+    G|x3|+- hc dx1 0
+    G|x2|+- hc 0 rad
+    P|moveTo|hc|y1
+    P|arcTo|rad|rad|3cd4|21600000
+    P|close
+    P|moveTo|hc|y5
+    P|arcTo|rad|rad|cd4|21600000
+    P|close
+    P|moveTo|x1|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|y4
+    P|lnTo|x1|y4
+    P|close
+    mathEqual
+    A|adj1|val 23520
+    A|adj2|val 11760
+    G|a1|pin 0 adj1 36745
+    G|2a1|*/ a1 2 1
+    G|mAdj2|+- 100000 0 2a1
+    G|a2|pin 0 adj2 mAdj2
+    G|dy1|*/ h a1 100000
+    G|dy2|*/ h a2 200000
+    G|dx1|*/ w 73490 200000
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y1|+- y2 0 dy1
+    G|y4|+- y3 dy1 0
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|yC1|+/ y1 y2 2
+    G|yC2|+/ y3 y4 2
+    P|moveTo|x1|y1
+    P|lnTo|x2|y1
+    P|lnTo|x2|y2
+    P|lnTo|x1|y2
+    P|close
+    P|moveTo|x1|y3
+    P|lnTo|x2|y3
+    P|lnTo|x2|y4
+    P|lnTo|x1|y4
+    P|close
+    mathMinus
+    A|adj1|val 23520
+    G|a1|pin 0 adj1 100000
+    G|dy1|*/ h a1 200000
+    G|dx1|*/ w 73490 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    P|moveTo|x1|y1
+    P|lnTo|x2|y1
+    P|lnTo|x2|y2
+    P|lnTo|x1|y2
+    P|close
+    mathMultiply
+    A|adj1|val 23520
+    G|a1|pin 0 adj1 51965
+    G|th|*/ ss a1 100000
+    G|a|at2 w h
+    G|sa|sin 1 a
+    G|ca|cos 1 a
+    G|ta|tan 1 a
+    G|dl|mod w h 0
+    G|rw|*/ dl 51965 100000
+    G|lM|+- dl 0 rw
+    G|xM|*/ ca lM 2
+    G|yM|*/ sa lM 2
+    G|dxAM|*/ sa th 2
+    G|dyAM|*/ ca th 2
+    G|xA|+- xM 0 dxAM
+    G|yA|+- yM dyAM 0
+    G|xB|+- xM dxAM 0
+    G|yB|+- yM 0 dyAM
+    G|xBC|+- hc 0 xB
+    G|yBC|*/ xBC ta 1
+    G|yC|+- yBC yB 0
+    G|xD|+- r 0 xB
+    G|xE|+- r 0 xA
+    G|yFE|+- vc 0 yA
+    G|xFE|*/ yFE 1 ta
+    G|xF|+- xE 0 xFE
+    G|xL|+- xA xFE 0
+    G|yG|+- b 0 yA
+    G|yH|+- b 0 yB
+    G|yI|+- b 0 yC
+    G|xC2|+- r 0 xM
+    G|yC3|+- b 0 yM
+    P|moveTo|xA|yA
+    P|lnTo|xB|yB
+    P|lnTo|hc|yC
+    P|lnTo|xD|yB
+    P|lnTo|xE|yA
+    P|lnTo|xF|vc
+    P|lnTo|xE|yG
+    P|lnTo|xD|yH
+    P|lnTo|hc|yI
+    P|lnTo|xB|yH
+    P|lnTo|xA|yG
+    P|lnTo|xL|vc
+    P|close
+    mathNotEqual
+    A|adj1|val 23520
+    A|adj2|val 6600000
+    A|adj3|val 11760
+    G|a1|pin 0 adj1 50000
+    G|crAng|pin 4200000 adj2 6600000
+    G|2a1|*/ a1 2 1
+    G|maxAdj3|+- 100000 0 2a1
+    G|a3|pin 0 adj3 maxAdj3
+    G|dy1|*/ h a1 100000
+    G|dy2|*/ h a3 200000
+    G|dx1|*/ w 73490 200000
+    G|x1|+- hc 0 dx1
+    G|x8|+- hc dx1 0
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y1|+- y2 0 dy1
+    G|y4|+- y3 dy1 0
+    G|cadj2|+- crAng 0 cd4
+    G|xadj2|tan hd2 cadj2
+    G|len|mod xadj2 hd2 0
+    G|bhw|*/ len dy1 hd2
+    G|bhw2|*/ bhw 1 2
+    G|x7|+- hc xadj2 bhw2
+    G|dx67|*/ xadj2 y1 hd2
+    G|x6|+- x7 0 dx67
+    G|dx57|*/ xadj2 y2 hd2
+    G|x5|+- x7 0 dx57
+    G|dx47|*/ xadj2 y3 hd2
+    G|x4|+- x7 0 dx47
+    G|dx37|*/ xadj2 y4 hd2
+    G|x3|+- x7 0 dx37
+    G|dx27|*/ xadj2 2 1
+    G|x2|+- x7 0 dx27
+    G|rx7|+- x7 bhw 0
+    G|rx6|+- x6 bhw 0
+    G|rx5|+- x5 bhw 0
+    G|rx4|+- x4 bhw 0
+    G|rx3|+- x3 bhw 0
+    G|rx2|+- x2 bhw 0
+    G|dx7|*/ dy1 hd2 len
+    G|rxt|+- x7 dx7 0
+    G|lxt|+- rx7 0 dx7
+    G|rx|?: cadj2 rxt rx7
+    G|lx|?: cadj2 x7 lxt
+    G|dy3|*/ dy1 xadj2 len
+    G|dy4|+- 0 0 dy3
+    G|ry|?: cadj2 dy3 t
+    G|ly|?: cadj2 t dy4
+    G|dlx|+- w 0 rx
+    G|drx|+- w 0 lx
+    G|dly|+- h 0 ry
+    G|dry|+- h 0 ly
+    G|xC1|+/ rx lx 2
+    G|xC2|+/ drx dlx 2
+    G|yC1|+/ ry ly 2
+    G|yC2|+/ y1 y2 2
+    G|yC3|+/ y3 y4 2
+    G|yC4|+/ dry dly 2
+    P|moveTo|x1|y1
+    P|lnTo|x6|y1
+    P|lnTo|lx|ly
+    P|lnTo|rx|ry
+    P|lnTo|rx6|y1
+    P|lnTo|x8|y1
+    P|lnTo|x8|y2
+    P|lnTo|rx5|y2
+    P|lnTo|rx4|y3
+    P|lnTo|x8|y3
+    P|lnTo|x8|y4
+    P|lnTo|rx3|y4
+    P|lnTo|drx|dry
+    P|lnTo|dlx|dly
+    P|lnTo|x3|y4
+    P|lnTo|x1|y4
+    P|lnTo|x1|y3
+    P|lnTo|x4|y3
+    P|lnTo|x5|y2
+    P|lnTo|x1|y2
+    P|close
+    mathPlus
+    A|adj1|val 23520
+    G|a1|pin 0 adj1 73490
+    G|dx1|*/ w 73490 200000
+    G|dy1|*/ h 73490 200000
+    G|dx2|*/ ss a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dx2
+    G|y3|+- vc dx2 0
+    G|y4|+- vc dy1 0
+    P|moveTo|x1|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|y1
+    P|lnTo|x3|y1
+    P|lnTo|x3|y2
+    P|lnTo|x4|y2
+    P|lnTo|x4|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|y4
+    P|lnTo|x2|y4
+    P|lnTo|x2|y3
+    P|lnTo|x1|y3
+    P|close
+    moon
+    A|adj|val 50000
+    G|a|pin 0 adj 87500
+    G|g0|*/ ss a 100000
+    G|g0w|*/ g0 w ss
+    G|g1|+- ss 0 g0
+    G|g2|*/ g0 g0 g1
+    G|g3|*/ ss ss g1
+    G|g4|*/ g3 2 1
+    G|g5|+- g4 0 g2
+    G|g6|+- g5 0 g0
+    G|g6w|*/ g6 w ss
+    G|g7|*/ g5 1 2
+    G|g8|+- g7 0 g0
+    G|dy1|*/ g8 hd2 ss
+    G|g10h|+- vc 0 dy1
+    G|g11h|+- vc dy1 0
+    G|g12|*/ g0 9598 32768
+    G|g12w|*/ g12 w ss
+    G|g13|+- ss 0 g12
+    G|q1|*/ ss ss 1
+    G|q2|*/ g13 g13 1
+    G|q3|+- q1 0 q2
+    G|q4|sqrt q3
+    G|dy4|*/ q4 hd2 ss
+    G|g15h|+- vc 0 dy4
+    G|g16h|+- vc dy4 0
+    G|g17w|+- g6w 0 g0w
+    G|g18w|*/ g17w 1 2
+    G|dx2p|+- g0w g18w w
+    G|dx2|*/ dx2p -1 1
+    G|dy2|*/ hd2 -1 1
+    G|stAng1|at2 dx2 dy2
+    G|enAngp1|at2 dx2 hd2
+    G|enAng1|+- enAngp1 0 21600000
+    G|swAng1|+- enAng1 0 stAng1
+    P|moveTo|r|b
+    P|arcTo|w|hd2|cd4|cd2
+    P|arcTo|g18w|dy1|stAng1|swAng1
+    P|close
+    noSmoking
+    A|adj|val 18750
+    G|a|pin 0 adj 50000
+    G|dr|*/ ss a 100000
+    G|iwd2|+- wd2 0 dr
+    G|ihd2|+- hd2 0 dr
+    G|ang|at2 w h
+    G|ct|cos ihd2 ang
+    G|st|sin iwd2 ang
+    G|m|mod ct st 0
+    G|n|*/ iwd2 ihd2 m
+    G|drd2|*/ dr 1 2
+    G|dang|at2 n drd2
+    G|dang2|*/ dang 2 1
+    G|swAng|+- -10800000 dang2 0
+    G|t3|at2 w h
+    G|stAng1|+- t3 0 dang
+    G|stAng2|+- stAng1 0 cd2
+    G|ct1|cos ihd2 stAng1
+    G|st1|sin iwd2 stAng1
+    G|m1|mod ct1 st1 0
+    G|n1|*/ iwd2 ihd2 m1
+    G|dx1|cos n1 stAng1
+    G|dy1|sin n1 stAng1
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|x2|+- hc 0 dx1
+    G|y2|+- vc 0 dy1
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|arcTo|wd2|hd2|3cd4|cd4
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    P|moveTo|x1|y1
+    P|arcTo|iwd2|ihd2|stAng1|swAng
+    P|close
+    P|moveTo|x2|y2
+    P|arcTo|iwd2|ihd2|stAng2|swAng
+    P|close
+    nonIsoscelesTrapezoid
+    A|adj1|val 25000
+    A|adj2|val 25000
+    G|maxAdj|*/ 50000 w ss
+    G|a1|pin 0 adj1 maxAdj
+    G|a2|pin 0 adj2 maxAdj
+    G|x1|*/ ss a1 200000
+    G|x2|*/ ss a1 100000
+    G|dx3|*/ ss a2 100000
+    G|x3|+- r 0 dx3
+    G|x4|+/ r x3 2
+    G|il|*/ wd3 a1 maxAdj
+    G|adjm|max a1 a2
+    G|it|*/ hd3 adjm maxAdj
+    G|irt|*/ wd3 a2 maxAdj
+    G|ir|+- r 0 irt
+    P|moveTo|l|b
+    P|lnTo|x2|t
+    P|lnTo|x3|t
+    P|lnTo|r|b
+    P|close
+    notchedRightArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 100000 w ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|dx2|*/ ss a2 100000
+    G|x2|+- r 0 dx2
+    G|dy1|*/ h a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|x1|*/ dy1 dx2 hd2
+    G|x3|+- r 0 x1
+    P|moveTo|l|y1
+    P|lnTo|x2|y1
+    P|lnTo|x2|t
+    P|lnTo|r|vc
+    P|lnTo|x2|b
+    P|lnTo|x2|y2
+    P|lnTo|l|y2
+    P|lnTo|x1|vc
+    P|close
+    octagon
+    A|adj|val 29289
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    G|il|*/ x1 1 2
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|x1
+    P|lnTo|x1|t
+    P|lnTo|x2|t
+    P|lnTo|r|x1
+    P|lnTo|r|y2
+    P|lnTo|x2|b
+    P|lnTo|x1|b
+    P|lnTo|l|y2
+    P|close
+    parallelogram
+    A|adj|val 25000
+    G|maxAdj|*/ 100000 w ss
+    G|a|pin 0 adj maxAdj
+    G|x1|*/ ss a 200000
+    G|x2|*/ ss a 100000
+    G|x6|+- r 0 x1
+    G|x5|+- r 0 x2
+    G|x3|*/ x5 1 2
+    G|x4|+- r 0 x3
+    G|il|*/ wd2 a maxAdj
+    G|q1|*/ 5 a maxAdj
+    G|q2|+/ 1 q1 12
+    G|il|*/ q2 w 1
+    G|it|*/ q2 h 1
+    G|ir|+- r 0 il
+    G|ib|+- b 0 it
+    G|q3|*/ h hc x2
+    G|y1|pin 0 q3 h
+    G|y2|+- b 0 y1
+    P|moveTo|l|b
+    P|lnTo|x2|t
+    P|lnTo|r|t
+    P|lnTo|x5|b
+    P|close
+    pentagon
+    A|hf|val 105146
+    A|vf|val 110557
+    G|swd2|*/ wd2 hf 100000
+    G|shd2|*/ hd2 vf 100000
+    G|svc|*/ vc  vf 100000
+    G|dx1|cos swd2 1080000
+    G|dx2|cos swd2 18360000
+    G|dy1|sin shd2 1080000
+    G|dy2|sin shd2 18360000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|+- svc 0 dy1
+    G|y2|+- svc 0 dy2
+    G|it|*/ y1 dx2 dx1
+    P|moveTo|x1|y1
+    P|lnTo|hc|t
+    P|lnTo|x4|y1
+    P|lnTo|x3|y2
+    P|lnTo|x2|y2
+    P|close
+    pie
+    A|adj1|val 0
+    A|adj2|val 16200000
+    G|stAng|pin 0 adj1 21599999
+    G|enAng|pin 0 adj2 21599999
+    G|sw1|+- enAng 0 stAng
+    G|sw2|+- sw1 21600000 0
+    G|swAng|?: sw1 sw1 sw2
+    G|wt1|sin wd2 stAng
+    G|ht1|cos hd2 stAng
+    G|dx1|cat2 wd2 ht1 wt1
+    G|dy1|sat2 hd2 ht1 wt1
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|wt2|sin wd2 enAng
+    G|ht2|cos hd2 enAng
+    G|dx2|cat2 wd2 ht2 wt2
+    G|dy2|sat2 hd2 ht2 wt2
+    G|x2|+- hc dx2 0
+    G|y2|+- vc dy2 0
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|x1|y1
+    P|arcTo|wd2|hd2|stAng|swAng
+    P|lnTo|hc|vc
+    P|close
+    pieWedge
+    G|g1|cos w 13500000
+    G|g2|sin h 13500000
+    G|x1|+- r g1 0
+    G|y1|+- b g2 0
+    P|moveTo|l|b
+    P|arcTo|w|h|cd2|cd4
+    P|lnTo|r|b
+    P|close
+    plaque
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    G|il|*/ x1 70711 100000
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|x1
+    P|arcTo|x1|x1|cd4|-5400000
+    P|lnTo|x2|t
+    P|arcTo|x1|x1|cd2|-5400000
+    P|lnTo|r|y2
+    P|arcTo|x1|x1|3cd4|-5400000
+    P|lnTo|x1|b
+    P|arcTo|x1|x1|0|-5400000
+    P|close
+    plaqueTabs
+    G|md|mod w h 0
+    G|dx|*/ 1 md 20
+    G|y1|+- 0 b dx
+    G|x1|+- 0 r dx
+    P|moveTo|l|t
+    P|lnTo|dx|t
+    P|arcTo|dx|dx|0|cd4
+    P|close
+    P|moveTo|l|y1
+    P|arcTo|dx|dx|3cd4|cd4
+    P|lnTo|l|b
+    P|close
+    P|moveTo|r|t
+    P|lnTo|r|dx
+    P|arcTo|dx|dx|cd4|cd4
+    P|close
+    P|moveTo|x1|b
+    P|arcTo|dx|dx|cd2|cd4
+    P|lnTo|r|b
+    P|close
+    plus
+    A|adj|val 25000
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    G|d|+- w 0 h
+    G|il|?: d l x1
+    G|ir|?: d r x2
+    G|it|?: d x1 t
+    G|ib|?: d y2 b
+    P|moveTo|l|x1
+    P|lnTo|x1|x1
+    P|lnTo|x1|t
+    P|lnTo|x2|t
+    P|lnTo|x2|x1
+    P|lnTo|r|x1
+    P|lnTo|r|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|b
+    P|lnTo|x1|b
+    P|lnTo|x1|y2
+    P|lnTo|l|y2
+    P|close
+    quadArrow
+    A|adj1|val 22500
+    A|adj2|val 22500
+    A|adj3|val 22500
+    G|a2|pin 0 adj2 50000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|q1|+- 100000 0 maxAdj1
+    G|maxAdj3|*/ q1 1 2
+    G|a3|pin 0 adj3 maxAdj3
+    G|x1|*/ ss a3 100000
+    G|dx2|*/ ss a2 100000
+    G|x2|+- hc 0 dx2
+    G|x5|+- hc dx2 0
+    G|dx3|*/ ss a1 200000
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc dx3 0
+    G|x6|+- r 0 x1
+    G|y2|+- vc 0 dx2
+    G|y5|+- vc dx2 0
+    G|y3|+- vc 0 dx3
+    G|y4|+- vc dx3 0
+    G|y6|+- b 0 x1
+    G|il|*/ dx3 x1 dx2
+    G|ir|+- r 0 il
+    P|moveTo|l|vc
+    P|lnTo|x1|y2
+    P|lnTo|x1|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|x1
+    P|lnTo|x2|x1
+    P|lnTo|hc|t
+    P|lnTo|x5|x1
+    P|lnTo|x4|x1
+    P|lnTo|x4|y3
+    P|lnTo|x6|y3
+    P|lnTo|x6|y2
+    P|lnTo|r|vc
+    P|lnTo|x6|y5
+    P|lnTo|x6|y4
+    P|lnTo|x4|y4
+    P|lnTo|x4|y6
+    P|lnTo|x5|y6
+    P|lnTo|hc|b
+    P|lnTo|x2|y6
+    P|lnTo|x3|y6
+    P|lnTo|x3|y4
+    P|lnTo|x1|y4
+    P|lnTo|x1|y5
+    P|close
+    quadArrowCallout
+    A|adj1|val 18515
+    A|adj2|val 18515
+    A|adj3|val 18515
+    A|adj4|val 48123
+    G|a2|pin 0 adj2 50000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|+- 50000 0 a2
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 2 1
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin a1 adj4 maxAdj4
+    G|dx2|*/ ss a2 100000
+    G|dx3|*/ ss a1 200000
+    G|ah|*/ ss a3 100000
+    G|dx1|*/ w a4 200000
+    G|dy1|*/ h a4 200000
+    G|x8|+- r 0 ah
+    G|x2|+- hc 0 dx1
+    G|x7|+- hc dx1 0
+    G|x3|+- hc 0 dx2
+    G|x6|+- hc dx2 0
+    G|x4|+- hc 0 dx3
+    G|x5|+- hc dx3 0
+    G|y8|+- b 0 ah
+    G|y2|+- vc 0 dy1
+    G|y7|+- vc dy1 0
+    G|y3|+- vc 0 dx2
+    G|y6|+- vc dx2 0
+    G|y4|+- vc 0 dx3
+    G|y5|+- vc dx3 0
+    P|moveTo|l|vc
+    P|lnTo|ah|y3
+    P|lnTo|ah|y4
+    P|lnTo|x2|y4
+    P|lnTo|x2|y2
+    P|lnTo|x4|y2
+    P|lnTo|x4|ah
+    P|lnTo|x3|ah
+    P|lnTo|hc|t
+    P|lnTo|x6|ah
+    P|lnTo|x5|ah
+    P|lnTo|x5|y2
+    P|lnTo|x7|y2
+    P|lnTo|x7|y4
+    P|lnTo|x8|y4
+    P|lnTo|x8|y3
+    P|lnTo|r|vc
+    P|lnTo|x8|y6
+    P|lnTo|x8|y5
+    P|lnTo|x7|y5
+    P|lnTo|x7|y7
+    P|lnTo|x5|y7
+    P|lnTo|x5|y8
+    P|lnTo|x6|y8
+    P|lnTo|hc|b
+    P|lnTo|x3|y8
+    P|lnTo|x4|y8
+    P|lnTo|x4|y7
+    P|lnTo|x2|y7
+    P|lnTo|x2|y5
+    P|lnTo|ah|y5
+    P|lnTo|ah|y6
+    P|close
+    rect
+    P|moveTo|l|t
+    P|lnTo|r|t
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    ribbon
+    A|adj1|val 16667
+    A|adj2|val 50000
+    G|a1|pin 0 adj1 33333
+    G|a2|pin 25000 adj2 75000
+    G|x10|+- r 0 wd8
+    G|dx2|*/ w a2 200000
+    G|x2|+- hc 0 dx2
+    G|x9|+- hc dx2 0
+    G|x3|+- x2 wd32 0
+    G|x8|+- x9 0 wd32
+    G|x5|+- x2 wd8 0
+    G|x6|+- x9 0 wd8
+    G|x4|+- x5 0 wd32
+    G|x7|+- x6 wd32 0
+    G|y1|*/ h a1 200000
+    G|y2|*/ h a1 100000
+    G|y4|+- b 0 y2
+    G|y3|*/ y4 1 2
+    G|hR|*/ h a1 400000
+    G|y5|+- b 0 hR
+    G|y6|+- y2 0 hR
+    P|moveTo|l|t
+    P|lnTo|x4|t
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|lnTo|x3|y1
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x8|y2
+    P|arcTo|wd32|hR|cd4|-10800000
+    P|lnTo|x7|y1
+    P|arcTo|wd32|hR|cd4|cd2
+    P|lnTo|r|t
+    P|lnTo|x10|y3
+    P|lnTo|r|y4
+    P|lnTo|x9|y4
+    P|lnTo|x9|y5
+    P|arcTo|wd32|hR|0|cd4
+    P|lnTo|x3|b
+    P|arcTo|wd32|hR|cd4|cd4
+    P|lnTo|x2|y4
+    P|lnTo|l|y4
+    P|lnTo|wd8|y3
+    P|close
+    P|moveTo|x5|hR
+    P|arcTo|wd32|hR|0|cd4
+    P|lnTo|x3|y1
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x5|y2
+    P|close
+    P|moveTo|x6|hR
+    P|arcTo|wd32|hR|cd2|-5400000
+    P|lnTo|x8|y1
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|lnTo|x6|y2
+    P|close
+    P|moveTo|l|t
+    P|lnTo|x4|t
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|lnTo|x3|y1
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x8|y2
+    P|arcTo|wd32|hR|cd4|-10800000
+    P|lnTo|x7|y1
+    P|arcTo|wd32|hR|cd4|cd2
+    P|lnTo|r|t
+    P|lnTo|x10|y3
+    P|lnTo|r|y4
+    P|lnTo|x9|y4
+    P|lnTo|x9|y5
+    P|arcTo|wd32|hR|0|cd4
+    P|lnTo|x3|b
+    P|arcTo|wd32|hR|cd4|cd4
+    P|lnTo|x2|y4
+    P|lnTo|l|y4
+    P|lnTo|wd8|y3
+    P|close
+    P|moveTo|x5|hR
+    P|lnTo|x5|y2
+    P|moveTo|x6|y2
+    P|lnTo|x6|hR
+    P|moveTo|x2|y4
+    P|lnTo|x2|y6
+    P|moveTo|x9|y6
+    P|lnTo|x9|y4
+    ribbon2
+    A|adj1|val 16667
+    A|adj2|val 50000
+    G|a1|pin 0 adj1 33333
+    G|a2|pin 25000 adj2 75000
+    G|x10|+- r 0 wd8
+    G|dx2|*/ w a2 200000
+    G|x2|+- hc 0 dx2
+    G|x9|+- hc dx2 0
+    G|x3|+- x2 wd32 0
+    G|x8|+- x9 0 wd32
+    G|x5|+- x2 wd8 0
+    G|x6|+- x9 0 wd8
+    G|x4|+- x5 0 wd32
+    G|x7|+- x6 wd32 0
+    G|dy1|*/ h a1 200000
+    G|y1|+- b 0 dy1
+    G|dy2|*/ h a1 100000
+    G|y2|+- b 0 dy2
+    G|y4|+- t dy2 0
+    G|y3|+/ y4 b 2
+    G|hR|*/ h a1 400000
+    G|y6|+- b 0 hR
+    G|y7|+- y1 0 hR
+    P|moveTo|l|b
+    P|lnTo|x4|b
+    P|arcTo|wd32|hR|cd4|-10800000
+    P|lnTo|x3|y1
+    P|arcTo|wd32|hR|cd4|cd2
+    P|lnTo|x8|y2
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|lnTo|x7|y1
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|r|b
+    P|lnTo|x10|y3
+    P|lnTo|r|y4
+    P|lnTo|x9|y4
+    P|lnTo|x9|hR
+    P|arcTo|wd32|hR|0|-5400000
+    P|lnTo|x3|t
+    P|arcTo|wd32|hR|3cd4|-5400000
+    P|lnTo|x2|y4
+    P|lnTo|l|y4
+    P|lnTo|wd8|y3
+    P|close
+    P|moveTo|x5|y6
+    P|arcTo|wd32|hR|0|-5400000
+    P|lnTo|x3|y1
+    P|arcTo|wd32|hR|cd4|cd2
+    P|lnTo|x5|y2
+    P|close
+    P|moveTo|x6|y6
+    P|arcTo|wd32|hR|cd2|cd4
+    P|lnTo|x8|y1
+    P|arcTo|wd32|hR|cd4|-10800000
+    P|lnTo|x6|y2
+    P|close
+    P|moveTo|l|b
+    P|lnTo|wd8|y3
+    P|lnTo|l|y4
+    P|lnTo|x2|y4
+    P|lnTo|x2|hR
+    P|arcTo|wd32|hR|cd2|cd4
+    P|lnTo|x8|t
+    P|arcTo|wd32|hR|3cd4|cd4
+    P|lnTo|x9|y4
+    P|lnTo|x9|y4
+    P|lnTo|r|y4
+    P|lnTo|x10|y3
+    P|lnTo|r|b
+    P|lnTo|x7|b
+    P|arcTo|wd32|hR|cd4|cd2
+    P|lnTo|x8|y1
+    P|arcTo|wd32|hR|cd4|-10800000
+    P|lnTo|x3|y2
+    P|arcTo|wd32|hR|3cd4|-10800000
+    P|lnTo|x4|y1
+    P|arcTo|wd32|hR|3cd4|cd2
+    P|close
+    P|moveTo|x5|y2
+    P|lnTo|x5|y6
+    P|moveTo|x6|y6
+    P|lnTo|x6|y2
+    P|moveTo|x2|y7
+    P|lnTo|x2|y4
+    P|moveTo|x9|y4
+    P|lnTo|x9|y7
+    rightArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 100000 w ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|dx1|*/ ss a2 100000
+    G|x1|+- r 0 dx1
+    G|dy1|*/ h a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|dx2|*/ y1 dx1 hd2
+    G|x2|+- x1 dx2 0
+    P|moveTo|l|y1
+    P|lnTo|x1|y1
+    P|lnTo|x1|t
+    P|lnTo|r|vc
+    P|lnTo|x1|b
+    P|lnTo|x1|y2
+    P|lnTo|l|y2
+    P|close
+    rightArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 64977
+    G|maxAdj2|*/ 50000 h ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 100000 w ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss w
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dy1|*/ ss a2 100000
+    G|dy2|*/ ss a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y4|+- vc dy1 0
+    G|dx3|*/ ss a3 100000
+    G|x3|+- r 0 dx3
+    G|x2|*/ w a4 100000
+    G|x1|*/ x2 1 2
+    P|moveTo|l|t
+    P|lnTo|x2|t
+    P|lnTo|x2|y2
+    P|lnTo|x3|y2
+    P|lnTo|x3|y1
+    P|lnTo|r|vc
+    P|lnTo|x3|y4
+    P|lnTo|x3|y3
+    P|lnTo|x2|y3
+    P|lnTo|x2|b
+    P|lnTo|l|b
+    P|close
+    rightBrace
+    A|adj1|val 8333
+    A|adj2|val 50000
+    G|a2|pin 0 adj2 100000
+    G|q1|+- 100000 0 a2
+    G|q2|min q1 a2
+    G|q3|*/ q2 1 2
+    G|maxAdj1|*/ q3 h ss
+    G|a1|pin 0 adj1 maxAdj1
+    G|y1|*/ ss a1 100000
+    G|y3|*/ h a2 100000
+    G|y2|+- y3 0 y1
+    G|y4|+- b 0 y1
+    G|dx1|cos wd2 2700000
+    G|dy1|sin y1 2700000
+    G|ir|+- l dx1 0
+    G|it|+- y1 0 dy1
+    G|ib|+- b dy1 y1
+    P|moveTo|l|t
+    P|arcTo|wd2|y1|3cd4|cd4
+    P|lnTo|hc|y2
+    P|arcTo|wd2|y1|cd2|-5400000
+    P|arcTo|wd2|y1|3cd4|-5400000
+    P|lnTo|hc|y4
+    P|arcTo|wd2|y1|0|cd4
+    P|close
+    P|moveTo|l|t
+    P|arcTo|wd2|y1|3cd4|cd4
+    P|lnTo|hc|y2
+    P|arcTo|wd2|y1|cd2|-5400000
+    P|arcTo|wd2|y1|3cd4|-5400000
+    P|lnTo|hc|y4
+    P|arcTo|wd2|y1|0|cd4
+    rightBracket
+    A|adj|val 8333
+    G|maxAdj|*/ 50000 h ss
+    G|a|pin 0 adj maxAdj
+    G|y1|*/ ss a 100000
+    G|y2|+- b 0 y1
+    G|dx1|cos w 2700000
+    G|dy1|sin y1 2700000
+    G|ir|+- l dx1 0
+    G|it|+- y1 0 dy1
+    G|ib|+- b dy1 y1
+    P|moveTo|l|t
+    P|arcTo|w|y1|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|w|y1|0|cd4
+    P|close
+    P|moveTo|l|t
+    P|arcTo|w|y1|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|w|y1|0|cd4
+    round1Rect
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|dx1|*/ ss a 100000
+    G|x1|+- r 0 dx1
+    G|idx|*/ dx1 29289 100000
+    G|ir|+- r 0 idx
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|arcTo|dx1|dx1|3cd4|cd4
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    round2DiagRect
+    A|adj1|val 16667
+    A|adj2|val 0
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|x1|*/ ss a1 100000
+    G|y1|+- b 0 x1
+    G|a|*/ ss a2 100000
+    G|x2|+- r 0 a
+    G|y2|+- b 0 a
+    G|dx1|*/ x1 29289 100000
+    G|dx2|*/ a 29289 100000
+    G|d|+- dx1 0 dx2
+    G|dx|?: d dx1 dx2
+    G|ir|+- r 0 dx
+    G|ib|+- b 0 dx
+    P|moveTo|x1|t
+    P|lnTo|x2|t
+    P|arcTo|a|a|3cd4|cd4
+    P|lnTo|r|y1
+    P|arcTo|x1|x1|0|cd4
+    P|lnTo|a|b
+    P|arcTo|a|a|cd4|cd4
+    P|lnTo|l|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|close
+    round2SameRect
+    A|adj1|val 16667
+    A|adj2|val 0
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|tx1|*/ ss a1 100000
+    G|tx2|+- r 0 tx1
+    G|bx1|*/ ss a2 100000
+    G|bx2|+- r 0 bx1
+    G|by1|+- b 0 bx1
+    G|d|+- tx1 0 bx1
+    G|tdx|*/ tx1 29289 100000
+    G|bdx|*/ bx1 29289 100000
+    G|il|?: d tdx bdx
+    G|ir|+- r 0 il
+    G|ib|+- b 0 bdx
+    P|moveTo|tx1|t
+    P|lnTo|tx2|t
+    P|arcTo|tx1|tx1|3cd4|cd4
+    P|lnTo|r|by1
+    P|arcTo|bx1|bx1|0|cd4
+    P|lnTo|bx1|b
+    P|arcTo|bx1|bx1|cd4|cd4
+    P|lnTo|l|tx1
+    P|arcTo|tx1|tx1|cd2|cd4
+    P|close
+    roundRect
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|x1|*/ ss a 100000
+    G|x2|+- r 0 x1
+    G|y2|+- b 0 x1
+    G|il|*/ x1 29289 100000
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|lnTo|x2|t
+    P|arcTo|x1|x1|3cd4|cd4
+    P|lnTo|r|y2
+    P|arcTo|x1|x1|0|cd4
+    P|lnTo|x1|b
+    P|arcTo|x1|x1|cd4|cd4
+    P|close
+    rtTriangle
+    G|it|*/ h 7 12
+    G|ir|*/ w 7 12
+    G|ib|*/ h 11 12
+    P|moveTo|l|b
+    P|lnTo|l|t
+    P|lnTo|r|b
+    P|close
+    smileyFace
+    A|adj|val 4653
+    G|a|pin -4653 adj 4653
+    G|x1|*/ w 4969 21699
+    G|x2|*/ w 6215 21600
+    G|x3|*/ w 13135 21600
+    G|x4|*/ w 16640 21600
+    G|y1|*/ h 7570 21600
+    G|y3|*/ h 16515 21600
+    G|dy2|*/ h a 100000
+    G|y2|+- y3 0 dy2
+    G|y4|+- y3 dy2 0
+    G|dy3|*/ h a 50000
+    G|y5|+- y4 dy3 0
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    G|wR|*/ w 1125 21600
+    G|hR|*/ h 1125 21600
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|21600000
+    P|close
+    P|moveTo|x2|y1
+    P|arcTo|wR|hR|cd2|21600000
+    P|moveTo|x3|y1
+    P|arcTo|wR|hR|cd2|21600000
+    P|moveTo|x1|y2
+    P|quadBezTo|hc|y5|x4|y2
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|21600000
+    P|close
+    snip1Rect
+    A|adj|val 16667
+    G|a|pin 0 adj 50000
+    G|dx1|*/ ss a 100000
+    G|x1|+- r 0 dx1
+    G|it|*/ dx1 1 2
+    G|ir|+/ x1 r 2
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|r|dx1
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    snip2DiagRect
+    A|adj1|val 0
+    A|adj2|val 16667
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|lx1|*/ ss a1 100000
+    G|lx2|+- r 0 lx1
+    G|ly1|+- b 0 lx1
+    G|rx1|*/ ss a2 100000
+    G|rx2|+- r 0 rx1
+    G|ry1|+- b 0 rx1
+    G|d|+- lx1 0 rx1
+    G|dx|?: d lx1 rx1
+    G|il|*/ dx 1 2
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|lx1|t
+    P|lnTo|rx2|t
+    P|lnTo|r|rx1
+    P|lnTo|r|ly1
+    P|lnTo|lx2|b
+    P|lnTo|rx1|b
+    P|lnTo|l|ry1
+    P|lnTo|l|lx1
+    P|close
+    snip2SameRect
+    A|adj1|val 16667
+    A|adj2|val 0
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|tx1|*/ ss a1 100000
+    G|tx2|+- r 0 tx1
+    G|bx1|*/ ss a2 100000
+    G|bx2|+- r 0 bx1
+    G|by1|+- b 0 bx1
+    G|d|+- tx1 0 bx1
+    G|dx|?: d tx1 bx1
+    G|il|*/ dx 1 2
+    G|ir|+- r 0 il
+    G|it|*/ tx1 1 2
+    G|ib|+/ by1 b 2
+    P|moveTo|tx1|t
+    P|lnTo|tx2|t
+    P|lnTo|r|tx1
+    P|lnTo|r|by1
+    P|lnTo|bx2|b
+    P|lnTo|bx1|b
+    P|lnTo|l|by1
+    P|lnTo|l|tx1
+    P|close
+    snipRoundRect
+    A|adj1|val 16667
+    A|adj2|val 16667
+    G|a1|pin 0 adj1 50000
+    G|a2|pin 0 adj2 50000
+    G|x1|*/ ss a1 100000
+    G|dx2|*/ ss a2 100000
+    G|x2|+- r 0 dx2
+    G|il|*/ x1 29289 100000
+    G|ir|+/ x2 r 2
+    P|moveTo|x1|t
+    P|lnTo|x2|t
+    P|lnTo|r|dx2
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|lnTo|l|x1
+    P|arcTo|x1|x1|cd2|cd4
+    P|close
+    squareTabs
+    G|md|mod w h 0
+    G|dx|*/ 1 md 20
+    G|y1|+- 0 b dx
+    G|x1|+- 0 r dx
+    P|moveTo|l|t
+    P|lnTo|dx|t
+    P|lnTo|dx|dx
+    P|lnTo|l|dx
+    P|close
+    P|moveTo|l|y1
+    P|lnTo|dx|y1
+    P|lnTo|dx|b
+    P|lnTo|l|b
+    P|close
+    P|moveTo|x1|t
+    P|lnTo|r|t
+    P|lnTo|r|dx
+    P|lnTo|x1|dx
+    P|close
+    P|moveTo|x1|y1
+    P|lnTo|r|y1
+    P|lnTo|r|b
+    P|lnTo|x1|b
+    P|close
+    star10
+    A|adj|val 42533
+    A|hf|val 105146
+    G|a|pin 0 adj 50000
+    G|swd2|*/ wd2 hf 100000
+    G|dx1|*/ swd2 95106 100000
+    G|dx2|*/ swd2 58779 100000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|dy1|*/ hd2 80902 100000
+    G|dy2|*/ hd2 30902 100000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    G|y4|+- vc dy1 0
+    G|iwd2|*/ swd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|*/ iwd2 80902 100000
+    G|sdx2|*/ iwd2 30902 100000
+    G|sdy1|*/ ihd2 95106 100000
+    G|sdy2|*/ ihd2 58779 100000
+    G|sx1|+- hc 0 iwd2
+    G|sx2|+- hc 0 sdx1
+    G|sx3|+- hc 0 sdx2
+    G|sx4|+- hc sdx2 0
+    G|sx5|+- hc sdx1 0
+    G|sx6|+- hc iwd2 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc sdy2 0
+    G|sy4|+- vc sdy1 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|x1|y2
+    P|lnTo|sx2|sy2
+    P|lnTo|x2|y1
+    P|lnTo|sx3|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx4|sy1
+    P|lnTo|x3|y1
+    P|lnTo|sx5|sy2
+    P|lnTo|x4|y2
+    P|lnTo|sx6|vc
+    P|lnTo|x4|y3
+    P|lnTo|sx5|sy3
+    P|lnTo|x3|y4
+    P|lnTo|sx4|sy4
+    P|lnTo|hc|b
+    P|lnTo|sx3|sy4
+    P|lnTo|x2|y4
+    P|lnTo|sx2|sy3
+    P|lnTo|x1|y3
+    P|lnTo|sx1|vc
+    P|close
+    star12
+    A|adj|val 37500
+    G|a|pin 0 adj 50000
+    G|dx1|cos wd2 1800000
+    G|dy1|sin hd2 3600000
+    G|x1|+- hc 0 dx1
+    G|x3|*/ w 3 4
+    G|x4|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|y3|*/ h 3 4
+    G|y4|+- vc dy1 0
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|cos iwd2 900000
+    G|sdx2|cos iwd2 2700000
+    G|sdx3|cos iwd2 4500000
+    G|sdy1|sin ihd2 4500000
+    G|sdy2|sin ihd2 2700000
+    G|sdy3|sin ihd2 900000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc 0 sdx3
+    G|sx4|+- hc sdx3 0
+    G|sx5|+- hc sdx2 0
+    G|sx6|+- hc sdx1 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc 0 sdy3
+    G|sy4|+- vc sdy3 0
+    G|sy5|+- vc sdy2 0
+    G|sy6|+- vc sdy1 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy3
+    P|lnTo|x1|hd4
+    P|lnTo|sx2|sy2
+    P|lnTo|wd4|y1
+    P|lnTo|sx3|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx4|sy1
+    P|lnTo|x3|y1
+    P|lnTo|sx5|sy2
+    P|lnTo|x4|hd4
+    P|lnTo|sx6|sy3
+    P|lnTo|r|vc
+    P|lnTo|sx6|sy4
+    P|lnTo|x4|y3
+    P|lnTo|sx5|sy5
+    P|lnTo|x3|y4
+    P|lnTo|sx4|sy6
+    P|lnTo|hc|b
+    P|lnTo|sx3|sy6
+    P|lnTo|wd4|y4
+    P|lnTo|sx2|sy5
+    P|lnTo|x1|y3
+    P|lnTo|sx1|sy4
+    P|close
+    star16
+    A|adj|val 37500
+    G|a|pin 0 adj 50000
+    G|dx1|*/ wd2 92388 100000
+    G|dx2|*/ wd2 70711 100000
+    G|dx3|*/ wd2 38268 100000
+    G|dy1|*/ hd2 92388 100000
+    G|dy2|*/ hd2 70711 100000
+    G|dy3|*/ hd2 38268 100000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc dx3 0
+    G|x5|+- hc dx2 0
+    G|x6|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc 0 dy3
+    G|y4|+- vc dy3 0
+    G|y5|+- vc dy2 0
+    G|y6|+- vc dy1 0
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|*/ iwd2 98079 100000
+    G|sdx2|*/ iwd2 83147 100000
+    G|sdx3|*/ iwd2 55557 100000
+    G|sdx4|*/ iwd2 19509 100000
+    G|sdy1|*/ ihd2 98079 100000
+    G|sdy2|*/ ihd2 83147 100000
+    G|sdy3|*/ ihd2 55557 100000
+    G|sdy4|*/ ihd2 19509 100000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc 0 sdx3
+    G|sx4|+- hc 0 sdx4
+    G|sx5|+- hc sdx4 0
+    G|sx6|+- hc sdx3 0
+    G|sx7|+- hc sdx2 0
+    G|sx8|+- hc sdx1 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc 0 sdy3
+    G|sy4|+- vc 0 sdy4
+    G|sy5|+- vc sdy4 0
+    G|sy6|+- vc sdy3 0
+    G|sy7|+- vc sdy2 0
+    G|sy8|+- vc sdy1 0
+    G|idx|cos iwd2 2700000
+    G|idy|sin ihd2 2700000
+    G|il|+- hc 0 idx
+    G|it|+- vc 0 idy
+    G|ir|+- hc idx 0
+    G|ib|+- vc idy 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy4
+    P|lnTo|x1|y3
+    P|lnTo|sx2|sy3
+    P|lnTo|x2|y2
+    P|lnTo|sx3|sy2
+    P|lnTo|x3|y1
+    P|lnTo|sx4|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx5|sy1
+    P|lnTo|x4|y1
+    P|lnTo|sx6|sy2
+    P|lnTo|x5|y2
+    P|lnTo|sx7|sy3
+    P|lnTo|x6|y3
+    P|lnTo|sx8|sy4
+    P|lnTo|r|vc
+    P|lnTo|sx8|sy5
+    P|lnTo|x6|y4
+    P|lnTo|sx7|sy6
+    P|lnTo|x5|y5
+    P|lnTo|sx6|sy7
+    P|lnTo|x4|y6
+    P|lnTo|sx5|sy8
+    P|lnTo|hc|b
+    P|lnTo|sx4|sy8
+    P|lnTo|x3|y6
+    P|lnTo|sx3|sy7
+    P|lnTo|x2|y5
+    P|lnTo|sx2|sy6
+    P|lnTo|x1|y4
+    P|lnTo|sx1|sy5
+    P|close
+    star24
+    A|adj|val 37500
+    G|a|pin 0 adj 50000
+    G|dx1|cos wd2 900000
+    G|dx2|cos wd2 1800000
+    G|dx3|cos wd2 2700000
+    G|dx4|val wd4
+    G|dx5|cos wd2 4500000
+    G|dy1|sin hd2 4500000
+    G|dy2|sin hd2 3600000
+    G|dy3|sin hd2 2700000
+    G|dy4|val hd4
+    G|dy5|sin hd2 900000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc 0 dx4
+    G|x5|+- hc 0 dx5
+    G|x6|+- hc dx5 0
+    G|x7|+- hc dx4 0
+    G|x8|+- hc dx3 0
+    G|x9|+- hc dx2 0
+    G|x10|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc 0 dy3
+    G|y4|+- vc 0 dy4
+    G|y5|+- vc 0 dy5
+    G|y6|+- vc dy5 0
+    G|y7|+- vc dy4 0
+    G|y8|+- vc dy3 0
+    G|y9|+- vc dy2 0
+    G|y10|+- vc dy1 0
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|*/ iwd2 99144 100000
+    G|sdx2|*/ iwd2 92388 100000
+    G|sdx3|*/ iwd2 79335 100000
+    G|sdx4|*/ iwd2 60876 100000
+    G|sdx5|*/ iwd2 38268 100000
+    G|sdx6|*/ iwd2 13053 100000
+    G|sdy1|*/ ihd2 99144 100000
+    G|sdy2|*/ ihd2 92388 100000
+    G|sdy3|*/ ihd2 79335 100000
+    G|sdy4|*/ ihd2 60876 100000
+    G|sdy5|*/ ihd2 38268 100000
+    G|sdy6|*/ ihd2 13053 100000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc 0 sdx3
+    G|sx4|+- hc 0 sdx4
+    G|sx5|+- hc 0 sdx5
+    G|sx6|+- hc 0 sdx6
+    G|sx7|+- hc sdx6 0
+    G|sx8|+- hc sdx5 0
+    G|sx9|+- hc sdx4 0
+    G|sx10|+- hc sdx3 0
+    G|sx11|+- hc sdx2 0
+    G|sx12|+- hc sdx1 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc 0 sdy3
+    G|sy4|+- vc 0 sdy4
+    G|sy5|+- vc 0 sdy5
+    G|sy6|+- vc 0 sdy6
+    G|sy7|+- vc sdy6 0
+    G|sy8|+- vc sdy5 0
+    G|sy9|+- vc sdy4 0
+    G|sy10|+- vc sdy3 0
+    G|sy11|+- vc sdy2 0
+    G|sy12|+- vc sdy1 0
+    G|idx|cos iwd2 2700000
+    G|idy|sin ihd2 2700000
+    G|il|+- hc 0 idx
+    G|it|+- vc 0 idy
+    G|ir|+- hc idx 0
+    G|ib|+- vc idy 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy6
+    P|lnTo|x1|y5
+    P|lnTo|sx2|sy5
+    P|lnTo|x2|y4
+    P|lnTo|sx3|sy4
+    P|lnTo|x3|y3
+    P|lnTo|sx4|sy3
+    P|lnTo|x4|y2
+    P|lnTo|sx5|sy2
+    P|lnTo|x5|y1
+    P|lnTo|sx6|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx7|sy1
+    P|lnTo|x6|y1
+    P|lnTo|sx8|sy2
+    P|lnTo|x7|y2
+    P|lnTo|sx9|sy3
+    P|lnTo|x8|y3
+    P|lnTo|sx10|sy4
+    P|lnTo|x9|y4
+    P|lnTo|sx11|sy5
+    P|lnTo|x10|y5
+    P|lnTo|sx12|sy6
+    P|lnTo|r|vc
+    P|lnTo|sx12|sy7
+    P|lnTo|x10|y6
+    P|lnTo|sx11|sy8
+    P|lnTo|x9|y7
+    P|lnTo|sx10|sy9
+    P|lnTo|x8|y8
+    P|lnTo|sx9|sy10
+    P|lnTo|x7|y9
+    P|lnTo|sx8|sy11
+    P|lnTo|x6|y10
+    P|lnTo|sx7|sy12
+    P|lnTo|hc|b
+    P|lnTo|sx6|sy12
+    P|lnTo|x5|y10
+    P|lnTo|sx5|sy11
+    P|lnTo|x4|y9
+    P|lnTo|sx4|sy10
+    P|lnTo|x3|y8
+    P|lnTo|sx3|sy9
+    P|lnTo|x2|y7
+    P|lnTo|sx2|sy8
+    P|lnTo|x1|y6
+    P|lnTo|sx1|sy7
+    P|close
+    star32
+    A|adj|val 37500
+    G|a|pin 0 adj 50000
+    G|dx1|*/ wd2 98079 100000
+    G|dx2|*/ wd2 92388 100000
+    G|dx3|*/ wd2 83147 100000
+    G|dx4|cos wd2 2700000
+    G|dx5|*/ wd2 55557 100000
+    G|dx6|*/ wd2 38268 100000
+    G|dx7|*/ wd2 19509 100000
+    G|dy1|*/ hd2 98079 100000
+    G|dy2|*/ hd2 92388 100000
+    G|dy3|*/ hd2 83147 100000
+    G|dy4|sin hd2 2700000
+    G|dy5|*/ hd2 55557 100000
+    G|dy6|*/ hd2 38268 100000
+    G|dy7|*/ hd2 19509 100000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc 0 dx4
+    G|x5|+- hc 0 dx5
+    G|x6|+- hc 0 dx6
+    G|x7|+- hc 0 dx7
+    G|x8|+- hc dx7 0
+    G|x9|+- hc dx6 0
+    G|x10|+- hc dx5 0
+    G|x11|+- hc dx4 0
+    G|x12|+- hc dx3 0
+    G|x13|+- hc dx2 0
+    G|x14|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc 0 dy3
+    G|y4|+- vc 0 dy4
+    G|y5|+- vc 0 dy5
+    G|y6|+- vc 0 dy6
+    G|y7|+- vc 0 dy7
+    G|y8|+- vc dy7 0
+    G|y9|+- vc dy6 0
+    G|y10|+- vc dy5 0
+    G|y11|+- vc dy4 0
+    G|y12|+- vc dy3 0
+    G|y13|+- vc dy2 0
+    G|y14|+- vc dy1 0
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|*/ iwd2 99518 100000
+    G|sdx2|*/ iwd2 95694 100000
+    G|sdx3|*/ iwd2 88192 100000
+    G|sdx4|*/ iwd2 77301 100000
+    G|sdx5|*/ iwd2 63439 100000
+    G|sdx6|*/ iwd2 47140 100000
+    G|sdx7|*/ iwd2 29028 100000
+    G|sdx8|*/ iwd2 9802 100000
+    G|sdy1|*/ ihd2 99518 100000
+    G|sdy2|*/ ihd2 95694 100000
+    G|sdy3|*/ ihd2 88192 100000
+    G|sdy4|*/ ihd2 77301 100000
+    G|sdy5|*/ ihd2 63439 100000
+    G|sdy6|*/ ihd2 47140 100000
+    G|sdy7|*/ ihd2 29028 100000
+    G|sdy8|*/ ihd2 9802 100000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc 0 sdx3
+    G|sx4|+- hc 0 sdx4
+    G|sx5|+- hc 0 sdx5
+    G|sx6|+- hc 0 sdx6
+    G|sx7|+- hc 0 sdx7
+    G|sx8|+- hc 0 sdx8
+    G|sx9|+- hc sdx8 0
+    G|sx10|+- hc sdx7 0
+    G|sx11|+- hc sdx6 0
+    G|sx12|+- hc sdx5 0
+    G|sx13|+- hc sdx4 0
+    G|sx14|+- hc sdx3 0
+    G|sx15|+- hc sdx2 0
+    G|sx16|+- hc sdx1 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc 0 sdy3
+    G|sy4|+- vc 0 sdy4
+    G|sy5|+- vc 0 sdy5
+    G|sy6|+- vc 0 sdy6
+    G|sy7|+- vc 0 sdy7
+    G|sy8|+- vc 0 sdy8
+    G|sy9|+- vc sdy8 0
+    G|sy10|+- vc sdy7 0
+    G|sy11|+- vc sdy6 0
+    G|sy12|+- vc sdy5 0
+    G|sy13|+- vc sdy4 0
+    G|sy14|+- vc sdy3 0
+    G|sy15|+- vc sdy2 0
+    G|sy16|+- vc sdy1 0
+    G|idx|cos iwd2 2700000
+    G|idy|sin ihd2 2700000
+    G|il|+- hc 0 idx
+    G|it|+- vc 0 idy
+    G|ir|+- hc idx 0
+    G|ib|+- vc idy 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy8
+    P|lnTo|x1|y7
+    P|lnTo|sx2|sy7
+    P|lnTo|x2|y6
+    P|lnTo|sx3|sy6
+    P|lnTo|x3|y5
+    P|lnTo|sx4|sy5
+    P|lnTo|x4|y4
+    P|lnTo|sx5|sy4
+    P|lnTo|x5|y3
+    P|lnTo|sx6|sy3
+    P|lnTo|x6|y2
+    P|lnTo|sx7|sy2
+    P|lnTo|x7|y1
+    P|lnTo|sx8|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx9|sy1
+    P|lnTo|x8|y1
+    P|lnTo|sx10|sy2
+    P|lnTo|x9|y2
+    P|lnTo|sx11|sy3
+    P|lnTo|x10|y3
+    P|lnTo|sx12|sy4
+    P|lnTo|x11|y4
+    P|lnTo|sx13|sy5
+    P|lnTo|x12|y5
+    P|lnTo|sx14|sy6
+    P|lnTo|x13|y6
+    P|lnTo|sx15|sy7
+    P|lnTo|x14|y7
+    P|lnTo|sx16|sy8
+    P|lnTo|r|vc
+    P|lnTo|sx16|sy9
+    P|lnTo|x14|y8
+    P|lnTo|sx15|sy10
+    P|lnTo|x13|y9
+    P|lnTo|sx14|sy11
+    P|lnTo|x12|y10
+    P|lnTo|sx13|sy12
+    P|lnTo|x11|y11
+    P|lnTo|sx12|sy13
+    P|lnTo|x10|y12
+    P|lnTo|sx11|sy14
+    P|lnTo|x9|y13
+    P|lnTo|sx10|sy15
+    P|lnTo|x8|y14
+    P|lnTo|sx9|sy16
+    P|lnTo|hc|b
+    P|lnTo|sx8|sy16
+    P|lnTo|x7|y14
+    P|lnTo|sx7|sy15
+    P|lnTo|x6|y13
+    P|lnTo|sx6|sy14
+    P|lnTo|x5|y12
+    P|lnTo|sx5|sy13
+    P|lnTo|x4|y11
+    P|lnTo|sx4|sy12
+    P|lnTo|x3|y10
+    P|lnTo|sx3|sy11
+    P|lnTo|x2|y9
+    P|lnTo|sx2|sy10
+    P|lnTo|x1|y8
+    P|lnTo|sx1|sy9
+    P|close
+    star4
+    A|adj|val 12500
+    G|a|pin 0 adj 50000
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx|cos iwd2 2700000
+    G|sdy|sin ihd2 2700000
+    G|sx1|+- hc 0 sdx
+    G|sx2|+- hc sdx 0
+    G|sy1|+- vc 0 sdy
+    G|sy2|+- vc sdy 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx2|sy1
+    P|lnTo|r|vc
+    P|lnTo|sx2|sy2
+    P|lnTo|hc|b
+    P|lnTo|sx1|sy2
+    P|close
+    star5
+    A|adj|val 19098
+    A|hf|val 105146
+    A|vf|val 110557
+    G|a|pin 0 adj 50000
+    G|swd2|*/ wd2 hf 100000
+    G|shd2|*/ hd2 vf 100000
+    G|svc|*/ vc  vf 100000
+    G|dx1|cos swd2 1080000
+    G|dx2|cos swd2 18360000
+    G|dy1|sin shd2 1080000
+    G|dy2|sin shd2 18360000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|+- svc 0 dy1
+    G|y2|+- svc 0 dy2
+    G|iwd2|*/ swd2 a 50000
+    G|ihd2|*/ shd2 a 50000
+    G|sdx1|cos iwd2 20520000
+    G|sdx2|cos iwd2 3240000
+    G|sdy1|sin ihd2 3240000
+    G|sdy2|sin ihd2 20520000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc sdx2 0
+    G|sx4|+- hc sdx1 0
+    G|sy1|+- svc 0 sdy1
+    G|sy2|+- svc 0 sdy2
+    G|sy3|+- svc ihd2 0
+    G|yAdj|+- svc 0 ihd2
+    P|moveTo|x1|y1
+    P|lnTo|sx2|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx3|sy1
+    P|lnTo|x4|y1
+    P|lnTo|sx4|sy2
+    P|lnTo|x3|y2
+    P|lnTo|hc|sy3
+    P|lnTo|x2|y2
+    P|lnTo|sx1|sy2
+    P|close
+    star6
+    A|adj|val 28868
+    A|hf|val 115470
+    G|a|pin 0 adj 50000
+    G|swd2|*/ wd2 hf 100000
+    G|dx1|cos swd2 1800000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|y2|+- vc hd4 0
+    G|iwd2|*/ swd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx2|*/ iwd2 1 2
+    G|sx1|+- hc 0 iwd2
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc sdx2 0
+    G|sx4|+- hc iwd2 0
+    G|sdy1|sin ihd2 3600000
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc sdy1 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|x1|hd4
+    P|lnTo|sx2|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx3|sy1
+    P|lnTo|x2|hd4
+    P|lnTo|sx4|vc
+    P|lnTo|x2|y2
+    P|lnTo|sx3|sy2
+    P|lnTo|hc|b
+    P|lnTo|sx2|sy2
+    P|lnTo|x1|y2
+    P|lnTo|sx1|vc
+    P|close
+    star7
+    A|adj|val 34601
+    A|hf|val 102572
+    A|vf|val 105210
+    G|a|pin 0 adj 50000
+    G|swd2|*/ wd2 hf 100000
+    G|shd2|*/ hd2 vf 100000
+    G|svc|*/ vc  vf 100000
+    G|dx1|*/ swd2 97493 100000
+    G|dx2|*/ swd2 78183 100000
+    G|dx3|*/ swd2 43388 100000
+    G|dy1|*/ shd2 62349 100000
+    G|dy2|*/ shd2 22252 100000
+    G|dy3|*/ shd2 90097 100000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc 0 dx3
+    G|x4|+- hc dx3 0
+    G|x5|+- hc dx2 0
+    G|x6|+- hc dx1 0
+    G|y1|+- svc 0 dy1
+    G|y2|+- svc dy2 0
+    G|y3|+- svc dy3 0
+    G|iwd2|*/ swd2 a 50000
+    G|ihd2|*/ shd2 a 50000
+    G|sdx1|*/ iwd2 97493 100000
+    G|sdx2|*/ iwd2 78183 100000
+    G|sdx3|*/ iwd2 43388 100000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc 0 sdx3
+    G|sx4|+- hc sdx3 0
+    G|sx5|+- hc sdx2 0
+    G|sx6|+- hc sdx1 0
+    G|sdy1|*/ ihd2 90097 100000
+    G|sdy2|*/ ihd2 22252 100000
+    G|sdy3|*/ ihd2 62349 100000
+    G|sy1|+- svc 0 sdy1
+    G|sy2|+- svc 0 sdy2
+    G|sy3|+- svc sdy3 0
+    G|sy4|+- svc ihd2 0
+    G|yAdj|+- svc 0 ihd2
+    P|moveTo|x1|y2
+    P|lnTo|sx1|sy2
+    P|lnTo|x2|y1
+    P|lnTo|sx3|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx4|sy1
+    P|lnTo|x5|y1
+    P|lnTo|sx6|sy2
+    P|lnTo|x6|y2
+    P|lnTo|sx5|sy3
+    P|lnTo|x4|y3
+    P|lnTo|hc|sy4
+    P|lnTo|x3|y3
+    P|lnTo|sx2|sy3
+    P|close
+    star8
+    A|adj|val 37500
+    G|a|pin 0 adj 50000
+    G|dx1|cos wd2 2700000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|dy1|sin hd2 2700000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|iwd2|*/ wd2 a 50000
+    G|ihd2|*/ hd2 a 50000
+    G|sdx1|*/ iwd2 92388 100000
+    G|sdx2|*/ iwd2 38268 100000
+    G|sdy1|*/ ihd2 92388 100000
+    G|sdy2|*/ ihd2 38268 100000
+    G|sx1|+- hc 0 sdx1
+    G|sx2|+- hc 0 sdx2
+    G|sx3|+- hc sdx2 0
+    G|sx4|+- hc sdx1 0
+    G|sy1|+- vc 0 sdy1
+    G|sy2|+- vc 0 sdy2
+    G|sy3|+- vc sdy2 0
+    G|sy4|+- vc sdy1 0
+    G|yAdj|+- vc 0 ihd2
+    P|moveTo|l|vc
+    P|lnTo|sx1|sy2
+    P|lnTo|x1|y1
+    P|lnTo|sx2|sy1
+    P|lnTo|hc|t
+    P|lnTo|sx3|sy1
+    P|lnTo|x2|y1
+    P|lnTo|sx4|sy2
+    P|lnTo|r|vc
+    P|lnTo|sx4|sy3
+    P|lnTo|x2|y2
+    P|lnTo|sx3|sy4
+    P|lnTo|hc|b
+    P|lnTo|sx2|sy4
+    P|lnTo|x1|y2
+    P|lnTo|sx1|sy3
+    P|close
+    straightConnector1
+    P|moveTo|l|t
+    P|lnTo|r|b
+    stripedRightArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 84375 w ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|x4|*/ ss 5 32
+    G|dx5|*/ ss a2 100000
+    G|x5|+- r 0 dx5
+    G|dy1|*/ h a1 200000
+    G|y1|+- vc 0 dy1
+    G|y2|+- vc dy1 0
+    G|dx6|*/ dy1 dx5 hd2
+    G|x6|+- r 0 dx6
+    P|moveTo|l|y1
+    P|lnTo|ssd32|y1
+    P|lnTo|ssd32|y2
+    P|lnTo|l|y2
+    P|close
+    P|moveTo|ssd16|y1
+    P|lnTo|ssd8|y1
+    P|lnTo|ssd8|y2
+    P|lnTo|ssd16|y2
+    P|close
+    P|moveTo|x4|y1
+    P|lnTo|x5|y1
+    P|lnTo|x5|t
+    P|lnTo|r|vc
+    P|lnTo|x5|b
+    P|lnTo|x5|y2
+    P|lnTo|x4|y2
+    P|close
+    sun
+    A|adj|val 25000
+    G|a|pin 12500 adj 46875
+    G|g0|+- 50000 0 a
+    G|g1|*/ g0 30274 32768
+    G|g2|*/ g0 12540 32768
+    G|g3|+- g1 50000 0
+    G|g4|+- g2 50000 0
+    G|g5|+- 50000 0 g1
+    G|g6|+- 50000 0 g2
+    G|g7|*/ g0 23170 32768
+    G|g8|+- 50000 g7 0
+    G|g9|+- 50000 0 g7
+    G|g10|*/ g5 3 4
+    G|g11|*/ g6 3 4
+    G|g12|+- g10 3662 0
+    G|g13|+- g11 3662 0
+    G|g14|+- g11 12500 0
+    G|g15|+- 100000 0 g10
+    G|g16|+- 100000 0 g12
+    G|g17|+- 100000 0 g13
+    G|g18|+- 100000 0 g14
+    G|ox1|*/ w 18436 21600
+    G|oy1|*/ h 3163 21600
+    G|ox2|*/ w 3163 21600
+    G|oy2|*/ h 18436 21600
+    G|x8|*/ w g8 100000
+    G|x9|*/ w g9 100000
+    G|x10|*/ w g10 100000
+    G|x12|*/ w g12 100000
+    G|x13|*/ w g13 100000
+    G|x14|*/ w g14 100000
+    G|x15|*/ w g15 100000
+    G|x16|*/ w g16 100000
+    G|x17|*/ w g17 100000
+    G|x18|*/ w g18 100000
+    G|x19|*/ w a 100000
+    G|wR|*/ w g0 100000
+    G|hR|*/ h g0 100000
+    G|y8|*/ h g8 100000
+    G|y9|*/ h g9 100000
+    G|y10|*/ h g10 100000
+    G|y12|*/ h g12 100000
+    G|y13|*/ h g13 100000
+    G|y14|*/ h g14 100000
+    G|y15|*/ h g15 100000
+    G|y16|*/ h g16 100000
+    G|y17|*/ h g17 100000
+    G|y18|*/ h g18 100000
+    P|moveTo|r|vc
+    P|lnTo|x15|y18
+    P|lnTo|x15|y14
+    P|close
+    P|moveTo|ox1|oy1
+    P|lnTo|x16|y13
+    P|lnTo|x17|y12
+    P|close
+    P|moveTo|hc|t
+    P|lnTo|x18|y10
+    P|lnTo|x14|y10
+    P|close
+    P|moveTo|ox2|oy1
+    P|lnTo|x13|y12
+    P|lnTo|x12|y13
+    P|close
+    P|moveTo|l|vc
+    P|lnTo|x10|y14
+    P|lnTo|x10|y18
+    P|close
+    P|moveTo|ox2|oy2
+    P|lnTo|x12|y17
+    P|lnTo|x13|y16
+    P|close
+    P|moveTo|hc|b
+    P|lnTo|x14|y15
+    P|lnTo|x18|y15
+    P|close
+    P|moveTo|ox1|oy2
+    P|lnTo|x17|y16
+    P|lnTo|x16|y17
+    P|close
+    P|moveTo|x19|vc
+    P|arcTo|wR|hR|cd2|21600000
+    P|close
+    swooshArrow
+    A|adj1|val 25000
+    A|adj2|val 16667
+    G|a1|pin 1 adj1 75000
+    G|maxAdj2|*/ 70000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|ad1|*/ h a1 100000
+    G|ad2|*/ ss a2 100000
+    G|xB|+- r 0 ad2
+    G|yB|+- t ssd8 0
+    G|alfa|*/ cd4 1 14
+    G|dx0|tan ssd8 alfa
+    G|xC|+- xB 0 dx0
+    G|dx1|tan ad1 alfa
+    G|yF|+- yB ad1 0
+    G|xF|+- xB dx1 0
+    G|xE|+- xF dx0 0
+    G|yE|+- yF ssd8 0
+    G|dy2|+- yE 0 t
+    G|dy22|*/ dy2 1 2
+    G|dy3|*/ h 1 20
+    G|yD|+- t dy22 dy3
+    G|dy4|*/ hd6 1 1
+    G|yP1|+- hd6 dy4 0
+    G|xP1|val wd6
+    G|dy5|*/ hd6 1 2
+    G|yP2|+- yF dy5 0
+    G|xP2|val wd4
+    P|moveTo|l|b
+    P|quadBezTo|xP1|yP1|xB|yB
+    P|lnTo|xC|t
+    P|lnTo|r|yD
+    P|lnTo|xE|yE
+    P|lnTo|xF|yF
+    P|quadBezTo|xP2|yP2|l|b
+    P|close
+    teardrop
+    A|adj|val 100000
+    G|a|pin 0 adj 200000
+    G|r2|sqrt 2
+    G|tw|*/ wd2 r2 1
+    G|th|*/ hd2 r2 1
+    G|sw|*/ tw a 100000
+    G|sh|*/ th a 100000
+    G|dx1|cos sw 2700000
+    G|dy1|sin sh 2700000
+    G|x1|+- hc dx1 0
+    G|y1|+- vc 0 dy1
+    G|x2|+/ hc x1 2
+    G|y2|+/ vc y1 2
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|l|vc
+    P|arcTo|wd2|hd2|cd2|cd4
+    P|quadBezTo|x2|t|x1|y1
+    P|quadBezTo|r|y2|r|vc
+    P|arcTo|wd2|hd2|0|cd4
+    P|arcTo|wd2|hd2|cd4|cd4
+    P|close
+    trapezoid
+    A|adj|val 25000
+    G|maxAdj|*/ 50000 w ss
+    G|a|pin 0 adj maxAdj
+    G|x1|*/ ss a 200000
+    G|x2|*/ ss a 100000
+    G|x3|+- r 0 x2
+    G|x4|+- r 0 x1
+    G|il|*/ wd3 a maxAdj
+    G|it|*/ hd3 a maxAdj
+    G|ir|+- r 0 il
+    P|moveTo|l|b
+    P|lnTo|x2|t
+    P|lnTo|x3|t
+    P|lnTo|r|b
+    P|close
+    triangle
+    A|adj|val 50000
+    G|a|pin 0 adj 100000
+    G|x1|*/ w a 200000
+    G|x2|*/ w a 100000
+    G|x3|+- x1 wd2 0
+    P|moveTo|l|b
+    P|lnTo|x2|t
+    P|lnTo|r|b
+    P|close
+    upArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 100000 h ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|dy2|*/ ss a2 100000
+    G|y2|+- t dy2 0
+    G|dx1|*/ w a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|dy1|*/ x1 dy2 wd2
+    G|y1|+- y2  0 dy1
+    P|moveTo|l|y2
+    P|lnTo|hc|t
+    P|lnTo|r|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|b
+    P|lnTo|x1|b
+    P|lnTo|x1|y2
+    P|close
+    upArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 64977
+    G|maxAdj2|*/ 50000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 100000 h ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss h
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dx1|*/ ss a2 100000
+    G|dx2|*/ ss a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|*/ ss a3 100000
+    G|dy2|*/ h a4 100000
+    G|y2|+- b 0 dy2
+    G|y3|+/ y2 b 2
+    P|moveTo|l|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|y1
+    P|lnTo|x1|y1
+    P|lnTo|hc|t
+    P|lnTo|x4|y1
+    P|lnTo|x3|y1
+    P|lnTo|x3|y2
+    P|lnTo|r|y2
+    P|lnTo|r|b
+    P|lnTo|l|b
+    P|close
+    upDownArrow
+    A|adj1|val 50000
+    A|adj2|val 50000
+    G|maxAdj2|*/ 50000 h ss
+    G|a1|pin 0 adj1 100000
+    G|a2|pin 0 adj2 maxAdj2
+    G|y2|*/ ss a2 100000
+    G|y3|+- b 0 y2
+    G|dx1|*/ w a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc dx1 0
+    G|dy1|*/ x1 y2 wd2
+    G|y1|+- y2 0 dy1
+    G|y4|+- y3 dy1 0
+    P|moveTo|l|y2
+    P|lnTo|hc|t
+    P|lnTo|r|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|y3
+    P|lnTo|r|y3
+    P|lnTo|hc|b
+    P|lnTo|l|y3
+    P|lnTo|x1|y3
+    P|lnTo|x1|y2
+    P|close
+    upDownArrowCallout
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 48123
+    G|maxAdj2|*/ 50000 w ss
+    G|a2|pin 0 adj2 maxAdj2
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|maxAdj3|*/ 50000 h ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q2|*/ a3 ss hd2
+    G|maxAdj4|+- 100000 0 q2
+    G|a4|pin 0 adj4 maxAdj4
+    G|dx1|*/ ss a2 100000
+    G|dx2|*/ ss a1 200000
+    G|x1|+- hc 0 dx1
+    G|x2|+- hc 0 dx2
+    G|x3|+- hc dx2 0
+    G|x4|+- hc dx1 0
+    G|y1|*/ ss a3 100000
+    G|y4|+- b 0 y1
+    G|dy2|*/ h a4 200000
+    G|y2|+- vc 0 dy2
+    G|y3|+- vc dy2 0
+    P|moveTo|l|y2
+    P|lnTo|x2|y2
+    P|lnTo|x2|y1
+    P|lnTo|x1|y1
+    P|lnTo|hc|t
+    P|lnTo|x4|y1
+    P|lnTo|x3|y1
+    P|lnTo|x3|y2
+    P|lnTo|r|y2
+    P|lnTo|r|y3
+    P|lnTo|x3|y3
+    P|lnTo|x3|y4
+    P|lnTo|x4|y4
+    P|lnTo|hc|b
+    P|lnTo|x1|y4
+    P|lnTo|x2|y4
+    P|lnTo|x2|y3
+    P|lnTo|l|y3
+    P|close
+    uturnArrow
+    A|adj1|val 25000
+    A|adj2|val 25000
+    A|adj3|val 25000
+    A|adj4|val 43750
+    A|adj5|val 75000
+    G|a2|pin 0 adj2 25000
+    G|maxAdj1|*/ a2 2 1
+    G|a1|pin 0 adj1 maxAdj1
+    G|q2|*/ a1 ss h
+    G|q3|+- 100000 0 q2
+    G|maxAdj3|*/ q3 h ss
+    G|a3|pin 0 adj3 maxAdj3
+    G|q1|+- a3 a1 0
+    G|minAdj5|*/ q1 ss h
+    G|a5|pin minAdj5 adj5 100000
+    G|th|*/ ss a1 100000
+    G|aw2|*/ ss a2 100000
+    G|th2|*/ th 1 2
+    G|dh2|+- aw2 0 th2
+    G|y5|*/ h a5 100000
+    G|ah|*/ ss a3 100000
+    G|y4|+- y5 0 ah
+    G|x9|+- r 0 dh2
+    G|bw|*/ x9 1 2
+    G|bs|min bw y4
+    G|maxAdj4|*/ bs 100000 ss
+    G|a4|pin 0 adj4 maxAdj4
+    G|bd|*/ ss a4 100000
+    G|bd3|+- bd 0 th
+    G|bd2|max bd3 0
+    G|x3|+- th bd2 0
+    G|x8|+- r 0 aw2
+    G|x6|+- x8 0 aw2
+    G|x7|+- x6 dh2 0
+    G|x4|+- x9 0 bd
+    G|x5|+- x7 0 bd2
+    G|cx|+/ th x7 2
+    P|moveTo|l|b
+    P|lnTo|l|bd
+    P|arcTo|bd|bd|cd2|cd4
+    P|lnTo|x4|t
+    P|arcTo|bd|bd|3cd4|cd4
+    P|lnTo|x9|y4
+    P|lnTo|r|y4
+    P|lnTo|x8|y5
+    P|lnTo|x6|y4
+    P|lnTo|x7|y4
+    P|lnTo|x7|x3
+    P|arcTo|bd2|bd2|0|-5400000
+    P|lnTo|x3|th
+    P|arcTo|bd2|bd2|3cd4|-5400000
+    P|lnTo|th|b
+    P|close
+    verticalScroll
+    A|adj|val 12500
+    G|a|pin 0 adj 25000
+    G|ch|*/ ss a 100000
+    G|ch2|*/ ch 1 2
+    G|ch4|*/ ch 1 4
+    G|x3|+- ch ch2 0
+    G|x4|+- ch ch 0
+    G|x6|+- r 0 ch
+    G|x7|+- r 0 ch2
+    G|x5|+- x6 0 ch2
+    G|y3|+- b 0 ch
+    G|y4|+- b 0 ch2
+    P|moveTo|ch2|b
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|lnTo|ch2|y4
+    P|arcTo|ch4|ch4|cd4|-10800000
+    P|lnTo|ch|y3
+    P|lnTo|ch|ch2
+    P|arcTo|ch2|ch2|cd2|cd4
+    P|lnTo|x7|t
+    P|arcTo|ch2|ch2|3cd4|cd2
+    P|lnTo|x6|ch
+    P|lnTo|x6|y4
+    P|arcTo|ch2|ch2|0|cd4
+    P|close
+    P|moveTo|x4|ch2
+    P|arcTo|ch2|ch2|0|cd4
+    P|arcTo|ch4|ch4|cd4|cd2
+    P|close
+    P|moveTo|x4|ch2
+    P|arcTo|ch2|ch2|0|cd4
+    P|arcTo|ch4|ch4|cd4|cd2
+    P|close
+    P|moveTo|ch|y4
+    P|arcTo|ch2|ch2|0|3cd4
+    P|arcTo|ch4|ch4|3cd4|cd2
+    P|close
+    P|moveTo|ch|y3
+    P|lnTo|ch|ch2
+    P|arcTo|ch2|ch2|cd2|cd4
+    P|lnTo|x7|t
+    P|arcTo|ch2|ch2|3cd4|cd2
+    P|lnTo|x6|ch
+    P|lnTo|x6|y4
+    P|arcTo|ch2|ch2|0|cd4
+    P|lnTo|ch2|b
+    P|arcTo|ch2|ch2|cd4|cd2
+    P|close
+    P|moveTo|x3|t
+    P|arcTo|ch2|ch2|3cd4|cd2
+    P|arcTo|ch4|ch4|cd4|cd2
+    P|lnTo|x4|ch2
+    P|moveTo|x6|ch
+    P|lnTo|x3|ch
+    P|moveTo|ch2|y3
+    P|arcTo|ch4|ch4|3cd4|cd2
+    P|lnTo|ch|y4
+    P|moveTo|ch2|b
+    P|arcTo|ch2|ch2|cd4|-5400000
+    P|lnTo|ch|y3
+    wave
+    A|adj1|val 12500
+    A|adj2|val 0
+    G|a1|pin 0 adj1 20000
+    G|a2|pin -10000 adj2 10000
+    G|y1|*/ h a1 100000
+    G|dy2|*/ y1 10 3
+    G|y2|+- y1 0 dy2
+    G|y3|+- y1 dy2 0
+    G|y4|+- b 0 y1
+    G|y5|+- y4 0 dy2
+    G|y6|+- y4 dy2 0
+    G|dx1|*/ w a2 100000
+    G|of2|*/ w a2 50000
+    G|x1|abs dx1
+    G|dx2|?: of2 0 of2
+    G|x2|+- l 0 dx2
+    G|dx5|?: of2 of2 0
+    G|x5|+- r 0 dx5
+    G|dx3|+/ dx2 x5 3
+    G|x3|+- x2 dx3 0
+    G|x4|+/ x3 x5 2
+    G|x6|+- l dx5 0
+    G|x10|+- r dx2 0
+    G|x7|+- x6 dx3 0
+    G|x8|+/ x7 x10 2
+    G|x9|+- r 0 x1
+    G|xAdj|+- hc dx1 0
+    G|xAdj2|+- hc 0 dx1
+    G|il|max x2 x6
+    G|ir|min x5 x10
+    G|it|*/ h a1 50000
+    G|ib|+- b 0 it
+    P|moveTo|x2|y1
+    P|cubicBezTo|x3|y2|x4|y3|x5|y1
+    P|lnTo|x10|y4
+    P|cubicBezTo|x8|y6|x7|y5|x6|y4
+    P|close
+    wedgeEllipseCallout
+    A|adj1|val -20833
+    A|adj2|val 62500
+    G|dxPos|*/ w adj1 100000
+    G|dyPos|*/ h adj2 100000
+    G|xPos|+- hc dxPos 0
+    G|yPos|+- vc dyPos 0
+    G|sdx|*/ dxPos h 1
+    G|sdy|*/ dyPos w 1
+    G|pang|at2 sdx sdy
+    G|stAng|+- pang 660000 0
+    G|enAng|+- pang 0 660000
+    G|dx1|cos wd2 stAng
+    G|dy1|sin hd2 stAng
+    G|x1|+- hc dx1 0
+    G|y1|+- vc dy1 0
+    G|dx2|cos wd2 enAng
+    G|dy2|sin hd2 enAng
+    G|x2|+- hc dx2 0
+    G|y2|+- vc dy2 0
+    G|stAng1|at2 dx1 dy1
+    G|enAng1|at2 dx2 dy2
+    G|swAng1|+- enAng1 0 stAng1
+    G|swAng2|+- swAng1 21600000 0
+    G|swAng|?: swAng1 swAng1 swAng2
+    G|idx|cos wd2 2700000
+    G|idy|sin hd2 2700000
+    G|il|+- hc 0 idx
+    G|ir|+- hc idx 0
+    G|it|+- vc 0 idy
+    G|ib|+- vc idy 0
+    P|moveTo|xPos|yPos
+    P|lnTo|x1|y1
+    P|arcTo|wd2|hd2|stAng1|swAng
+    P|close
+    wedgeRectCallout
+    A|adj1|val -20833
+    A|adj2|val 62500
+    G|dxPos|*/ w adj1 100000
+    G|dyPos|*/ h adj2 100000
+    G|xPos|+- hc dxPos 0
+    G|yPos|+- vc dyPos 0
+    G|dx|+- xPos 0 hc
+    G|dy|+- yPos 0 vc
+    G|dq|*/ dxPos h w
+    G|ady|abs dyPos
+    G|adq|abs dq
+    G|dz|+- ady 0 adq
+    G|xg1|?: dxPos 7 2
+    G|xg2|?: dxPos 10 5
+    G|x1|*/ w xg1 12
+    G|x2|*/ w xg2 12
+    G|yg1|?: dyPos 7 2
+    G|yg2|?: dyPos 10 5
+    G|y1|*/ h yg1 12
+    G|y2|*/ h yg2 12
+    G|t1|?: dxPos l xPos
+    G|xl|?: dz l t1
+    G|t2|?: dyPos x1 xPos
+    G|xt|?: dz t2 x1
+    G|t3|?: dxPos xPos r
+    G|xr|?: dz r t3
+    G|t4|?: dyPos xPos x1
+    G|xb|?: dz t4 x1
+    G|t5|?: dxPos y1 yPos
+    G|yl|?: dz y1 t5
+    G|t6|?: dyPos t yPos
+    G|yt|?: dz t6 t
+    G|t7|?: dxPos yPos y1
+    G|yr|?: dz y1 t7
+    G|t8|?: dyPos yPos b
+    G|yb|?: dz t8 b
+    P|moveTo|l|t
+    P|lnTo|x1|t
+    P|lnTo|xt|yt
+    P|lnTo|x2|t
+    P|lnTo|r|t
+    P|lnTo|r|y1
+    P|lnTo|xr|yr
+    P|lnTo|r|y2
+    P|lnTo|r|b
+    P|lnTo|x2|b
+    P|lnTo|xb|yb
+    P|lnTo|x1|b
+    P|lnTo|l|b
+    P|lnTo|l|y2
+    P|lnTo|xl|yl
+    P|lnTo|l|y1
+    P|close
+    wedgeRoundRectCallout
+    A|adj1|val -20833
+    A|adj2|val 62500
+    A|adj3|val 16667
+    G|dxPos|*/ w adj1 100000
+    G|dyPos|*/ h adj2 100000
+    G|xPos|+- hc dxPos 0
+    G|yPos|+- vc dyPos 0
+    G|dq|*/ dxPos h w
+    G|ady|abs dyPos
+    G|adq|abs dq
+    G|dz|+- ady 0 adq
+    G|xg1|?: dxPos 7 2
+    G|xg2|?: dxPos 10 5
+    G|x1|*/ w xg1 12
+    G|x2|*/ w xg2 12
+    G|yg1|?: dyPos 7 2
+    G|yg2|?: dyPos 10 5
+    G|y1|*/ h yg1 12
+    G|y2|*/ h yg2 12
+    G|t1|?: dxPos l xPos
+    G|xl|?: dz l t1
+    G|t2|?: dyPos x1 xPos
+    G|xt|?: dz t2 x1
+    G|t3|?: dxPos xPos r
+    G|xr|?: dz r t3
+    G|t4|?: dyPos xPos x1
+    G|xb|?: dz t4 x1
+    G|t5|?: dxPos y1 yPos
+    G|yl|?: dz y1 t5
+    G|t6|?: dyPos t yPos
+    G|yt|?: dz t6 t
+    G|t7|?: dxPos yPos y1
+    G|yr|?: dz y1 t7
+    G|t8|?: dyPos yPos b
+    G|yb|?: dz t8 b
+    G|u1|*/ ss adj3 100000
+    G|u2|+- r 0 u1
+    G|v2|+- b 0 u1
+    G|il|*/ u1 29289 100000
+    G|ir|+- r 0 il
+    G|ib|+- b 0 il
+    P|moveTo|l|u1
+    P|arcTo|u1|u1|cd2|cd4
+    P|lnTo|x1|t
+    P|lnTo|xt|yt
+    P|lnTo|x2|t
+    P|lnTo|u2|t
+    P|arcTo|u1|u1|3cd4|cd4
+    P|lnTo|r|y1
+    P|lnTo|xr|yr
+    P|lnTo|r|y2
+    P|lnTo|r|v2
+    P|arcTo|u1|u1|0|cd4
+    P|lnTo|x2|b
+    P|lnTo|xb|yb
+    P|lnTo|x1|b
+    P|lnTo|u1|b
+    P|arcTo|u1|u1|cd4|cd4
+    P|lnTo|l|y2
+    P|lnTo|xl|yl
+    P|lnTo|l|y1
+    P|close
+
+"""
+
+internal val PRESET_GEOMETRIES: Map<String, PresetGeomDef> by lazy {
+    val out = LinkedHashMap<String, PresetGeomDef>()
+    var shape: String? = null
+    var avLst = mutableListOf<Pair<String, String>>()
+    var guides = mutableListOf<Pair<String, String>>()
+    var path = mutableListOf<Pair<String, List<String>>>()
+    fun flush() {
+        val name = shape ?: return
+        out[name] = PresetGeomDef(avLst, guides, path)
+        shape = null
+        avLst = mutableListOf()
+        guides = mutableListOf()
+        path = mutableListOf()
+    }
+    for (rawLine in PRESET_BLOB.lines()) {
+        val line = rawLine.trim()
+        if (line.isEmpty()) continue
+        when {
+            line.startsWith("A|") -> {
+                val parts = line.split("|", limit = 3)
+                avLst.add(parts[1] to parts[2])
+            }
+            line.startsWith("G|") -> {
+                val parts = line.split("|", limit = 3)
+                guides.add(parts[1] to parts[2])
+            }
+            line.startsWith("P|") -> {
+                val parts = line.split("|")
+                path.add(parts[1] to parts.drop(2))
+            }
+            else -> {
+                flush()
+                shape = line
+            }
+        }
+    }
+    flush()
+    out
+}
