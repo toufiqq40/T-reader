@@ -751,7 +751,11 @@ object OfficePdfWriter {
         val image = cached ?: try {
             PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
         } catch (_: Exception) {
-            return // unsupported format (e.g. EMF/WMF) — skip rather than fail conversion
+            // Windows metafiles (EMF/WMF) cannot be rasterized; draw them as vectors.
+            runCatching {
+                MetafileRenderer.draw(cs, document, bytes, x, pageHeight - yTop, w, h)
+            }
+            return
         }
         if (cached == null) cache[cacheKey] = image
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
@@ -785,6 +789,10 @@ object OfficePdfWriter {
         val image = cached ?: try {
             PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
         } catch (_: Exception) {
+            drawMetafilePlaced(
+                cs, document, bytes, x, yTop, w, h, pageHeight,
+                rotationDeg, flipH, flipV, cropL, cropT, cropR, cropB
+            )
             return
         }
         if (cached == null) cache[cacheKey] = image
@@ -820,6 +828,73 @@ object OfficePdfWriter {
             val e = rcx - 0.5f * (a + cc)
             val f = rcy - 0.5f * (b + d)
             cs.drawImage(image, Matrix(a, b, cc, d, e, f))
+        }
+        if (cropped) cs.restoreGraphicsState()
+    }
+
+    /**
+     * Vector fallback for EMF/WMF pictures, which Android cannot rasterize.
+     * Mirrors [drawImagePlaced]: the uncropped picture fills the expanded
+     * rect, is clipped to the frame when cropped, and rotated/flipped about
+     * the frame centre. [MetafileRenderer] emits absolute user-space
+     * coordinates, so the frame transform is applied as an outer CTM.
+     */
+    private fun drawMetafilePlaced(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        bytes: ByteArray,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        rotationDeg: Float = 0f,
+        flipH: Boolean = false,
+        flipV: Boolean = false,
+        cropL: Float = 0f,
+        cropT: Float = 0f,
+        cropR: Float = 0f,
+        cropB: Float = 0f
+    ) {
+        val cropped = cropL > 0f || cropT > 0f || cropR > 0f || cropB > 0f
+        val fullW = if (cropped) w / (1f - cropL - cropR).coerceAtLeast(0.05f) else w
+        val fullH = if (cropped) h / (1f - cropT - cropB).coerceAtLeast(0.05f) else h
+        val ix = x - cropL * fullW
+        val iyTop = yTop - cropT * fullH
+        if (cropped) {
+            cs.saveGraphicsState()
+            cs.addRect(x, pageHeight - (yTop + h), w, h)
+            cs.clip()
+        }
+        if (rotationDeg == 0f && !flipH && !flipV) {
+            runCatching {
+                MetafileRenderer.draw(cs, document, bytes, ix, pageHeight - iyTop, fullW, fullH)
+            }
+        } else {
+            // Same centre-based rotation/flip as drawImagePlaced, expressed
+            // as an affine map in PDF coords applied around the frame centre.
+            val phi = -Math.toRadians(rotationDeg.toDouble()).toFloat()
+            val sx = if (flipH) -1f else 1f
+            val sy = if (flipV) -1f else 1f
+            val c = cos(phi)
+            val sn = sin(phi)
+            val cx = x + w / 2f
+            val cy = pageHeight - (yTop + h / 2f)
+            val aL = c * sx
+            val bL = sn * sx
+            val cL = -sn * sy
+            val dL = c * sy
+            val eL = cx - (aL * cx + cL * cy)
+            val fL = cy - (bL * cx + dL * cy)
+            cs.saveGraphicsState()
+            try {
+                cs.concatMatrix(Matrix(aL, bL, cL, dL, eL, fL))
+                runCatching {
+                    MetafileRenderer.draw(cs, document, bytes, ix, pageHeight - iyTop, fullW, fullH)
+                }
+            } finally {
+                cs.restoreGraphicsState()
+            }
         }
         if (cropped) cs.restoreGraphicsState()
     }
