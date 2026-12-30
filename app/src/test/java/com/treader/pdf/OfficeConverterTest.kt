@@ -505,27 +505,42 @@ class OfficeConverterTest {
     /** Saved PDFs carry Flate-compressed content streams; inflate the page stream for inspection. */
     private fun pdfContentText(docBytes: ByteArray): String {
         val latin = String(docBytes, Charsets.ISO_8859_1)
-        val marker = "\nstream\n"
-        val at = latin.indexOf(marker)
-        if (at < 0) return latin
-        val dataStart = at + marker.length
-        val end = latin.indexOf("\nendstream", dataStart)
-        if (end < 0) return latin
-        val compressed = docBytes.copyOfRange(dataStart, end)
-        return try {
-            val inflater = java.util.zip.Inflater()
-            inflater.setInput(compressed)
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            while (!inflater.finished()) {
-                val n = inflater.inflate(buf)
-                if (n == 0) break
-                out.write(buf, 0, n)
+        var searchFrom = 0
+        while (true) {
+            val at = latin.indexOf("stream", searchFrom)
+            if (at < 0) return latin
+            val after = at + "stream".length
+            val eolLen = when {
+                latin.startsWith("\r\n", after) -> 2
+                latin.startsWith("\n", after) || latin.startsWith("\r", after) -> 1
+                else -> -1
             }
-            inflater.end()
-            String(out.toByteArray(), Charsets.ISO_8859_1)
-        } catch (_: Exception) {
-            latin
+            val isEndKeyword = at >= 3 && latin.substring(at - 3, at) == "end"
+            if (eolLen > 0 && !isEndKeyword) {
+                val dataStart = after + eolLen
+                val end = latin.indexOf("endstream", dataStart)
+                if (end < 0) return latin
+                var dataEnd = end
+                if (dataEnd > dataStart && latin[dataEnd - 1] == '\n') dataEnd--
+                if (dataEnd > dataStart && latin[dataEnd - 1] == '\r') dataEnd--
+                val compressed = docBytes.copyOfRange(dataStart, dataEnd)
+                return try {
+                    val inflater = java.util.zip.Inflater()
+                    inflater.setInput(compressed)
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    while (!inflater.finished()) {
+                        val n = inflater.inflate(buf)
+                        if (n == 0) break
+                        out.write(buf, 0, n)
+                    }
+                    inflater.end()
+                    String(out.toByteArray(), Charsets.ISO_8859_1)
+                } catch (_: Exception) {
+                    latin
+                }
+            }
+            searchFrom = after
         }
     }
 
@@ -538,8 +553,8 @@ class OfficeConverterTest {
         )
         val (drawn, pdf) = renderToPdfText(bytes)
         assertTrue("emf drawn", drawn)
-        assertTrue("moveto emitted", Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
-        assertTrue("lineto emitted", Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+        assertTrue("moveto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
     }
 
     @Test
@@ -552,8 +567,8 @@ class OfficeConverterTest {
         )
         val (drawn, pdf) = renderToPdfText(bytes)
         assertTrue("wmf drawn", drawn)
-        assertTrue("moveto emitted", Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
-        assertTrue("lineto emitted", Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+        assertTrue("moveto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
     }
 
     @Test
