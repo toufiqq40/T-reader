@@ -33,10 +33,14 @@ object FileHasher {
                     }
                 } else {
                     try {
-                        // NOTE: intentionally NOT use{}d — this stream wraps the
-                        // ParcelFileDescriptor's shared fd; closing it here could close a
-                        // reused fd number. pfd.use{} owns the descriptor.
-                        FileInputStream(it.fileDescriptor).let { fis ->
+                        // Read through a dup()'d descriptor whose fd we own outright:
+                        // detachFd() transfers ownership to the FileInputStream, which
+                        // then closes it exactly once via use{}. Wrapping the PFD's own
+                        // fd instead would be a hazard either way: closing it could
+                        // close a reused fd number, and leaving it unclosed lets the
+                        // finalizer close that number at an arbitrary later time.
+                        val dupFd = it.dup().detachFd()
+                        FileInputStream(dupFd).use { fis ->
                             val channel = fis.channel
                             val buf = ByteBuffer.allocate(SAMPLE_SIZE)
                             // A single channel.read() is NOT guaranteed to fill the buffer;

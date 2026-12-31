@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PdfDocumentEntity::class, BookmarkEntity::class, AnnotationEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class TReaderDatabase : RoomDatabase() {
@@ -27,6 +27,24 @@ abstract class TReaderDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // The unique (fileHash, pageIndex) index cannot be created while
+                // duplicates from the pre-unique era exist: keep the earliest row
+                // per (fileHash, pageIndex), drop the old plain index, then create
+                // the unique one (same name/shape Room expects from the entity).
+                db.execSQL(
+                    "DELETE FROM bookmarks WHERE id NOT IN " +
+                        "(SELECT MIN(id) FROM bookmarks GROUP BY fileHash, pageIndex)"
+                )
+                db.execSQL("DROP INDEX IF EXISTS index_bookmarks_fileHash")
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_bookmarks_fileHash_pageIndex " +
+                        "ON bookmarks (fileHash, pageIndex)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): TReaderDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -34,7 +52,9 @@ abstract class TReaderDatabase : RoomDatabase() {
                     TReaderDatabase::class.java,
                     "treader.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    // v1 schemas predate exported schemas and cannot be migrated
+                    // safely; destructive fallback preserves behaviour for them.
                     .fallbackToDestructiveMigrationFrom(1)
                     .build().also { INSTANCE = it }
             }

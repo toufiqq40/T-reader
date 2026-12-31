@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Converted Office PDFs live in cacheDir/converted (see OfficeConverter). -->
+    <cache-path name="converted" path="converted/" />
+</paths>

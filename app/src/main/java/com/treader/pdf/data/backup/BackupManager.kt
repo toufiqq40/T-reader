@@ -104,16 +104,17 @@ object BackupManager {
                 val o = docsArr.optJSONObject(i)
                 if (o == null) { skippedMalformed++; continue }
                 val hash = o.optString("fileHash")
-                if (hash.isBlank()) { skippedMalformed++; continue }
+                if (!isSafeHash(hash)) { skippedMalformed++; continue }
                 if (hash in knownHashes) continue
                 repo.upsertDocumentRaw(
                     PdfDocumentEntity(
                         fileHash = hash,
-                        displayName = o.optString("displayName", "Document.pdf"),
-                        lastUri = o.optString("lastUri", ""),
-                        fileSize = o.optLong("fileSize", 0L),
-                        pageCount = o.optInt("pageCount", 1),
-                        lastPage = o.optInt("lastPage", 0),
+                        displayName = sanitizeText(o.optString("displayName", "Document.pdf"), MAX_SHORT_TEXT)
+                            .ifBlank { "Document.pdf" },
+                        lastUri = sanitizeText(o.optString("lastUri", ""), MAX_URI_CHARS),
+                        fileSize = o.optLong("fileSize", 0L).coerceAtLeast(0L),
+                        pageCount = o.optInt("pageCount", 1).coerceIn(1, MAX_PAGE_COUNT),
+                        lastPage = o.optInt("lastPage", 0).coerceAtLeast(0),
                         isStarred = o.optBoolean("isStarred", false),
                         lastOpenedAt = o.optLong("lastOpenedAt", System.currentTimeMillis()),
                         isHidden = o.optBoolean("isHidden", false)
@@ -139,7 +140,8 @@ object BackupManager {
                     BookmarkEntity(
                         fileHash = hash,
                         pageIndex = page,
-                        label = o.optString("label", "Page ${page + 1}"),
+                        label = sanitizeText(o.optString("label", "Page ${page + 1}"), MAX_SHORT_TEXT)
+                            .ifBlank { "Page ${page + 1}" },
                         createdAt = o.optLong("createdAt", System.currentTimeMillis())
                     )
                 )
@@ -159,7 +161,10 @@ object BackupManager {
                 val tD = o.optDouble("top", Double.NaN)
                 val rD = o.optDouble("right", Double.NaN)
                 val bD = o.optDouble("bottom", Double.NaN)
-                if (lD.isNaN() || tD.isNaN() || rD.isNaN() || bD.isNaN()) { skippedMalformed++; continue }
+                if (!lD.isFinite() || !tD.isFinite() || !rD.isFinite() || !bD.isFinite() ||
+                    rD < lD || bD < tD ||
+                    lD < -0.05 || tD < -0.05 || rD > 1.05 || bD > 1.05
+                ) { skippedMalformed++; continue }
                 val l = lD.toFloat()
                 val t = tD.toFloat()
                 val r = rD.toFloat()
@@ -177,9 +182,9 @@ object BackupManager {
                         fileHash = hash,
                         pageIndex = page,
                         left = l, top = t, right = r, bottom = b,
-                        colorHex = o.optString("colorHex", "#FFEA00"),
-                        snippet = o.optString("snippet", ""),
-                        note = o.optString("note", ""),
+                        colorHex = sanitizeColor(o.optString("colorHex", "#FFEA00")),
+                        snippet = sanitizeText(o.optString("snippet", ""), MAX_SNIPPET_CHARS),
+                        note = sanitizeText(o.optString("note", ""), MAX_NOTE_CHARS, multiline = true),
                         isStickyNote = sticky,
                         createdAt = created
                     )
@@ -194,4 +199,31 @@ object BackupManager {
             }
             BackupResult(insertedDocs, bookmarksToInsert.size, annotationsToInsert.size)
         }
+
+    // --- Import validation ---------------------------------------------------
+    // A backup file is untrusted input: hashes become file names (converted-pdf
+    // and index caches), so reject anything that is not a plain token; text is
+    // stripped of control characters and capped so a corrupt/hand-edited backup
+    // cannot store unbounded or binary-garbage strings.
+
+    private const val MAX_SHORT_TEXT = 256
+    private const val MAX_URI_CHARS = 4096
+    private const val MAX_SNIPPET_CHARS = 512
+    private const val MAX_NOTE_CHARS = 10_000
+    private const val MAX_PAGE_COUNT = 1_000_000
+
+    private val SAFE_HASH = Regex("[A-Za-z0-9_-]{1,128}")
+    private val COLOR_RE = Regex("#[0-9A-Fa-f]{6}")
+
+    private fun isSafeHash(hash: String): Boolean = SAFE_HASH.matches(hash)
+
+    private fun sanitizeText(raw: String, maxChars: Int, multiline: Boolean = false): String {
+        if (raw.isEmpty()) return ""
+        return raw
+            .filter { (multiline && (it == '\n' || it == '\t')) || !it.isISOControl() }
+            .take(maxChars)
+    }
+
+    private fun sanitizeColor(raw: String): String =
+        if (COLOR_RE.matches(raw)) raw else "#FFEA00"
 }

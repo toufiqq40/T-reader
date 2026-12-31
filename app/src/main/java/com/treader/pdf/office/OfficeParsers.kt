@@ -45,8 +45,15 @@ object OfficeParsers {
                 val name = entry.name
                 if (!entry.isDirectory && total <= MAX_TOTAL_BYTES) {
                     if (keep(name)) {
-                        val bytes = zip.readBytes()
-                        if (bytes.size <= MAX_ENTRY_BYTES) {
+                        // Stream the entry with a hard cap: readBytes() would inflate
+                        // the WHOLE entry into memory before any size check ran, so a
+                        // zip bomb (tiny archive, multi-GB XML) OOMs before the cap
+                        // below could ever reject it. readCapped retains nothing and
+                        // returns null once the cap is exceeded; the unread remainder
+                        // is skipped by closeEntry()/nextEntry().
+                        val cap = minOf(MAX_ENTRY_BYTES.toLong(), MAX_TOTAL_BYTES - total).toInt()
+                        val bytes = readCapped(zip, buffer, cap)
+                        if (bytes != null) {
                             total += bytes.size
                             out[name] = bytes
                         }
@@ -64,6 +71,21 @@ object OfficeParsers {
 
     private const val MAX_ENTRY_BYTES = 32 * 1024 * 1024
     private const val MAX_TOTAL_BYTES = 128 * 1024 * 1024
+
+    /** Reads up to [cap] bytes; returns null (retaining nothing) if the entry exceeds it. */
+    private fun readCapped(input: InputStream, buffer: ByteArray, cap: Int): ByteArray? {
+        if (cap < 0) return null
+        val out = java.io.ByteArrayOutputStream(minOf(cap, buffer.size * 4))
+        var remaining = cap
+        while (true) {
+            val n = input.read(buffer)
+            if (n == -1) break
+            if (n > remaining) return null
+            remaining -= n
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
 
     // ------------------------------------------------------------------ XML helpers
 
@@ -1976,7 +1998,9 @@ object OfficeParsers {
         val entries: Map<String, ByteArray>,
         val theme: OfficeTheme,
         val layoutCache: MutableMap<String, LayoutInfo> = HashMap(),
-        val masterCache: MutableMap<String, MasterInfo> = HashMap()
+        val masterCache: MutableMap<String, MasterInfo> = HashMap(),
+        /** commentAuthors.xml parsed once for the whole deck (was re-parsed per slide). */
+        var commentAuthors: Map<String, String>? = null
     )
 
     private val FOOTER_PH_TYPES = setOf("dt", "ftr", "slidNum")
@@ -2150,7 +2174,8 @@ object OfficeParsers {
         dir: String,
         ctx: PptxCtx
     ): List<PptxComment> {
-        val authors = parseCommentAuthors(ctx.entries)
+        val authors = ctx.commentAuthors
+            ?: parseCommentAuthors(ctx.entries).also { ctx.commentAuthors = it }
         val out = ArrayList<PptxComment>()
         for (target in rels.values) {
             if (!target.contains("comment")) continue

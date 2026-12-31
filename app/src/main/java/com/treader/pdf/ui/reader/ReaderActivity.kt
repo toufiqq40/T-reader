@@ -23,6 +23,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -53,11 +54,15 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** Must match the FileProvider authority declared in AndroidManifest.xml. */
+private const val FILE_PROVIDER_AUTHORITY = "com.treader.pdf.fileprovider"
 
 class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
@@ -66,6 +71,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private val repo by lazy { app.repository }
 
     private var pdfUri: Uri? = null
+    /** Uri actually rendered (the cached conversion for Office docs, else [pdfUri]). */
+    private var effectivePdfUri: Uri? = null
+    /** Converted PDF backing [effectivePdfUri] for Office docs; null for native PDFs. */
+    private var convertedPdfFile: File? = null
     private var loadJob: Job? = null
     private var fileHash: String = ""
     private var docDisplayName: String = "Document.pdf"
@@ -83,13 +92,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private var indexHash: String = ""
     private var indexEngine: PdfTextEngine? = null
     private var indexComplete = true
-    private var indexSavedAt = 0L
     private var pageAdapter: PdfPageAdapter? = null
 
     private var currentPage = 0
     private var readingMode = ReadingMode.NORMAL
     private var currentZoomPct = 100
-    private var activeColorHex = "#FFEA00"
+    private var activeColorHex = HighlightColors.DEFAULT
     private var opacityPct = 60
     private var barsVisible = true
 
@@ -224,10 +232,22 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             val snapToc = tocTree
             lifecycleScope.launch(NonCancellable) {
                 runCatching {
-                    PdfIndexCache.save(
-                        this@ReaderActivity, snapHash, building.pageCount, snapToc,
-                        building.wordsSnapshot(), building.allLinks(), building.indexedThrough
-                    )
+                    // Flush only the current (partial) segment, not the whole index.
+                    val through = building.indexedThrough
+                    if (through >= 0) {
+                        val segPages = PdfIndexCache.SEGMENT_PAGES
+                        val from = (through / segPages) * segPages
+                        PdfIndexCache.saveSegment(
+                            this@ReaderActivity, snapHash,
+                            segmentIndex = from / segPages,
+                            fromPage = from,
+                            throughPage = through,
+                            pageCount = building.pageCount,
+                            tocTree = snapToc,
+                            words = building.wordsInRange(from, through),
+                            links = building.linksInRange(from, through)
+                        )
+                    }
                 }
             }
         }
@@ -317,6 +337,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         textEngine = null
         annotationRenderer?.close()
         annotationRenderer = null
+        effectivePdfUri = null
+        convertedPdfFile = null
         fileHash = ""
         currentPage = 0
         tocTree = emptyList()
@@ -342,14 +364,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 // the cached conversion), so those await it before converting.
                 val hashDeferred = async { FileHasher.computeFingerprint(this@ReaderActivity, uri) }
                 val effectiveUri = if (officeKind == null) {
+                    convertedPdfFile = null
                     uri
                 } else {
                     val (hash, _) = hashDeferred.await()
                     val converted = OfficeConverter.ensureConvertedPdf(
                         this@ReaderActivity, uri, hash, officeKind
                     ) ?: error("Could not open this document")
+                    convertedPdfFile = converted
                     Uri.fromFile(converted)
                 }
+                effectivePdfUri = effectiveUri
                 opened = PdfRenderEngine.open(this@ReaderActivity, effectiveUri)
                 val engine = opened ?: error("Cannot open document")
                 renderEngine = engine
@@ -557,16 +582,27 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         binding.indexProgressGroup.visibility = View.VISIBLE
 
         val toc = tocTree
+        // Persist fixed [SEGMENT_PAGES]-page segments as they complete instead of
+        // re-serializing the whole index at every checkpoint (O(n^2) on big books).
+        val segPages = PdfIndexCache.SEGMENT_PAGES
+        val startSegFrom = ((te.indexedThrough + 1) / segPages) * segPages
+        var nextSegEnd = startSegFrom + segPages - 1
         val wordsMap = te.buildFullIndex(
             startPage = te.indexedThrough + 1,
             onCheckpoint = { through ->
-                val now = System.currentTimeMillis()
-                if (now - indexSavedAt >= 2000L) {
-                    indexSavedAt = now
-                    PdfIndexCache.save(
-                        this, hash, total, toc,
-                        te.wordsSnapshot(), te.allLinks(), through
+                while (through >= nextSegEnd) {
+                    val from = nextSegEnd - segPages + 1
+                    PdfIndexCache.saveSegment(
+                        this, hash,
+                        segmentIndex = from / segPages,
+                        fromPage = from,
+                        throughPage = nextSegEnd,
+                        pageCount = total,
+                        tocTree = toc,
+                        words = te.wordsInRange(from, nextSegEnd),
+                        links = te.linksInRange(from, nextSegEnd)
                     )
+                    nextSegEnd += segPages
                 }
             }
         ) { pct ->
@@ -786,11 +822,8 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
         // Highlight colors + opacity slider
         val dots = listOf(
-            binding.dotYellow to "#FFEA00",
-            binding.dotGreen to "#00E676",
-            binding.dotPink to "#FF4081",
-            binding.dotBlue to "#00B0FF"
-        )
+            binding.dotYellow, binding.dotGreen, binding.dotPink, binding.dotBlue
+        ).zip(HighlightColors.PALETTE.map { it.first })
         dots.forEach { (view, hex) ->
             view.setOnClickListener {
                 activeColorHex = hex
@@ -1376,7 +1409,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         left = pos.second, top = pos.third,
                         right = (pos.second + 0.05f).coerceAtMost(1f),
                         bottom = (pos.third + 0.05f).coerceAtMost(1f),
-                        colorHex = "#FFD60A",
+                        colorHex = HighlightColors.NOTE_YELLOW,
                         snippet = label,
                         note = text,
                         isStickyNote = true
@@ -1445,7 +1478,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     override fun removeAnnotation(annotation: AnnotationEntity) {
         val rows = groupOf(annotation.id)
-        lifecycleScope.launch { rows.forEach { repo.deleteAnnotation(it.id) } }
+        lifecycleScope.launch { repo.deleteAnnotations(rows.map { it.id }) }
     }
 
     override fun selectAnnotation(annotation: AnnotationEntity) {
@@ -1456,13 +1489,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     override fun saveNote(annotation: AnnotationEntity, note: String) {
         val rows = groupOf(annotation.id)
         lifecycleScope.launch {
-            rows.forEachIndexed { i, row -> repo.updateAnnotation(row.copy(note = if (i == 0) note else "")) }
+            val firstId = rows.firstOrNull()?.id ?: return@launch
+            repo.updateHighlightNote(firstId, rows.map { it.id }, note)
         }
     }
 
     override fun changeColor(annotation: AnnotationEntity, hex: String) {
         val rows = groupOf(annotation.id)
-        lifecycleScope.launch { rows.forEach { repo.updateAnnotation(it.copy(colorHex = hex)) } }
+        lifecycleScope.launch { repo.recolorAnnotations(rows.map { it.id }, hex) }
     }
 
     override fun annotationSheetClosed() {
@@ -1628,13 +1662,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun shareCurrentPdf() {
-        val uri = pdfUri ?: return
+        val uri = effectivePdfUri ?: pdfUri ?: return
         try {
+            // Office documents: share the CONVERTED pdf (via FileProvider), not the
+            // original .docx/.pptx bytes mislabelled as application/pdf.
+            val shareUri = convertedPdfFile?.let { file ->
+                FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
+            } ?: uri
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
-                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_STREAM, shareUri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                clipData = ClipData.newUri(contentResolver, "PDF", uri)
+                clipData = ClipData.newUri(contentResolver, "PDF", shareUri)
             }
             val chooser = Intent.createChooser(shareIntent, "Share PDF")
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -14,6 +15,7 @@ import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ItemIndexRowBinding
 import com.treader.pdf.databinding.SheetIndexBinding
 import com.treader.pdf.pdf.TocNode
+import kotlin.math.roundToInt
 
 class IndexBottomSheet : BottomSheetDialogFragment() {
 
@@ -122,7 +124,12 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
 
     private sealed class Row {
         data class Bm(val item: BookmarkEntity) : Row()
-        data class Toc(val node: TocNode) : Row()
+        data class Toc(val node: TocNode) : Row() {
+            /** Captured at creation: the node is mutated in place on expand/collapse,
+             *  so DiffUtil needs this snapshot to notice the change. */
+            val signature: String =
+                "${node.title}|${node.pageIndex}|${node.depth}|${node.isExpanded}|${node.top}"
+        }
         data class Ann(val item: AnnotationEntity) : Row()
     }
 
@@ -130,9 +137,39 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
         private var items: List<Row> = emptyList()
 
         fun updateItems(next: List<Row>) {
+            val old = items
             items = next
-            notifyDataSetChanged()
+            // Granular updates instead of notifyDataSetChanged(): preserves scroll
+            // position and avoids rebinding every row on a TOC expand/tab switch.
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldSize(): Int = old.size
+                override fun getNewSize(): Int = next.size
+                override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean {
+                    val o = old[oldPos]
+                    val n = next[newPos]
+                    return when {
+                        o is Row.Bm && n is Row.Bm -> o.item.id == n.item.id
+                        o is Row.Ann && n is Row.Ann -> o.item.id == n.item.id
+                        o is Row.Toc && n is Row.Toc -> o.node === n.node
+                        else -> false
+                    }
+                }
+                override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean {
+                    val o = old[oldPos]
+                    val n = next[newPos]
+                    return when {
+                        o is Row.Bm && n is Row.Bm -> o.item == n.item
+                        o is Row.Ann && n is Row.Ann -> o.item == n.item
+                        o is Row.Toc && n is Row.Toc -> o.signature == n.signature
+                        else -> false
+                    }
+                }
+            }, false)
+            diff.dispatchUpdatesTo(this)
         }
+
+        private fun dp(view: View, value: Float): Int =
+            (value * view.resources.displayMetrics.density).roundToInt()
 
         inner class VH(val b: ItemIndexRowBinding) : RecyclerView.ViewHolder(b.root)
 
@@ -146,7 +183,9 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
             val b = holder.b
             when (val row = items[position]) {
                 is Row.Bm -> {
-                    b.rowContainer.setPaddingRelative(48, 28, 36, 28)
+                    b.rowContainer.setPaddingRelative(
+                        dp(b.root, 16f), dp(b.root, 9f), dp(b.root, 12f), dp(b.root, 9f)
+                    )
                     b.colorStripe.visibility = View.GONE
                     b.tvRowSubtitle.visibility = View.GONE
                     b.tvRowPage.visibility = View.GONE
@@ -157,8 +196,10 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
                     b.btnRowDelete.setOnClickListener { host.removeBookmark(row.item); dismiss() }
                 }
                 is Row.Toc -> {
-                    val indent = 36 + (row.node.depth * 36)
-                    b.rowContainer.setPaddingRelative(indent, 26, 20, 26)
+                    val indent = dp(b.root, 12f + row.node.depth * 12f)
+                    b.rowContainer.setPaddingRelative(
+                        indent, dp(b.root, 9f), dp(b.root, 7f), dp(b.root, 9f)
+                    )
                     b.colorStripe.visibility = View.GONE
                     b.tvRowSubtitle.visibility = View.GONE
                     b.btnRowDelete.visibility = View.GONE
@@ -183,10 +224,12 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
                     b.root.setOnClickListener { host.goToSection(row.node.pageIndex, row.node.top); dismiss() }
                 }
                 is Row.Ann -> {
-                    b.rowContainer.setPaddingRelative(44, 28, 24, 28)
+                    b.rowContainer.setPaddingRelative(
+                        dp(b.root, 15f), dp(b.root, 9f), dp(b.root, 8f), dp(b.root, 9f)
+                    )
                     b.colorStripe.visibility = View.VISIBLE
                     val col = try { Color.parseColor(row.item.colorHex) } catch (_: Exception) { Color.YELLOW }
-                    b.colorStripe.setBackgroundColor(if (row.item.isStickyNote) Color.parseColor("#FFD60A") else col)
+                    b.colorStripe.setBackgroundColor(if (row.item.isStickyNote) Color.parseColor(HighlightColors.NOTE_YELLOW) else col)
                     b.tvRowTitle.text = if (row.item.snippet.isNotBlank()) row.item.snippet
                     else if (row.item.isStickyNote) "Comment" else "Highlight"
                     b.tvRowSubtitle.visibility = if (row.item.note.isNotBlank()) View.VISIBLE else View.GONE

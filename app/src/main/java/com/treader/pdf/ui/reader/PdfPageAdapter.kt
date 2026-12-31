@@ -74,7 +74,7 @@ class PdfPageAdapter(
             attachedHolders.forEach { it.pageView.commentPlacementMode = value; it.pageView.invalidate() }
         }
 
-    var activeHighlightColorHex: String = "#FFEA00"
+    var activeHighlightColorHex: String = HighlightColors.DEFAULT
         set(value) {
             if (field == value) return
             field = value
@@ -408,8 +408,7 @@ class PdfPageAdapter(
         // every visible page on every Room emission).
         val changed = (annotationsByPage.keys + newByPage.keys).filter { annotationsByPage[it] != newByPage[it] }
         annotationsByPage = newByPage
-        highlightGroupsByPage = TextSelection.groupHighlights(all.filter { !it.isStickyNote })
-            .groupBy { group -> group.first().pageIndex }
+        highlightGroupsByPage = TextSelection.highlightGroupsByPage(all.filter { !it.isStickyNote })
         changed.forEach { notifyPageChanged(it) }
     }
 

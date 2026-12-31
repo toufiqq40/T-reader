@@ -129,7 +129,7 @@ class PdfPageView @JvmOverloads constructor(
         color = Color.parseColor("#23262D")
     }
     private val noteFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FFD60A")
+        color = Color.parseColor(HighlightColors.NOTE_YELLOW)
         style = Paint.Style.FILL
     }
     private val noteBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

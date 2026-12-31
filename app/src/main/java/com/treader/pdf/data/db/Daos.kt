@@ -24,8 +24,8 @@ interface DocumentDao {
     @Query("UPDATE documents SET lastPage = :page, lastOpenedAt = :timestamp WHERE fileHash = :hash")
     suspend fun updateProgress(hash: String, page: Int, timestamp: Long = System.currentTimeMillis())
 
-    @Query("UPDATE documents SET lastUri = :uri, displayName = :name, isHidden = 0, lastOpenedAt = :timestamp WHERE fileHash = :hash")
-    suspend fun updateLocation(hash: String, uri: String, name: String, timestamp: Long = System.currentTimeMillis())
+    @Query("UPDATE documents SET lastUri = :uri, displayName = :name, fileSize = :fileSize, pageCount = :pageCount, isHidden = 0, lastOpenedAt = :timestamp WHERE fileHash = :hash")
+    suspend fun updateLocation(hash: String, uri: String, name: String, fileSize: Long, pageCount: Int, timestamp: Long = System.currentTimeMillis())
 
     @Query("UPDATE documents SET isStarred = :starred WHERE fileHash = :hash")
     suspend fun setStarred(hash: String, starred: Boolean)
@@ -45,10 +45,12 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE fileHash = :hash AND pageIndex = :page LIMIT 1")
     suspend fun findAtPage(hash: String, page: Int): BookmarkEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // IGNORE: the unique (fileHash, pageIndex) index guards against duplicates if two
+    // toggles race; REPLACE would silently churn the row id/createdAt instead.
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(bookmark: BookmarkEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(bookmarks: List<BookmarkEntity>)
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
@@ -75,4 +77,17 @@ interface AnnotationDao {
 
     @Query("DELETE FROM annotations WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** Whole-highlight operations in one statement (one transaction, one Flow emission). */
+    @Query("DELETE FROM annotations WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("UPDATE annotations SET colorHex = :hex WHERE id IN (:ids)")
+    suspend fun updateColorByIds(ids: List<Long>, hex: String)
+
+    @Query("UPDATE annotations SET note = '' WHERE id IN (:ids)")
+    suspend fun clearNotesByIds(ids: List<Long>)
+
+    @Query("UPDATE annotations SET note = :note WHERE id = :id")
+    suspend fun updateNoteById(id: Long, note: String)
 }

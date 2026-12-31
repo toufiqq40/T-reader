@@ -335,8 +335,11 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
                     }
                     // "/Annots" lives inside compressed object streams in modern PDFs, so a
                     // raw miss proves nothing there; load PDFBox in the background instead.
+                    // Either hit settles the scan — stop reading here instead of streaming
+                    // the rest of a possibly huge file (competing with hash/render at open).
                     if (!compressed && (chunk.contains("/ObjStm") || chunk.contains("/XRefStm"))) {
                         compressed = true
+                        break
                     }
                     tail = if (chunk.length > 16) chunk.substring(chunk.length - 16) else chunk
                 }
@@ -352,15 +355,17 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
         val w = bitmap.width
         val h = bitmap.height
         if (w <= 0 || h <= 0) return true
-        for (gy in 0..4) {
-            val y = (gy * (h - 1) / 4).coerceIn(0, h - 1)
-            for (gx in 0..4) {
-                val x = (gx * (w - 1) / 4).coerceIn(0, w - 1)
-                val alpha = (bitmap.getPixel(x, y) ushr 24) and 0xFF
-                if (alpha != 0xFF) return false
-            }
-        }
-        return true
+        val ix = (w * 0.02f).toInt().coerceIn(0, w - 1)
+        val iy = (h * 0.02f).toInt().coerceIn(0, h - 1)
+        fun opaque(x: Int, y: Int): Boolean =
+            ((bitmap.getPixel(x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)) ushr 24) and 0xFF) == 0xFF
+        // Corners + edge midpoints only: a filled page background is opaque there,
+        // while a legitimate overlay (even a page-covering highlight) rarely covers
+        // all four corners — sampling the interior would discard valid overlays.
+        return opaque(ix, iy) && opaque(w - 1 - ix, iy) &&
+            opaque(ix, h - 1 - iy) && opaque(w - 1 - ix, h - 1 - iy) &&
+            opaque(w / 2, iy) && opaque(w / 2, h - 1 - iy) &&
+            opaque(ix, h / 2) && opaque(w - 1 - ix, h / 2)
     }
 
     private companion object {

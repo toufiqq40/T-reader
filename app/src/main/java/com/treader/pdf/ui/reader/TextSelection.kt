@@ -113,6 +113,17 @@ object TextSelection {
     }
 
     /**
+     * [groupHighlights] sliced per page: a highlight spanning a page break contributes
+     * a sub-list holding only its rows on each page it touches, bucketed under that
+     * page. Bucketing whole groups by their first row's page (the old behaviour) drew
+     * later-page rows on the first page and left them missing on their own page.
+     */
+    fun highlightGroupsByPage(all: List<AnnotationEntity>): Map<Int, List<List<AnnotationEntity>>> =
+        groupHighlights(all)
+            .flatMap { group -> group.groupBy { it.pageIndex }.entries }
+            .groupBy({ it.key }, { it.value })
+
+    /**
      * The caret (selection bar) belongs to the edge word itself: a highlight bar drawn from the
      * joined line box is stretched halfway into the neighbouring line and over tall neighbours,
      * so bars are anchored to [word]'s exact top/bottom instead.
