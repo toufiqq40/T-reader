@@ -59,7 +59,18 @@ jobs:
         run: gradle assembleDebug --no-daemon
 
       - name: Build release APK (verifies R8/ProGuard rules)
-        run: gradle assembleRelease --no-daemon
+        run: |
+          set +e
+          set -o pipefail
+          gradle assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/release.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            { grep -E "ERROR:|error:|Missing class|What went wrong|FAILED" "$RUNNER_TEMP/release.log" | head -n 30; } | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
