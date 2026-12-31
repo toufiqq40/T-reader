@@ -157,7 +157,7 @@ object OfficePdfWriter {
                         item.cropL, item.cropT, item.cropR, item.cropB
                     )
                 }
-                is PptxItem.Table -> drawPptxTable(cs, model, item, defaultColor, runLinks)
+                is PptxItem.Table -> drawPptxTable(cs, document, model, item, imageCache, defaultColor, runLinks)
                 is PptxItem.Chart -> drawChart(
                     cs, item.chart, item.xPt, item.yPt, item.wPt, item.hPt,
                     model.pageHeightPt, defaultColor
@@ -751,7 +751,11 @@ object OfficePdfWriter {
         val image = cached ?: try {
             PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
         } catch (_: Exception) {
-            return // unsupported format (e.g. EMF/WMF) — skip rather than fail conversion
+            // Windows metafiles (EMF/WMF) cannot be rasterized; draw them as vectors.
+            runCatching {
+                MetafileRenderer.draw(cs, document, bytes, x, pageHeight - yTop, w, h)
+            }
+            return
         }
         if (cached == null) cache[cacheKey] = image
         cs.drawImage(image, x, pageHeight - (yTop + h), w, h)
@@ -785,6 +789,10 @@ object OfficePdfWriter {
         val image = cached ?: try {
             PDImageXObject.createFromByteArray(document, prepareImageBytes(bytes), cacheKey)
         } catch (_: Exception) {
+            drawMetafilePlaced(
+                cs, document, bytes, x, yTop, w, h, pageHeight,
+                rotationDeg, flipH, flipV, cropL, cropT, cropR, cropB
+            )
             return
         }
         if (cached == null) cache[cacheKey] = image
@@ -820,6 +828,73 @@ object OfficePdfWriter {
             val e = rcx - 0.5f * (a + cc)
             val f = rcy - 0.5f * (b + d)
             cs.drawImage(image, Matrix(a, b, cc, d, e, f))
+        }
+        if (cropped) cs.restoreGraphicsState()
+    }
+
+    /**
+     * Vector fallback for EMF/WMF pictures, which Android cannot rasterize.
+     * Mirrors [drawImagePlaced]: the uncropped picture fills the expanded
+     * rect, is clipped to the frame when cropped, and rotated/flipped about
+     * the frame centre. [MetafileRenderer] emits absolute user-space
+     * coordinates, so the frame transform is applied as an outer CTM.
+     */
+    private fun drawMetafilePlaced(
+        cs: PDPageContentStream,
+        document: PDDocument,
+        bytes: ByteArray,
+        x: Float,
+        yTop: Float,
+        w: Float,
+        h: Float,
+        pageHeight: Float,
+        rotationDeg: Float = 0f,
+        flipH: Boolean = false,
+        flipV: Boolean = false,
+        cropL: Float = 0f,
+        cropT: Float = 0f,
+        cropR: Float = 0f,
+        cropB: Float = 0f
+    ) {
+        val cropped = cropL > 0f || cropT > 0f || cropR > 0f || cropB > 0f
+        val fullW = if (cropped) w / (1f - cropL - cropR).coerceAtLeast(0.05f) else w
+        val fullH = if (cropped) h / (1f - cropT - cropB).coerceAtLeast(0.05f) else h
+        val ix = x - cropL * fullW
+        val iyTop = yTop - cropT * fullH
+        if (cropped) {
+            cs.saveGraphicsState()
+            cs.addRect(x, pageHeight - (yTop + h), w, h)
+            cs.clip()
+        }
+        if (rotationDeg == 0f && !flipH && !flipV) {
+            runCatching {
+                MetafileRenderer.draw(cs, document, bytes, ix, pageHeight - iyTop, fullW, fullH)
+            }
+        } else {
+            // Same centre-based rotation/flip as drawImagePlaced, expressed
+            // as an affine map in PDF coords applied around the frame centre.
+            val phi = -Math.toRadians(rotationDeg.toDouble()).toFloat()
+            val sx = if (flipH) -1f else 1f
+            val sy = if (flipV) -1f else 1f
+            val c = cos(phi)
+            val sn = sin(phi)
+            val cx = x + w / 2f
+            val cy = pageHeight - (yTop + h / 2f)
+            val aL = c * sx
+            val bL = sn * sx
+            val cL = -sn * sy
+            val dL = c * sy
+            val eL = cx - (aL * cx + cL * cy)
+            val fL = cy - (bL * cx + dL * cy)
+            cs.saveGraphicsState()
+            try {
+                cs.transform(Matrix(aL, bL, cL, dL, eL, fL))
+                runCatching {
+                    MetafileRenderer.draw(cs, document, bytes, ix, pageHeight - iyTop, fullW, fullH)
+                }
+            } finally {
+                cs.restoreGraphicsState()
+            }
         }
         if (cropped) cs.restoreGraphicsState()
     }
@@ -1000,7 +1075,16 @@ object OfficePdfWriter {
         }
     }
 
-    private fun presetSegs(geometry: String, adj1: Float = -1f, w: Float = 0f, h: Float = 0f): List<PathSeg> {
+    private fun presetSegs(
+        geometry: String,
+        adjs: Map<String, Float> = emptyMap(),
+        w: Float = 0f,
+        h: Float = 0f
+    ): List<PathSeg> {
+        // Full ECMA-376 preset definitions (guide formulas evaluated per
+        // instance) cover most shapes; hand-coded branches below remain as
+        // fallback for basic geometries the definitions omit.
+        PresetGeometry.segs(geometry, adjs, w, h)?.let { return it }
         fun poly(points: List<Pair<Float, Float>>): List<PathSeg> {
             if (points.isEmpty()) return emptyList()
             val segs = ArrayList<PathSeg>()
@@ -1029,7 +1113,7 @@ object OfficePdfWriter {
             "roundRect", "round2SameRect", "roundSameRect" -> {
                 // adj1 is the corner radius as a fraction of the smaller side; the
                 // unit-space radii differ per axis unless the box is square.
-                val adj = if (adj1 >= 0f) adj1 else 0.16667f
+                val adj = (adjs["adj1"] ?: 16667f) / 100000f
                 val minDim = minOf(w, h)
                 val rx = if (w > 0f) (adj * minDim / w).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
                 val ry = if (h > 0f) (adj * minDim / h).coerceIn(0f, 0.5f) else adj.coerceIn(0f, 0.5f)
@@ -1174,10 +1258,10 @@ object OfficePdfWriter {
         flipV: Boolean = false,
         lineDash: List<Float> = emptyList(),
         hasShadow: Boolean = false,
-        adj1: Float = -1f
+        adjs: Map<String, Float> = emptyMap()
     ) {
         if (w <= 0f && h <= 0f) return
-        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry, adj1, w, h)
+        val segs = if (pathSegs.isNotEmpty()) pathSegs else presetSegs(geometry, adjs, w, h)
         val isLine = geometry == "line"
         fun traceShadow() {
             if (!hasShadow || isLine) return
@@ -2483,7 +2567,7 @@ object OfficePdfWriter {
                     item.geometry, item.pathSegs,
                     bx, by, bw, bh, model.pageHeightPt,
                     0f, item.flipH, item.flipV, lineDash = item.lineDash,
-                    hasShadow = item.hasShadow, adj1 = item.adj1
+                    hasShadow = item.hasShadow, adjs = item.adjs
                 )
             }
 
@@ -2596,8 +2680,10 @@ object OfficePdfWriter {
 
     private fun drawPptxTable(
         cs: PDPageContentStream,
+        document: PDDocument,
         model: PptxModel,
         item: PptxItem.Table,
+        imageCache: MutableMap<String, PDImageXObject>,
         defaultColor: FloatArray,
         linkSink: MutableList<PptxLink>? = null
     ) {
@@ -2693,10 +2779,39 @@ object OfficePdfWriter {
                 val yTop = item.yPt + rowY[r]
                 val w = layout.w
                 val h = rowY[lastRow + 1] - rowY[r]
-                cell.fillHex?.let(::hexRgb)?.let { rgb ->
-                    cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
-                    cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
-                    cs.fill()
+                when (val f = cell.fill) {
+                    is PptxFill.Solid -> hexRgb(f.hex)?.let { rgb ->
+                        cs.setNonStrokingColor(rgb[0], rgb[1], rgb[2])
+                        cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                        cs.fill()
+                    }
+                    is PptxFill.Gradient -> {
+                        cs.saveGraphicsState()
+                        cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                        cs.clip()
+                        drawGradientRect(
+                            cs, f.stops, f.angleDeg, x, yTop, w, h,
+                            model.pageHeightPt, f.radial
+                        )
+                        cs.restoreGraphicsState()
+                    }
+                    is PptxFill.Picture -> {
+                        val bytes = model.media[f.mediaPath]
+                        if (bytes != null && w > 0f && h > 0f) {
+                            cs.saveGraphicsState()
+                            cs.addRect(x, model.pageHeightPt - (yTop + h), w, h)
+                            cs.clip()
+                            drawImagePlaced(
+                                cs, document, bytes, f.mediaPath, imageCache,
+                                x, yTop, w, h, model.pageHeightPt
+                            )
+                            cs.restoreGraphicsState()
+                        }
+                    }
+                    is PptxFill.Pattern -> fillPatternRect(
+                        cs, f, x, yTop, w, h, model.pageHeightPt
+                    )
+                    null, PptxFill.None -> Unit
                 }
                 drawCellBorders(cs, cell.borders, x, yTop, w, h, model.pageHeightPt)
                 val textH = layout.textHeight()

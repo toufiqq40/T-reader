@@ -181,6 +181,9 @@ object OfficeConverter {
                 when (item) {
                     is PptxItem.Image -> out.add(item.mediaPath)
                     is PptxItem.Text -> (item.fill as? PptxFill.Picture)?.let { out.add(it.mediaPath) }
+                    is PptxItem.Table -> for (row in item.rows) for (cell in row) {
+                        (cell.fill as? PptxFill.Picture)?.let { out.add(it.mediaPath) }
+                    }
                     else -> Unit
                 }
             }

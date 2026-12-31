@@ -544,15 +544,20 @@ object OfficeParsers {
     }
 
     /**
-     * Preset-geometry adjustment adj1 (prstGeom/avLst gd name="adj1", fmla "val N" in
-     * 1/100000 units of the smaller side) as a fraction; -1 when the shape carries none.
+     * Preset-geometry adjustments from the shape's prstGeom/avLst: guide name to
+     * the raw value as written (only plain `val N` formulas are taken; anything
+     * else falls back to the preset's own default in the evaluator).
      */
-    private fun presetAdj1(parent: Element?): Float {
-        val gd = parent?.kid("prstGeom")?.kid("avLst")?.kids("gd")
-            ?.firstOrNull { it.attr("name") == "adj1" } ?: return -1f
-        val raw = gd.attr("fmla") ?: return -1f
-        val v = raw.trim().split(Regex("\\s+")).lastOrNull()?.toFloatOrNull() ?: return -1f
-        return (v / 100000f).coerceIn(0f, 0.5f)
+    private fun presetAdjs(parent: Element?): Map<String, Float> {
+        val avLst = parent?.kid("prstGeom")?.kid("avLst") ?: return emptyMap()
+        val out = LinkedHashMap<String, Float>()
+        for (gd in avLst.kids("gd")) {
+            val name = gd.attr("name") ?: continue
+            val fmla = gd.attr("fmla")?.trim() ?: continue
+            val v = fmla.removePrefix("val ").trim().toFloatOrNull() ?: continue
+            out[name] = v
+        }
+        return out
     }
 
     private fun parseCustPath(path: Element?): List<PathSeg> {
@@ -2285,7 +2290,7 @@ object OfficeParsers {
                             lineWidthPt = lineW,
                             geometry = geometry,
                             pathSegs = pathSegs,
-                            adj1 = presetAdj1(spPr),
+                            adjs = presetAdjs(spPr),
                             rotationDeg = rect.rotDeg,
                             flipH = rect.flipH,
                             flipV = rect.flipV,
@@ -2376,13 +2381,14 @@ object OfficeParsers {
                         val cells = ArrayList<PptxTableCell>()
                         for (tc in tr.kids("tc")) {
                             val tcPr = tc.kid("tcPr")
-                            var fillHex = tcPr?.kid("solidFill")?.let { solidFillColor(it, ctx.theme) }
-                            if (fillHex == null) {
-                                fillHex = when {
+                            // Any explicit tcPr fill (incl. noFill) wins over table-style defaults.
+                            var cellFill = tcPr?.let { parseFill(it, ctx.theme) { rid -> resolveMedia(rid) } }
+                            if (cellFill == null) {
+                                cellFill = when {
                                     firstRow && rowIndex == 0 ->
-                                        applyColorMods(accent1, listOf("shade" to 0.72f))
+                                        PptxFill.Solid(applyColorMods(accent1, listOf("shade" to 0.72f)))
                                     bandRow && rowIndex % 2 == 1 ->
-                                        applyColorMods(accent1, listOf("tint" to 0.82f))
+                                        PptxFill.Solid(applyColorMods(accent1, listOf("tint" to 0.82f)))
                                     else -> null
                                 }
                             }
@@ -2390,7 +2396,7 @@ object OfficeParsers {
                             var paragraphs = tx?.let {
                                 parsePptxParagraphs(it, slideNumber, 0, emptyMap(), ctx.theme, 1f, rels)
                             } ?: emptyList()
-                            if (firstRow && rowIndex == 0 && fillHex != null) {
+                            if (firstRow && rowIndex == 0 && cellFill != null && cellFill !is PptxFill.None) {
                                 // Default table-style headers are white bold unless a run says otherwise.
                                 paragraphs = paragraphs.map { para ->
                                     para.copy(runs = para.runs.map { run ->
@@ -2410,7 +2416,7 @@ object OfficeParsers {
                             cells.add(
                                 PptxTableCell(
                                     paragraphs = paragraphs,
-                                    fillHex = fillHex,
+                                    fill = cellFill,
                                     gridSpan = tc.attr("gridSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                     rowSpan = tc.attr("rowSpan")?.toIntOrNull()?.coerceAtLeast(1) ?: 1,
                                     covered = tc.attr("hMerge") == "1" || tc.attr("vMerge") == "1",

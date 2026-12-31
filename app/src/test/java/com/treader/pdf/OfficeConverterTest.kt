@@ -296,16 +296,50 @@ class OfficeConverterTest {
                         </a:tr>
                         <a:tr h="457200">
                           <a:tc>
+                            <a:tcPr>
+                              <a:gradFill>
+                                <a:gsLst>
+                                  <a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>
+                                  <a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>
+                                </a:gsLst>
+                                <a:lin ang="0"/>
+                              </a:gradFill>
+                            </a:tcPr>
                             <a:txBody><a:bodyPr/><a:lstStyle/>
                               <a:p><a:r><a:rPr sz="1400"/><a:t>Cell</a:t></a:r></a:p>
                             </a:txBody>
                           </a:tc>
                           <a:tc vMerge="1"/>
                         </a:tr>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>Plain</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc/>
+                        </a:tr>
+                        <a:tr h="457200">
+                          <a:tc>
+                            <a:tcPr><a:noFill/></a:tcPr>
+                            <a:txBody><a:bodyPr/><a:lstStyle/>
+                              <a:p><a:r><a:rPr sz="1400"/><a:t>None</a:t></a:r></a:p>
+                            </a:txBody>
+                          </a:tc>
+                          <a:tc/>
+                        </a:tr>
                       </a:tbl>
                     </a:graphicData>
                   </a:graphic>
                 </p:graphicFrame>
+                <p:sp>
+                  <p:nvSpPr><p:cNvPr id="7" name="Star"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+                  <p:spPr>
+                    <a:xfrm><a:off x="457200" y="3657600"/><a:ext cx="1828800" cy="1828800"/></a:xfrm>
+                    <a:prstGeom prst="star5"><a:avLst><a:gd name="adj1" fmla="val 25000"/><a:gd name="adj2" fmla="val 2700000"/></a:avLst></a:prstGeom>
+                  </p:spPr>
+                  <p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>
+                </p:sp>
               </p:spTree></p:cSld>
             </p:sld>
         """.trimIndent()
@@ -321,7 +355,14 @@ class OfficeConverterTest {
         val model = OfficeParsers.parsePptx(OfficeParsers.readZipXml(ByteArrayInputStream(bytes)))
         val table = model.slides[0].items.filterIsInstance<PptxItem.Table>().single()
 
-        assertEquals(listOf(36f, 36f), table.rowHeightsPt)
+        assertEquals(listOf(36f, 36f, 36f, 36f), table.rowHeightsPt)
+        // Explicit gradient fill wins over the banded-row default.
+        val gradient = table.rows[1][0].fill as PptxFill.Gradient
+        assertEquals(listOf(0f to "FF0000", 1f to "0000FF"), gradient.stops)
+        // Explicit noFill suppresses the banded-row default (odd row).
+        assertEquals(PptxFill.None, table.rows[3][0].fill)
+        // Header cell keeps its first-row default shading.
+        assertTrue(table.rows[0][0].fill is PptxFill.Solid)
         val head = table.rows[0][0]
         assertEquals("FF0000", head.borders?.top?.hex)
         assertEquals(1.5f, head.borders?.top?.widthPt ?: -1f, 0.01f)
@@ -333,6 +374,220 @@ class OfficeConverterTest {
         assertEquals("centred paragraph kept", 1, head.paragraphs.single().align)
         assertEquals(2, table.rows[0][1].rowSpan)
         assertTrue("vMerge cell is covered", table.rows[1][1].covered)
+
+        // Preset adjustments are retained raw, keyed by avLst guide name.
+        val star = model.slides[0].items.filterIsInstance<PptxItem.Text>()
+            .single { it.geometry == "star5" }
+        assertEquals(mapOf("adj1" to 25000f, "adj2" to 2700000f), star.adjs)
+    }
+
+    // ------------------------------------------------------------------ preset geometry
+
+    private fun segPoints(segs: List<com.treader.pdf.office.PathSeg>): List<Pair<Float, Float>> =
+        segs.flatMap { seg ->
+            when (seg) {
+                is com.treader.pdf.office.PathSeg.MoveTo -> listOf(seg.x to seg.y)
+                is com.treader.pdf.office.PathSeg.LineTo -> listOf(seg.x to seg.y)
+                is com.treader.pdf.office.PathSeg.CurveTo -> listOf(seg.x to seg.y)
+                com.treader.pdf.office.PathSeg.Close -> emptyList()
+            }
+        }
+
+    @Test
+    fun presetStar5DefaultsAndAdjustment() {
+        val defSegs = com.treader.pdf.office.PresetGeometry.segs("star5", emptyMap(), 100f, 100f)
+        assertNotNull(defSegs)
+        val pts = segPoints(defSegs!!)
+        assertEquals(10, pts.size)
+        // Path starts at the left outer vertex; the top vertex is third.
+        assertEquals(0f, pts[0].first, 0.03f)
+        assertTrue("top vertex", pts.any { it.second < 0.05f && kotlin.math.abs(it.first - 0.5f) < 0.03f })
+        // adj1 = 0 pulls the inner vertices onto the vertical centre line.
+        val flat = segPoints(
+            com.treader.pdf.office.PresetGeometry.segs("star5", mapOf("adj1" to 0f), 100f, 100f)!!
+        )
+        assertEquals(0.5f, flat[1].first, 0.03f)
+        assertEquals(0.553f, flat[1].second, 0.03f)
+    }
+
+    @Test
+    fun presetArrowAndRoundedRectAdjustments() {
+        // Default right arrow on a 2:1 box: head reaches the right edge at mid
+        // height, shaft is centred with half the small side as thickness.
+        val arrow = segPoints(
+            com.treader.pdf.office.PresetGeometry.segs("rightArrow", emptyMap(), 200f, 100f)!!
+        )
+        assertTrue("arrow tip", arrow.any { it.first > 0.98f && kotlin.math.abs(it.second - 0.5f) < 0.03f })
+        assertTrue("shaft top", arrow.any { kotlin.math.abs(it.second - 0.25f) < 0.03f })
+
+        // Rounded rectangle radius follows adj1 (fraction of the smaller side);
+        // the path starts at (0, r) on the left edge.
+        val defFirst = com.treader.pdf.office.PresetGeometry.segs("roundRect", emptyMap(), 100f, 100f)!!.first()
+        assertEquals(0.16667f, (defFirst as com.treader.pdf.office.PathSeg.MoveTo).y, 0.02f)
+        val bigFirst = com.treader.pdf.office.PresetGeometry.segs(
+            "roundRect", mapOf("adj1" to 50000f), 100f, 100f
+        )!!.first() as com.treader.pdf.office.PathSeg.MoveTo
+        assertEquals(0.5f, bigFirst.y, 0.02f)
+    }
+
+    @Test
+    fun presetDonutArcsAndUnknownGeometry() {
+        val donut = com.treader.pdf.office.PresetGeometry.segs("donut", emptyMap(), 100f, 100f)
+        assertNotNull(donut)
+        assertTrue("arcs become curves", donut!!.any { it is com.treader.pdf.office.PathSeg.CurveTo })
+        assertTrue("donut reaches edges", segPoints(donut).any { it.first > 0.98f })
+        assertTrue(
+            com.treader.pdf.office.PresetGeometry.segs("definitelyNotAShape", emptyMap(), 100f, 100f) == null
+        )
+    }
+
+    @Test
+    fun allPresetGeometriesEvaluate() {
+        val names = com.treader.pdf.office.PRESET_GEOMETRIES.keys
+        assertTrue("expected ~187 presets, got ${names.size}", names.size >= 180)
+        for (name in names) {
+            val segs = com.treader.pdf.office.PresetGeometry.segs(name, emptyMap(), 200f, 120f)
+            assertNotNull("preset $name evaluates", segs)
+            assertTrue("preset $name has segments", segs!!.isNotEmpty())
+        }
+    }
+
+    // ------------------------------------------------------------ metafiles
+
+    private fun emfSample(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun u32(v: Int) {
+            out.write(v and 0xFF); out.write((v shr 8) and 0xFF)
+            out.write((v shr 16) and 0xFF); out.write((v shr 24) and 0xFF)
+        }
+        // Header record: 88 bytes, bounds (0,0,120,80), " EMF" signature at 40.
+        u32(1); u32(88)
+        u32(0); u32(0); u32(120); u32(80)
+        repeat(4) { u32(0) } // frame
+        u32(0x464D4520)
+        repeat(88 - out.size()) { out.write(0) }
+        // Rectangle (43): (10, 20) - (110, 70)
+        u32(43); u32(24); u32(10); u32(20); u32(110); u32(70)
+        // EOF (14)
+        u32(14); u32(8)
+        return out.toByteArray()
+    }
+
+    private fun wmfSample(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun u16(v: Int) { out.write(v and 0xFF); out.write((v shr 8) and 0xFF) }
+        fun u32(v: Int) { u16(v and 0xFFFF); u16((v shr 16) and 0xFFFF) }
+        fun rec(words: Int, func: Int, vararg params: Int) {
+            u32(words); u16(func); for (prm in params) u16(prm)
+        }
+        // Standard METAHEADER: type 1, 9-word header, version 0x0300 at offset 4.
+        u16(1); u16(9); u16(0x0300); u32(24); u16(0); u32(7); u16(0)
+        // SetWindowExt (cy=100, cx=120), Rectangle (bottom,right,top,left), EOF.
+        rec(5, 0x020C, 100, 120)
+        rec(7, 0x041B, 80, 120, 0, 0)
+        rec(3, 0x0000, 0)
+        return out.toByteArray()
+    }
+
+    private fun renderToPdfText(bytes: ByteArray): Pair<Boolean, String> {
+        val doc = PDDocument()
+        val page = com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle.LETTER)
+        doc.addPage(page)
+        val cs = com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc, page)
+        val drawn = com.treader.pdf.office.MetafileRenderer.draw(cs, doc, bytes, 36f, 700f, 240f, 160f)
+        cs.close()
+        val baos = java.io.ByteArrayOutputStream()
+        doc.save(baos)
+        doc.close()
+        return drawn to pdfContentText(baos.toByteArray())
+    }
+
+    /** Saved PDFs carry Flate-compressed content streams; inflate the page stream for inspection. */
+    private fun pdfContentText(docBytes: ByteArray): String {
+        val latin = String(docBytes, Charsets.ISO_8859_1)
+        var searchFrom = 0
+        while (true) {
+            val at = latin.indexOf("stream", searchFrom)
+            if (at < 0) return latin
+            val after = at + "stream".length
+            val eolLen = when {
+                latin.startsWith("\r\n", after) -> 2
+                latin.startsWith("\n", after) || latin.startsWith("\r", after) -> 1
+                else -> -1
+            }
+            val isEndKeyword = at >= 3 && latin.substring(at - 3, at) == "end"
+            if (eolLen > 0 && !isEndKeyword) {
+                val dataStart = after + eolLen
+                val end = latin.indexOf("endstream", dataStart)
+                if (end < 0) return latin
+                var dataEnd = end
+                if (dataEnd > dataStart && latin[dataEnd - 1] == '\n') dataEnd--
+                if (dataEnd > dataStart && latin[dataEnd - 1] == '\r') dataEnd--
+                val compressed = docBytes.copyOfRange(dataStart, dataEnd)
+                return try {
+                    val inflater = java.util.zip.Inflater()
+                    inflater.setInput(compressed)
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    while (!inflater.finished()) {
+                        val n = inflater.inflate(buf)
+                        if (n == 0) break
+                        out.write(buf, 0, n)
+                    }
+                    inflater.end()
+                    String(out.toByteArray(), Charsets.ISO_8859_1)
+                } catch (_: Exception) {
+                    latin
+                }
+            }
+            searchFrom = after
+        }
+    }
+
+    @Test
+    fun emfRectangleRendersToPdf() {
+        val bytes = emfSample()
+        assertEquals(
+            com.treader.pdf.office.MetafileRenderer.Kind.EMF,
+            com.treader.pdf.office.MetafileRenderer.detect(bytes)
+        )
+        val (drawn, pdf) = renderToPdfText(bytes)
+        assertTrue("emf drawn", drawn)
+        assertTrue("moveto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+    }
+
+    @Test
+    fun wmfRectangleRendersToPdf() {
+        val bytes = wmfSample()
+        // Standard (non-placeable) WMF: the version word lives at offset 4.
+        assertEquals(
+            com.treader.pdf.office.MetafileRenderer.Kind.WMF,
+            com.treader.pdf.office.MetafileRenderer.detect(bytes)
+        )
+        val (drawn, pdf) = renderToPdfText(bytes)
+        assertTrue("wmf drawn", drawn)
+        assertTrue("moveto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+m\b""").containsMatchIn(pdf))
+        assertTrue("lineto emitted; content: " + pdf.take(300), Regex("""-?\d+\.?\d*\s+-?\d+\.?\d*\s+l\b""").containsMatchIn(pdf))
+    }
+
+    @Test
+    fun placeableWmfHeaderBounds() {
+        val b = ByteArray(22)
+        b[0] = 0xCD.toByte(); b[1] = 0xD7.toByte(); b[2] = 0xC6.toByte(); b[3] = 0x9A.toByte()
+        fun i16(off: Int, v: Int) {
+            b[off] = (v and 0xFF).toByte(); b[off + 1] = ((v shr 8) and 0xFF).toByte()
+        }
+        i16(6, 999) // inch decoy -- not part of the bounding box
+        i16(14, 5); i16(16, 7); i16(18, 105); i16(20, 57) // left, top, right, bottom
+        val bounds = com.treader.pdf.office.MetafileRenderer.headerBounds(
+            b, com.treader.pdf.office.MetafileRenderer.Kind.WMF
+        )
+        assertNotNull(bounds)
+        assertEquals(5f, bounds!![0], 0.001f)
+        assertEquals(7f, bounds[1], 0.001f)
+        assertEquals(105f, bounds[2], 0.001f)
+        assertEquals(57f, bounds[3], 0.001f)
     }
 
     @Test
