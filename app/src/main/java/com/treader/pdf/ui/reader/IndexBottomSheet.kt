@@ -142,8 +142,8 @@ class IndexBottomSheet : BottomSheetDialogFragment() {
             // Granular updates instead of notifyDataSetChanged(): preserves scroll
             // position and avoids rebinding every row on a TOC expand/tab switch.
             val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-                override fun getOldSize(): Int = old.size
-                override fun getNewSize(): Int = next.size
+                override fun getOldListSize(): Int = old.size
+                override fun getNewListSize(): Int = next.size
                 override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean {
                     val o = old[oldPos]
                     val n = next[newPos]

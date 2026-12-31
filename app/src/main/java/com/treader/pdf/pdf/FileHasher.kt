@@ -2,10 +2,10 @@ package com.treader.pdf.pdf
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.treader.pdf.TLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 

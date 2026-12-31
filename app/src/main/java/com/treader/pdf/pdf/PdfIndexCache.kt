@@ -76,8 +76,9 @@ object PdfIndexCache {
             // in progress) over the main file, oldest first. Stop at a coverage gap:
             // merging a later segment would claim pages past the gap as indexed and
             // those pages would never be built on resume.
-            var mergedWords: HashMap<Int, List<WordToken>>? = null
-            var mergedLinks: HashMap<Int, List<PageLink>>? = null
+            val mergedWords = HashMap(result?.wordsByPage ?: emptyMap())
+            val mergedLinks = HashMap(result?.links ?: emptyMap())
+            var mergedAny = false
             var mergedThrough = result?.indexedThrough ?: -1
             var mergedPageCount = result?.pageCount ?: 0
             var mergedToc = result?.tocTree
@@ -86,12 +87,9 @@ object PdfIndexCache {
                     val root = JSONObject(seg.readText(Charsets.UTF_8))
                     val fromPage = root.optInt("fromPage", -1)
                     if (fromPage > mergedThrough + 1) break
-                    if (mergedWords == null) {
-                        mergedWords = HashMap(result?.wordsByPage ?: emptyMap())
-                        mergedLinks = HashMap(result?.links ?: emptyMap())
-                    }
                     mergedWords.putAll(parseWords(root.optJSONObject("words")))
                     mergedLinks.putAll(parseLinks(root.optJSONObject("links")))
+                    mergedAny = true
                     val t = root.optInt("indexedThrough", -1)
                     if (t > mergedThrough) mergedThrough = t
                     val pc = root.optInt("pageCount", 0)
@@ -107,10 +105,10 @@ object PdfIndexCache {
                     break
                 }
             }
-            if (mergedWords != null) {
+            if (mergedAny) {
                 CachedPdfIndex(
                     mergedPageCount, mergedToc ?: emptyList(),
-                    mergedLinks ?: emptyMap(), mergedWords, mergedThrough
+                    mergedLinks, mergedWords, mergedThrough
                 )
             } else {
                 result
