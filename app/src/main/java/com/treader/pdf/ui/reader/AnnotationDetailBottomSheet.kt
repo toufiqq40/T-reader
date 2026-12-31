@@ -41,12 +41,7 @@ class AnnotationDetailBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
 
     private var currentId: Long = -1L
-    private val highlightPalette = listOf(
-        "#FFEA00" to "Yellow",
-        "#00E676" to "Green",
-        "#FF4081" to "Pink",
-        "#00B0FF" to "Blue"
-    )
+    private val highlightPalette = HighlightColors.PALETTE
     private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {

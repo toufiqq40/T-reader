@@ -111,10 +111,11 @@ class ReaderLogicTest {
         top: Float,
         snippet: String = "some words",
         createdAt: Long = 1_000L,
-        sticky: Boolean = false
+        sticky: Boolean = false,
+        pageIndex: Int = 0
     ) = AnnotationEntity(
         fileHash = "hash",
-        pageIndex = 0,
+        pageIndex = pageIndex,
         left = 0.10f,
         top = top,
         right = 0.60f,
@@ -167,6 +168,18 @@ class ReaderLogicTest {
         val groups = TextSelection.groupHighlights(rows)
         assertEquals(3, groups.size)
         assertTrue(groups[1][0].isStickyNote)
+    }
+
+    @Test
+    fun crossPageHighlightIsSlicedPerPage() {
+        val rows = listOf(
+            ann(id = 1, top = 0.90f, pageIndex = 0, createdAt = 5_000L),
+            ann(id = 2, top = 0.05f, pageIndex = 1, createdAt = 5_000L)
+        )
+        assertEquals(1, TextSelection.groupHighlights(rows).size)
+        val byPage = TextSelection.highlightGroupsByPage(rows)
+        assertEquals(listOf(1L), byPage[0]?.single()?.map { it.id })
+        assertEquals(listOf(2L), byPage[1]?.single()?.map { it.id })
     }
 
     @Test

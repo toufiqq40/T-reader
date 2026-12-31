@@ -181,7 +181,8 @@ class PdfRenderEngine(
                     }
                 } else 1.294f
                 PdfRenderEngine(pfd, renderer, firstAspect)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Throwable (not just Exception): an OOM mid-open must not leak the fd.
                 pfd.close()
                 throw e
             }

@@ -8,7 +8,6 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -373,11 +372,21 @@ class ViewSpring(private val view: View) {
     }
 }
 
-private val sharedSprings = WeakHashMap<View, ViewSpring>()
+/**
+ * Tag key for the per-view [ViewSpring]. A view tag (rather than a
+ * WeakHashMap<View, ViewSpring>) is used because ViewSpring strongly references
+ * its view: as a map value it would keep the map's key alive forever, defeating
+ * the weak keys. The tag lives and dies with the view itself.
+ */
+private val SpringTagId: Int = View.generateViewId()
 
 /** The shared [ViewSpring] for this view (one per view, dies with it). Main-thread only. */
-fun View.spring(): ViewSpring =
-    sharedSprings.getOrPut(this) { ViewSpring(this) }
+fun View.spring(): ViewSpring {
+    (getTag(SpringTagId) as? ViewSpring)?.let { return it }
+    val created = ViewSpring(this)
+    setTag(SpringTagId, created)
+    return created
+}
 
 /** Springy scale+fade entrance for this view (see [ViewSpring.popIn]). */
 fun View.popIn(fromScale: Float = 0.85f) {

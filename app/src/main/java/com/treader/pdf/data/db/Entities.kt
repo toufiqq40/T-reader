@@ -29,7 +29,9 @@ data class PdfDocumentEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("fileHash")]
+    // Unique (fileHash, pageIndex): a page can hold at most one bookmark. The composite
+    // index also serves fileHash lookups (leftmost prefix), replacing the old plain index.
+    indices = [Index(value = ["fileHash", "pageIndex"], unique = true, name = "index_bookmarks_fileHash_pageIndex")]
 )
 data class BookmarkEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

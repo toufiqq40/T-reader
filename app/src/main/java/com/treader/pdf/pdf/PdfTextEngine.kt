@@ -26,6 +26,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.P
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitWidthDestination
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageXYZDestination
 import java.io.IOException
+import java.util.Locale
 
 data class TocNode(
     val title: String,
@@ -91,6 +92,14 @@ class PdfTextEngine(
         synchronized(wordCache) { HashMap(wordCache) }
 
     fun allLinks(): Map<Int, List<PageLink>> = HashMap(linkCache)
+
+    /** Words for one page range only — lets the cache persist incremental segments
+     *  without snapshot-copying (and re-serializing) the whole index each checkpoint. */
+    fun wordsInRange(fromPage: Int, throughPage: Int): Map<Int, List<WordToken>> =
+        synchronized(wordCache) { wordCache.filterKeys { it in fromPage..throughPage } }
+
+    fun linksInRange(fromPage: Int, throughPage: Int): Map<Int, List<PageLink>> =
+        linkCache.filterKeys { it in fromPage..throughPage }
 
     suspend fun getLinksForPage(pageIndex: Int): List<PageLink> = withContext(Dispatchers.IO) {
         linkCache[pageIndex]?.let { return@withContext it }
@@ -317,7 +326,7 @@ class PdfTextEngine(
 
     /** Fast word-cache search (works immediately from cached JSON without loading PDFBox!). */
     suspend fun search(query: String): List<SearchMatch> = withContext(Dispatchers.IO) {
-        val needle = normalizeLigatures(query).trim().lowercase()
+        val needle = normalizeLigatures(query).trim().lowercase(Locale.ROOT)
         if (needle.isEmpty()) return@withContext emptyList()
         val matches = mutableListOf<SearchMatch>()
         val total = pageCount
@@ -325,15 +334,21 @@ class PdfTextEngine(
         for (pageIdx in 0 until total) {
             val words = getWordsForPage(pageIdx)
             if (words.isEmpty()) continue
-            val sb = StringBuilder()
-            val ranges = ArrayList<Pair<Int, Int>>(words.size)
-            for (w in words) {
-                val start = sb.length
-                sb.append(normalizeLigatures(w.text))
-                ranges.add(start to sb.length)
+            // One builder pass, lowercased per word: the old code built the page
+            // text, then allocated a second full lowercase copy of it. Word
+            // boundaries are kept in flat arrays so a match maps back to its
+            // words with a binary search instead of scanning every word.
+            val capacity = words.sumOf { it.text.length + 1 }
+            val sb = StringBuilder(capacity)
+            val starts = IntArray(words.size)
+            val ends = IntArray(words.size)
+            for (i in words.indices) {
+                starts[i] = sb.length
+                sb.append(normalizeLigatures(words[i].text).lowercase(Locale.ROOT))
+                ends[i] = sb.length
                 sb.append(' ')
             }
-            val lower = sb.toString().lowercase()
+            val lower = sb.toString()
             var pos = 0
             while (true) {
                 val found = lower.indexOf(needle, pos)
@@ -344,14 +359,26 @@ class PdfTextEngine(
                 var snippetEnd = words.lastIndex
                 var firstWord = -1
                 var lastWord = -1
-                for (i in ranges.indices) {
-                    val (ws, we) = ranges[i]
-                    if (we > found && ws < end) {
-                        if (firstWord < 0) firstWord = i
-                        lastWord = i
-                        val r = words[i].rect
-                        if (union == null) union = RectF(r) else union.union(r)
+                // First word whose end is past the match start (ends are monotonic),
+                // then only the overlapping words — not a scan of the whole page.
+                var lo = 0
+                var hi = ends.lastIndex
+                var firstCandidate = ends.size
+                while (lo <= hi) {
+                    val mid = (lo + hi) / 2
+                    if (ends[mid] > found) {
+                        firstCandidate = mid
+                        hi = mid - 1
+                    } else {
+                        lo = mid + 1
                     }
+                }
+                for (i in firstCandidate until words.size) {
+                    if (starts[i] >= end) break
+                    if (firstWord < 0) firstWord = i
+                    lastWord = i
+                    val r = words[i].rect
+                    if (union == null) union = RectF(r) else union.union(r)
                 }
                 if (union != null && firstWord >= 0) {
                     snippetStart = (firstWord - 3).coerceAtLeast(0)

@@ -10,7 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 
 /**
  * Converts DOCX/PPTX documents to cached PDFs (keyed by the original file's
@@ -73,7 +76,14 @@ object OfficeConverter {
         val kind = kindOf(input) ?: return null
         return withContext(Dispatchers.IO) {
             runCatching { PDFBoxResourceLoader.init(context) }
-            val bytes = runCatching { input.readBytes() }.getOrNull() ?: return@withContext null
+            val bytes = try {
+                input.inputStream().use { stream -> readCappedBytes(stream, MAX_INPUT_BYTES) }
+            } catch (e: Exception) {
+                TLog.w("OfficeConverter", "input read failed", e)
+                return@withContext null
+            } catch (_: OutOfMemoryError) {
+                return@withContext null
+            }
             if (convertBytes(kind, bytes, output)) output else null
         }
     }
@@ -95,6 +105,8 @@ object OfficeConverter {
                         collectDocxMedia(parsed.blocks, wanted)
                         collectDocxMedia(parsed.headerBlocks, wanted)
                         collectDocxMedia(parsed.footerBlocks, wanted)
+                        collectDocxMedia(parsed.firstHeaderBlocks, wanted)
+                        collectDocxMedia(parsed.firstFooterBlocks, wanted)
                         val media = OfficeParsers.readZipEntries(ByteArrayInputStream(input), wanted)
                         OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
                     }
@@ -131,6 +143,23 @@ object OfficeConverter {
         return uri.lastPathSegment
     }
 
+    private const val MAX_INPUT_BYTES = 512L * 1024 * 1024
+
+    /** Bounded read: an absurdly large input fails the conversion instead of OOMing. */
+    private fun readCappedBytes(stream: InputStream, capBytes: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            val n = stream.read(buffer)
+            if (n == -1) break
+            total += n
+            if (total > capBytes) throw IOException("Input exceeds size limit")
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
     fun convertedPdfFile(context: Context, fileHash: String): File {
         val dir = File(context.cacheDir, "converted").apply { mkdirs() }
         return File(dir, "$fileHash.pdf")
@@ -158,7 +187,8 @@ object OfficeConverter {
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 OfficeParsers.readZipEntries(stream, wanted)
             } ?: emptyMap()
-        }.getOrDefault(emptyMap())
+        }.onFailure { e -> TLog.w("OfficeConverter", "media extraction failed", e) }
+            .getOrDefault(emptyMap())
     }
 
     private fun collectDocxMedia(blocks: List<DocBlock>, out: MutableSet<String>) {
@@ -230,6 +260,8 @@ object OfficeConverter {
                             collectDocxMedia(parsed.blocks, wanted)
                             collectDocxMedia(parsed.headerBlocks, wanted)
                             collectDocxMedia(parsed.footerBlocks, wanted)
+                            collectDocxMedia(parsed.firstHeaderBlocks, wanted)
+                            collectDocxMedia(parsed.firstFooterBlocks, wanted)
                             val media = extractMedia(context, uri, wanted)
                             OfficePdfWriter.writeDocx(document, parsed.copy(media = media))
                         }
@@ -247,7 +279,8 @@ object OfficeConverter {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 tmp.delete()
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                TLog.w("OfficeConverter", "conversion failed", e)
                 tmp.delete()
                 return@withContext null
             } catch (_: OutOfMemoryError) {
@@ -266,7 +299,8 @@ object OfficeConverter {
             target.takeIf { isValidPdf(it) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            TLog.w("OfficeConverter", "convertToFile failed", e)
             null
         } catch (_: OutOfMemoryError) {
             null

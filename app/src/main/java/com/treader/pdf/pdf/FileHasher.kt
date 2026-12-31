@@ -2,10 +2,10 @@ package com.treader.pdf.pdf
 
 import android.content.Context
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.treader.pdf.TLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 
@@ -33,10 +33,13 @@ object FileHasher {
                     }
                 } else {
                     try {
-                        // NOTE: intentionally NOT use{}d — this stream wraps the
-                        // ParcelFileDescriptor's shared fd; closing it here could close a
-                        // reused fd number. pfd.use{} owns the descriptor.
-                        FileInputStream(it.fileDescriptor).let { fis ->
+                        // Read through a dup()'d descriptor wrapped in an
+                        // AutoCloseInputStream: closing the stream closes OUR dup
+                        // exactly once. Wrapping the original PFD's fd in a plain
+                        // FileInputStream is a hazard either way: closing it could
+                        // close a reused fd number, and leaving it unclosed lets the
+                        // finalizer close that number at an arbitrary later time.
+                        ParcelFileDescriptor.AutoCloseInputStream(it.dup()).use { fis ->
                             val channel = fis.channel
                             val buf = ByteBuffer.allocate(SAMPLE_SIZE)
                             // A single channel.read() is NOT guaranteed to fill the buffer;

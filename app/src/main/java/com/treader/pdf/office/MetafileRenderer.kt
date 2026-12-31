@@ -614,28 +614,6 @@ internal object MetafileRenderer {
 
         // -------------------------------------------------------- text
 
-        private fun fontFor(bold: Boolean, italic: Boolean, family: String?): PDType1Font =
-            when (family) {
-                "serif" -> when {
-                    bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
-                    bold -> PDType1Font.TIMES_BOLD
-                    italic -> PDType1Font.TIMES_ITALIC
-                    else -> PDType1Font.TIMES_ROMAN
-                }
-                "mono" -> when {
-                    bold && italic -> PDType1Font.COURIER_BOLD_OBLIQUE
-                    bold -> PDType1Font.COURIER_BOLD
-                    italic -> PDType1Font.COURIER_OBLIQUE
-                    else -> PDType1Font.COURIER
-                }
-                else -> when {
-                    bold && italic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
-                    bold -> PDType1Font.HELVETICA_BOLD
-                    italic -> PDType1Font.HELVETICA_OBLIQUE
-                    else -> PDType1Font.HELVETICA
-                }
-            }
-
         private fun familyGuess(face: String): String? {
             val f = face.lowercase()
             return when {
@@ -661,7 +639,7 @@ internal object MetafileRenderer {
             val m = ctmOf(state)
             val sizePt = abs(font.height) * m.scaleY()
             if (sizePt <= 0f) return
-            val pdFont = fontFor(font.weight >= 600, font.italic, familyGuess(font.face))
+            val pdFont = OfficePdfWriter.fontFor(font.weight >= 600, font.italic, familyGuess(font.face))
             val textW = measureText(clean, pdFont, sizePt)
             val lx = m.mapX(x, y)
             val ly = m.mapY(x, y)

@@ -347,7 +347,8 @@ object OfficePdfWriter {
 
     // ------------------------------------------------------------------ fonts / measuring
 
-    private fun fontFor(bold: Boolean, italic: Boolean, family: String? = null): PDType1Font =
+    /** Shared standard-14 font picker (also used by [MetafileRenderer]). */
+    internal fun fontFor(bold: Boolean, italic: Boolean, family: String? = null): PDType1Font =
         when (family) {
             "serif" -> when {
                 bold && italic -> PDType1Font.TIMES_BOLD_ITALIC
@@ -465,11 +466,23 @@ object OfficePdfWriter {
     private fun splitLongWord(tok: Tok, availWidth: Float): List<Tok> {
         val chunks = ArrayList<Tok>()
         var remaining = tok.text
+        // Binary-search the widest fitting prefix (text width grows monotonically
+        // with length): the old one-char-at-a-time scan re-measured (and re-copied)
+        // the whole remaining token per character — O(n^2) on pathological
+        // whitespace-free tokens like base64 blobs or long URLs.
         while (remaining.length > 1 && tokWidth(tok.copy(text = remaining)) > availWidth) {
-            var cut = remaining.length
-            while (cut > 1 && tokWidth(tok.copy(text = remaining.substring(0, cut))) > availWidth) cut--
-            chunks.add(tok.copy(text = remaining.substring(0, cut)))
-            remaining = remaining.substring(cut)
+            var lo = 1
+            var hi = remaining.length
+            while (lo < hi) {
+                val mid = (lo + hi + 1) / 2
+                if (tokWidth(tok.copy(text = remaining.substring(0, mid))) <= availWidth) {
+                    lo = mid
+                } else {
+                    hi = mid - 1
+                }
+            }
+            chunks.add(tok.copy(text = remaining.substring(0, lo)))
+            remaining = remaining.substring(lo)
         }
         if (remaining.isNotEmpty()) chunks.add(tok.copy(text = remaining))
         if (chunks.isEmpty()) chunks.add(tok)
@@ -1828,6 +1841,11 @@ object OfficePdfWriter {
         private val bookmarkDests = HashMap<String, Pair<PDPage, Float>>()
         private val pendingInternalLinks = ArrayList<PendingLink>()
 
+        /** Wrapped lines for static (no {PAGE} field) headers/footers, built once and
+         *  reused on every page instead of re-tokenized/re-measured per page. */
+        private val headerFooterCache =
+            HashMap<Pair<Boolean, Boolean>, Pair<List<Pair<DocBlock, List<Line>?>>, Float>>()
+
         private data class PendingLink(val page: PDPage, val link: PptxLink)
 
         private val bottomLimit get() = model.pageHeightPt - model.marginBottomPt
@@ -1956,6 +1974,15 @@ object OfficePdfWriter {
             val stream = cs ?: return
             if (pages.isEmpty()) return
             val pageNum = pages.size
+            fun subst(para: DocParagraph): DocParagraph = para.copy(
+                runs = para.runs.map { run ->
+                    run.copy(
+                        text = run.text
+                            .replace("{PAGE}", pageNum.toString())
+                            .replace("{NUMPAGES}", "")
+                    )
+                }
+            )
             // Different first page (titlePg): page 1 uses its own header/footer when set.
             val blocks = when {
                 isHeader && pageNum == 1 && model.firstHeaderBlocks.isNotEmpty() ->
@@ -1966,42 +1993,28 @@ object OfficePdfWriter {
                 else -> model.footerBlocks
             }
             if (blocks.isEmpty()) return
-            fun subst(para: DocParagraph): DocParagraph = para.copy(
-                runs = para.runs.map { run ->
-                    run.copy(
-                        text = run.text
-                            .replace("{PAGE}", pageNum.toString())
-                            .replace("{NUMPAGES}", "")
-                    )
-                }
-            )
-            val prepared = ArrayList<Pair<DocBlock, List<Line>?>>()
-            var totalH = 0f
-            for (block in blocks) {
+            fun hasPageField(paras: List<DocParagraph>): Boolean =
+                paras.any { para -> para.runs.any { run ->
+                    run.text.contains("{PAGE}") || run.text.contains("{NUMPAGES}")
+                } }
+            val hasPageField = blocks.any { block ->
                 when (block) {
-                    is DocBlock.Para -> {
-                        val para = subst(block.paragraph)
-                        val (ds, db) = docxDefaults(para)
-                        val lines = buildLines(para, contentWidth - effIndent(para), ds, db)
-                        prepared.add(block to lines)
-                        totalH += para.spaceBeforePt +
-                            lines.sumOf { it.height.toDouble() }.toFloat() + para.spaceAfterPt
-                    }
-                    is DocBlock.Shape -> {
-                        val lines = block.paragraphs.flatMap { para ->
-                            val (ds, db) = docxDefaults(para)
-                            buildLines(subst(para), contentWidth, ds, db)
-                        }
-                        prepared.add(block to lines)
-                        totalH += lines.sumOf { it.height.toDouble() }.toFloat()
-                    }
-                    is DocBlock.Image -> {
-                        prepared.add(block to null)
-                        totalH += 40f
-                    }
-                    else -> prepared.add(block to null)
+                    is DocBlock.Para -> hasPageField(listOf(block.paragraph))
+                    is DocBlock.Shape -> hasPageField(block.paragraphs)
+                    else -> false
                 }
             }
+            // Static headers/footers wrap identically on every page: build once.
+            // A {PAGE} field changes per page, so those rebuild with the real number
+            // (caching by digit count would stamp every page with the dummy number).
+            val (prepared, totalH) = if (hasPageField) {
+                buildHeaderFooterLayout(blocks, pageNum.toString())
+            } else {
+                headerFooterCache.getOrPut(isHeader to (pageNum == 1)) {
+                    buildHeaderFooterLayout(blocks, "1")
+                }
+            }
+            if (prepared.isEmpty()) return
             var y = if (isHeader) {
                 model.headerDistancePt.coerceIn(0f, model.marginTopPt)
             } else {
@@ -2054,6 +2067,50 @@ object OfficePdfWriter {
                 }
             }
             if (isHeader && y > cursorTop) cursorTop = y
+        }
+
+        /** Builds the (blocks, wrapped lines) + total height for one header/footer variant. */
+        private fun buildHeaderFooterLayout(
+            blocks: List<DocBlock>,
+            pageNumText: String
+        ): Pair<List<Pair<DocBlock, List<Line>?>>, Float> {
+            fun subst(para: DocParagraph): DocParagraph = para.copy(
+                runs = para.runs.map { run ->
+                    run.copy(
+                        text = run.text
+                            .replace("{PAGE}", pageNumText)
+                            .replace("{NUMPAGES}", "")
+                    )
+                }
+            )
+            val prepared = ArrayList<Pair<DocBlock, List<Line>?>>()
+            var totalH = 0f
+            for (block in blocks) {
+                when (block) {
+                    is DocBlock.Para -> {
+                        val para = subst(block.paragraph)
+                        val (ds, db) = docxDefaults(para)
+                        val lines = buildLines(para, contentWidth - effIndent(para), ds, db)
+                        prepared.add(block to lines)
+                        totalH += para.spaceBeforePt +
+                            lines.sumOf { it.height.toDouble() }.toFloat() + para.spaceAfterPt
+                    }
+                    is DocBlock.Shape -> {
+                        val lines = block.paragraphs.flatMap { para ->
+                            val (ds, db) = docxDefaults(para)
+                            buildLines(subst(para), contentWidth, ds, db)
+                        }
+                        prepared.add(block to lines)
+                        totalH += lines.sumOf { it.height.toDouble() }.toFloat()
+                    }
+                    is DocBlock.Image -> {
+                        prepared.add(block to null)
+                        totalH += 40f
+                    }
+                    else -> prepared.add(block to null)
+                }
+            }
+            return prepared to totalH
         }
 
         /** Typesets collected footnotes at the page foot with the usual separator rule. */
