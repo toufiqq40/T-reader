@@ -1,10 +1,14 @@
 package com.treader.pdf
 
+import android.graphics.RectF
 import com.treader.pdf.data.db.AnnotationEntity
+import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.RenderSizing
+import com.treader.pdf.pdf.WordToken
 import com.treader.pdf.ui.reader.TextSelection
 import com.treader.pdf.ui.reader.ZoomLayout
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -189,5 +193,42 @@ class ReaderLogicTest {
             ann(id = 2, top = 0.125f, snippet = "beta", createdAt = 5_010L)
         )
         assertEquals(2, TextSelection.groupHighlights(rows).size)
+    }
+
+    // ---------- PdfTextEngine.search over a document-less (preloaded) engine ----------
+
+    private fun word(text: String) = WordToken(text, RectF(0f, 0f, 0.1f, 0.1f))
+
+    @Test
+    fun searchMatchesPhraseAcrossWordsAndLigatures() {
+        val engine = PdfTextEngine(
+            cachedPageCount = 2,
+            preloadedWords = mapOf(
+                0 to listOf(word("Hello"), word("brave"), word("new"), word("world")),
+                1 to listOf(word("o\uFB03ce"), word("notes"))
+            )
+        )
+        val phrase = runBlocking { engine.search("BRAVE NEW") }
+        assertEquals(1, phrase.size)
+        assertEquals(0, phrase[0].pageIndex)
+        assertTrue(phrase[0].snippet.contains("brave new"))
+
+        val ligature = runBlocking { engine.search("office") }
+        assertEquals(1, ligature.size)
+        assertEquals(1, ligature[0].pageIndex)
+    }
+
+    @Test
+    fun searchReflectsPreloadedWordReplacement() {
+        // The per-page search-text cache is keyed by list identity: preload()
+        // swapping in a new word list must invalidate the cached text.
+        val engine = PdfTextEngine(
+            cachedPageCount = 1,
+            preloadedWords = mapOf(0 to listOf(word("alpha")))
+        )
+        assertEquals(1, runBlocking { engine.search("alpha") }.size)
+        engine.preload(mapOf(0 to listOf(word("beta"))), emptyMap(), 0)
+        assertEquals(0, runBlocking { engine.search("alpha") }.size)
+        assertEquals(1, runBlocking { engine.search("beta") }.size)
     }
 }

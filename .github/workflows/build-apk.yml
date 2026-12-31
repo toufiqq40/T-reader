@@ -41,8 +41,36 @@ jobs:
           fi
           exit "$status"
 
+      - name: Lint
+        run: |
+          set +e
+          set -o pipefail
+          gradle lintDebug --no-daemon 2>&1 | tee "$RUNNER_TEMP/lint.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ] && [ -f app/build/reports/lint-results-debug.txt ]; then
+            grep -E ": Error:" app/build/reports/lint-results-debug.txt | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Build release APK (verifies R8/ProGuard rules)
+        run: |
+          set +e
+          set -o pipefail
+          gradle assembleRelease --no-daemon 2>&1 | tee "$RUNNER_TEMP/release.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            { grep -E "ERROR:|error:|Missing class|What went wrong|FAILED" "$RUNNER_TEMP/release.log" | head -n 30; } | while IFS= read -r line; do
+              echo "::error::$line"
+            done || true
+          fi
+          exit "$status"
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

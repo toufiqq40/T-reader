@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.TReader" parent="Theme.Material3.DayNight.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- windowLightNavigationBar is API 27+; minSdk is 26, where it is ignored. -->
+    <style name="Theme.TReader" parent="Theme.Material3.DayNight.NoActionBar" tools:targetApi="27">
         <item name="colorPrimary">@color/accent_blue</item>
         <item name="colorOnPrimary">@color/black</item>
         <item name="colorSurface">@color/bg_chrome</item>

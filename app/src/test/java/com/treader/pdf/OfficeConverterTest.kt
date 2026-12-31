@@ -637,6 +637,25 @@ class OfficeConverterTest {
     }
 
     @Test
+    fun oversizedZipEntryIsSkippedAndLaterEntriesStillRead() {
+        // 33 MB of zeros deflates to almost nothing but inflates past the 32 MB
+        // entry cap: the streaming capped read must drop it (without retaining
+        // it) and still reach the following entry.
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { zip ->
+            zip.putNextEntry(ZipEntry("big.xml"))
+            zip.write(ByteArray(33 * 1024 * 1024))
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("small.xml"))
+            zip.write("<x/>".toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+        val entries = OfficeParsers.readZipXml(ByteArrayInputStream(baos.toByteArray()))
+        assertTrue("oversized entry skipped", !entries.containsKey("big.xml"))
+        assertEquals("<x/>", entries["small.xml"]?.let { String(it, Charsets.UTF_8) })
+    }
+
+    @Test
     fun kindOfDetectsByExtension() {
         assertEquals(OfficeKind.PPTX, OfficeConverter.kindOf(File("deck.PPTX")))
         assertEquals(OfficeKind.DOCX, OfficeConverter.kindOf(File("notes.docx")))
