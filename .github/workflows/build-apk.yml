@@ -41,8 +41,14 @@ jobs:
           fi
           exit "$status"
 
+      - name: Lint
+        run: gradle lintDebug --no-daemon
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Build release APK (verifies R8/ProGuard rules)
+        run: gradle assembleRelease --no-daemon
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

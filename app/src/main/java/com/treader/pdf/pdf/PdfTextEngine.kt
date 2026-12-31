@@ -158,6 +158,45 @@ class PdfTextEngine(
     }
     private val wordCache = HashMap<Int, List<WordToken>>(preloadedWords)
 
+    /** Lowercased page text + word boundaries for [search], cached per page list
+     *  instance so repeat queries don't rebuild/lowercase every page again.
+     *  Identity-keyed: preload/build replaces the list instance, invalidating it. */
+    private class SearchText(
+        val words: List<WordToken>,
+        val text: String,
+        val starts: IntArray,
+        val ends: IntArray
+    )
+
+    private val searchTextCache = ConcurrentHashMap<Int, SearchText>()
+    private var searchTextChars = 0 // guarded by synchronized(searchTextCache)
+
+    private fun searchTextFor(pageIndex: Int, words: List<WordToken>): SearchText {
+        searchTextCache[pageIndex]?.let { if (it.words === words) return it }
+        val capacity = words.sumOf { it.text.length + 1 }
+        val sb = StringBuilder(capacity)
+        val starts = IntArray(words.size)
+        val ends = IntArray(words.size)
+        for (i in words.indices) {
+            starts[i] = sb.length
+            sb.append(normalizeLigatures(words[i].text).lowercase(Locale.ROOT))
+            ends[i] = sb.length
+            sb.append(' ')
+        }
+        val built = SearchText(words, sb.toString(), starts, ends)
+        synchronized(searchTextCache) {
+            val replaced = searchTextCache.put(pageIndex, built)
+            searchTextChars += built.text.length - (replaced?.text?.length ?: 0)
+            if (searchTextChars > MAX_SEARCH_CACHE_CHARS) {
+                // Bound memory on huge books: drop everything and keep only this page.
+                searchTextCache.clear()
+                searchTextCache[pageIndex] = built
+                searchTextChars = built.text.length
+            }
+        }
+        return built
+    }
+
     /** Highest page index fully indexed (words + links), or -1 when nothing is indexed.
      *  Persisted with the index cache so a session closed mid-build resumes there
      *  instead of restarting from zero. */
@@ -334,21 +373,12 @@ class PdfTextEngine(
         for (pageIdx in 0 until total) {
             val words = getWordsForPage(pageIdx)
             if (words.isEmpty()) continue
-            // One builder pass, lowercased per word: the old code built the page
-            // text, then allocated a second full lowercase copy of it. Word
-            // boundaries are kept in flat arrays so a match maps back to its
-            // words with a binary search instead of scanning every word.
-            val capacity = words.sumOf { it.text.length + 1 }
-            val sb = StringBuilder(capacity)
-            val starts = IntArray(words.size)
-            val ends = IntArray(words.size)
-            for (i in words.indices) {
-                starts[i] = sb.length
-                sb.append(normalizeLigatures(words[i].text).lowercase(Locale.ROOT))
-                ends[i] = sb.length
-                sb.append(' ')
-            }
-            val lower = sb.toString()
+            // Lowercased page text + word boundaries, cached per page (see
+            // searchTextFor): repeat queries skip the rebuild entirely.
+            val searchText = searchTextFor(pageIdx, words)
+            val starts = searchText.starts
+            val ends = searchText.ends
+            val lower = searchText.text
             var pos = 0
             while (true) {
                 val found = lower.indexOf(needle, pos)
@@ -429,6 +459,9 @@ class PdfTextEngine(
     }
 
     companion object {
+        /** Cap on total cached search-text characters (~16 MB of UTF-16). */
+        private const val MAX_SEARCH_CACHE_CHARS = 8 * 1024 * 1024
+
         @Volatile
         private var pdfBoxInitialized = false
 

@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
 import android.net.Uri
+import com.treader.pdf.TLog
 import com.tom_roush.pdfbox.cos.COSArray
 import com.tom_roush.pdfbox.cos.COSBase
 import com.tom_roush.pdfbox.cos.COSName
@@ -310,7 +311,8 @@ class PdfAnnotationRenderer(context: Context, uri: Uri) {
                         refreshFieldAppearances(it)
                     }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            TLog.w("PdfAnnotationRenderer", "document load failed", e)
             null
         }
     }

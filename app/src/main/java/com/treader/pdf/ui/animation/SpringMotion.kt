@@ -378,7 +378,7 @@ class ViewSpring(private val view: View) {
  * its view: as a map value it would keep the map's key alive forever, defeating
  * the weak keys. The tag lives and dies with the view itself.
  */
-private val SpringTagId: Int = View.generateViewId()
+private val SpringTagId: Int by lazy { View.generateViewId() }
 
 /** The shared [ViewSpring] for this view (one per view, dies with it). Main-thread only. */
 fun View.spring(): ViewSpring {

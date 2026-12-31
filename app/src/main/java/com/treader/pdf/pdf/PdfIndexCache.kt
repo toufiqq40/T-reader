@@ -61,16 +61,24 @@ object PdfIndexCache {
         try {
             var result: CachedPdfIndex? = null
             val f = indexFile(context, fileHash)
-            if (f.exists() && f.length() > 10L) {
-                val root = JSONObject(f.readText(Charsets.UTF_8))
-                val pageCount = root.optInt("pageCount", 0)
-                val toc = parseTocArray(root.optJSONArray("toc") ?: JSONArray())
-                result = CachedPdfIndex(
-                    pageCount, toc,
-                    parseLinks(root.optJSONObject("links")),
-                    parseWords(root.optJSONObject("words")),
-                    root.optInt("indexedThrough", pageCount - 1)
-                )
+            try {
+                if (f.exists() && f.length() > 10L) {
+                    val root = JSONObject(f.readText(Charsets.UTF_8))
+                    val pageCount = root.optInt("pageCount", 0)
+                    val toc = parseTocArray(root.optJSONArray("toc") ?: JSONArray())
+                    result = CachedPdfIndex(
+                        pageCount, toc,
+                        parseLinks(root.optJSONObject("links")),
+                        parseWords(root.optJSONObject("words")),
+                        root.optInt("indexedThrough", pageCount - 1)
+                    )
+                }
+            } catch (e: Exception) {
+                // A corrupt main file must not discard salvageable segments below.
+                TLog.w("PdfIndexCache", "main index unreadable; falling back to segments", e)
+                result = null
+            } catch (_: OutOfMemoryError) {
+                result = null
             }
             // Merge incremental checkpoint segments (written while indexing was still
             // in progress) over the main file, oldest first. Stop at a coverage gap:
