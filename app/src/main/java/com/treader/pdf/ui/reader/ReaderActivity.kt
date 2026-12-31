@@ -3,7 +3,6 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
@@ -16,7 +15,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -30,6 +28,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.TLog
+import com.treader.pdf.data.StorageAccess
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
 import com.treader.pdf.databinding.ActivityReaderBinding
@@ -122,8 +121,6 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private lateinit var paletteSpring: ViewSpring
     private lateinit var hintSpring: ViewSpring
     private lateinit var commentBarSpring: ViewSpring
-    private var thumbStripAdapter: ThumbStripAdapter? = null
-    private val thumbWidthPx = 220
     private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
@@ -310,8 +307,17 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         try {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: Exception) {}
-        pdfUri = uri
-        loadPdf(uri)
+        // Ask for All files access so files from Chrome/WhatsApp etc. stay readable
+        // even after the sharing app is closed.
+        StorageAccess.requestAllFilesAccess(this)
+        // Copy the document into the app's own storage: the content-URI grant from
+        // the source app expires when it is closed, which otherwise makes reopening
+        // fail with "Access to this folder expired".
+        lifecycleScope.launch {
+            val stableUri = StorageAccess.materialize(this@ReaderActivity, uri)
+            pdfUri = stableUri
+            loadPdf(stableUri)
+        }
     }
 
     /** Drops everything belonging to the previously open document. */
@@ -662,7 +668,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 if (pos >= 0) {
                     val pageChanged = pos != currentPage
                     currentPage = pos
-                    updatePagePillPosition(pos, false)
+                    // Glide the pill along the scroll offset (continuous) instead of
+                    // snapping to discrete page positions — smoother while flinging.
+                    updatePillDuringScroll(lm, pos)
                     updateBookmarkIcon()
                     if (pageChanged) showPagePill()
                     if (selPageIdx >= 0) positionSelectionBar()
@@ -1321,6 +1329,33 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
     }
 
+    /**
+     * Scroll-driven pill placement: computes the continuous document fraction from
+     * the first visible page and how far it has scrolled into the viewport, so the
+     * pill glides between page positions instead of snapping on every page change.
+     * The displayed number still tracks [pageIndex].
+     */
+    private fun updatePillDuringScroll(lm: LinearLayoutManager, pageIndex: Int) {
+        val total = renderEngine?.pageCount ?: return
+        val pill = binding.tvPagePill
+        val containerH = binding.canvasContainer.height
+        val pillH = pill.height
+        val margin = (pill.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+        if (containerH <= pillH + 2 * margin || total <= 1) return
+
+        val travel = (containerH - pillH - 2 * margin).toFloat()
+        val first = lm.findFirstVisibleItemPosition()
+        val child = first.takeIf { it >= 0 }?.let { lm.findViewByPosition(it) }
+        val frac = if (child != null && child.height > 0) {
+            // Negative top = scrolled into the page; 0 = page top at viewport top.
+            val into = (-child.top.toFloat() / child.height).coerceIn(0f, 1f)
+            ((first + into) / (total - 1)).toFloat()
+        } else {
+            pageIndex.toFloat() / (total - 1).toFloat()
+        }
+        pill.translationY = frac.coerceIn(0f, 1f) * travel
+    }
+
     private fun clearAllModes() {
         if (pendingCommentPos != null) cancelCommentInput()
         if (highlightActive) {
@@ -1523,7 +1558,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             .show()
     }
 
-    // ---- Go-to-page (Adobe-style dialog + thumbnail strip) ----
+    // ---- Go-to-page (Adobe-style dialog) ----
 
     private fun showJumpToPageDialog() {
         val total = renderEngine?.pageCount ?: return
@@ -1531,8 +1566,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val view = layoutInflater.inflate(R.layout.dialog_go_to_page, null)
         val input = view.findViewById<EditText>(R.id.etGoPage)
         view.findViewById<TextView>(R.id.tvGoRange).text = "1 - $total"
-        input.setText((currentPage + 1).toString())
-        input.setSelection(input.text.length)
+        // Leave the box empty: tapping it focuses the field and the number is
+        // already gone, so the user can type the page number directly.
+        input.setText("")
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) input.text?.clear()
+        }
         val dialog = AlertDialog.Builder(this).setView(view).create()
         goDialog = dialog
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -1557,96 +1596,13 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         dialog.setOnDismissListener {
             goDialog = null
-            hideThumbStrip()
             schedulePagePillHide()
         }
-        showThumbStrip(total)
         dialog.show()
         input.post {
             input.requestFocus()
-            input.selectAll()
             showKeyboard(input)
         }
-    }
-
-    /** Slides in the Adobe-style thumbnail rail under the top bar, centred on the page. */
-    private fun showThumbStrip(total: Int) {
-        val rv = binding.rvThumbStrip
-        if (thumbStripAdapter == null || thumbStripAdapter?.pageCount != total) {
-            rv.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-            thumbStripAdapter = ThumbStripAdapter(total)
-            rv.adapter = thumbStripAdapter
-        }
-        rv.visibility = View.VISIBLE
-        rv.post {
-            val lm = rv.layoutManager as? LinearLayoutManager ?: return@post
-            val itemW = (78 * resources.displayMetrics.density).toInt()
-            lm.scrollToPositionWithOffset(currentPage, (rv.width - itemW) / 2)
-        }
-    }
-
-    private fun hideThumbStrip() {
-        binding.rvThumbStrip.visibility = View.GONE
-    }
-
-    /** Lazily rendered page thumbnails for the jump strip; tap a page to jump to it. */
-    private inner class ThumbStripAdapter(val pageCount: Int) :
-        RecyclerView.Adapter<ThumbStripAdapter.Holder>() {
-
-        inner class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
-            var job: Job? = null
-            var page: Int = -1
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val density = parent.resources.displayMetrics.density
-            val iv = ImageView(parent.context).apply {
-                layoutParams = RecyclerView.LayoutParams(
-                    (68 * density).toInt(), (88 * density).toInt()
-                ).apply { marginEnd = (10 * density).toInt() }
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(Color.WHITE)
-                contentDescription = "Page thumbnail"
-            }
-            val holder = Holder(iv)
-            iv.setOnClickListener {
-                val page = holder.page
-                if (page >= 0) {
-                    goDialog?.dismiss() // dismiss listener also hides the strip
-                    jumpToPage(page)
-                    showPagePill()
-                }
-            }
-            return holder
-        }
-
-        override fun getItemCount(): Int = pageCount
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            holder.page = position
-            holder.job?.cancel()
-            holder.iv.setImageBitmap(null)
-            val engine = renderEngine ?: return
-            val cached = engine.getCachedBitmap(position, thumbWidthPx)
-            if (cached != null) {
-                holder.iv.setImageBitmap(cached)
-                return
-            }
-            holder.job = lifecycleScope.launch {
-                try {
-                    val bmp = engine.renderPage(position, thumbWidthPx)
-                    if (holder.page == position) holder.iv.setImageBitmap(bmp)
-                } catch (_: Exception) {
-                    // Leave the blank placeholder; the page still jumps on tap
-                }
-            }
-        }
-
-        override fun onViewRecycled(holder: Holder) {
-            holder.job?.cancel()
-            holder.job = null
-        }
-
     }
 
     private fun toggleCurrentBookmark() {

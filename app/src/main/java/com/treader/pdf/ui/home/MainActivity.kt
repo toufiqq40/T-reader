@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
+import com.treader.pdf.data.StorageAccess
 import com.treader.pdf.data.db.PdfDocumentEntity
 import com.treader.pdf.databinding.ActivityMainBinding
 import com.treader.pdf.office.OfficeConverter
@@ -41,6 +42,9 @@ class MainActivity : AppCompatActivity() {
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             } catch (_: Exception) {}
+            // Ask for All files access so files from Chrome/WhatsApp etc. stay readable
+            // even after the sharing app is closed.
+            StorageAccess.requestAllFilesAccess(this)
             launchReader(uri)
         }
     }

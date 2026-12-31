@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import com.treader.pdf.TReaderApp
+import com.treader.pdf.data.StorageAccess
 import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
 import com.treader.pdf.ui.animation.applyPressSpring
@@ -73,13 +74,24 @@ class SettingsActivity : AppCompatActivity() {
 
         // Tactile press physics on every row.
         listOf(
-            binding.btnBack, binding.rowSetDefault, binding.rowReadingMode,
+            binding.btnBack, binding.rowSetDefault, binding.rowAllFiles, binding.rowReadingMode,
             binding.rowAppTheme, binding.rowExportBackup, binding.rowImportBackup,
             binding.rowClearCache
         ).forEach { it.applyPressSpring(0.98f) }
 
         binding.btnBack.setOnClickListener { finish() }
         refreshLabels()
+
+        binding.rowAllFiles.setOnClickListener {
+            if (StorageAccess.requestAllFilesAccess(this)) {
+                Toast.makeText(
+                    this,
+                    "Open the screen, tap the toggle, then come back to grant access.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            refreshLabels()
+        }
 
         binding.rowSetDefault.setOnClickListener {
             try {
@@ -143,6 +155,13 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The All files access toggle lives in a system screen; refresh the label
+        // when the user comes back after granting (or not) access.
+        refreshLabels()
+    }
+
     private fun refreshLabels() {
         binding.tvReadingModeValue.text = app.preferences.defaultReadingMode.label
         binding.tvThemeValue.text = when (app.preferences.themeMode) {
@@ -150,5 +169,10 @@ class SettingsActivity : AppCompatActivity() {
             AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM -> "Follow system"
             else -> "Dark (OLED)"
         }
+        binding.tvAllFilesStatus.text =
+            getString(
+                if (StorageAccess.hasAllFilesAccess(this)) R.string.all_files_granted
+                else R.string.all_files_needed
+            )
     }
 }
