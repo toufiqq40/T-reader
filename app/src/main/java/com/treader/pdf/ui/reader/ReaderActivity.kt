@@ -394,7 +394,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 if (copyNote != 0) {
                     Toast.makeText(this@ReaderActivity, copyNote, Toast.LENGTH_SHORT).show()
                 }
-                val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
+                // Ask the copy first: with the sender gone, only the copy can still say
+                // what kind of document this is.
+                val officeKind = OfficeConverter.kindOf(this@ReaderActivity, readUri)
+                    ?: OfficeConverter.kindOf(this@ReaderActivity, uri)
                 // Fingerprinting a large file from a slow provider can take a moment.
                 // Native PDFs don't need the hash to open, so the renderer starts now and
                 // the hash finishes underneath; Office files need it up front (it names
@@ -429,7 +432,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 val (hash, size) = hashDeferred.await()
                 fileHash = hash
 
-                val displayName = resolveDisplayName(uri)
+                val displayName = resolveDisplayName(uri, readUri)
                 docDisplayName = displayName.removeSuffix(".pdf").removeSuffix(".PDF")
                     .removeSuffix(".docx").removeSuffix(".DOCX")
                     .removeSuffix(".pptx").removeSuffix(".PPTX")
@@ -1845,14 +1848,27 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         imm.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
-    private fun resolveDisplayName(uri: Uri): String {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) return c.getString(idx) ?: "Document.pdf"
-            }
+    /**
+     * Document name. The provider query is best-effort on purpose: once the app that shared
+     * the file is gone, that query throws SecurityException — which used to abort the open
+     * even though the private copy was sitting right there. The copy keeps the original
+     * file name, so it is the reliable fallback.
+     */
+    private fun resolveDisplayName(source: Uri, readable: Uri): String {
+        runCatching {
+            contentResolver.query(source, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { return it }
+                        }
+                    }
+                }
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "Document.pdf"
+        return readable.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+            ?: source.lastPathSegment?.substringAfterLast('/')
+            ?: "Document.pdf"
     }
 
     override fun onDestroy() {

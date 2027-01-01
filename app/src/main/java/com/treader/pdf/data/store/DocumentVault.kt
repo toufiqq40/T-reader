@@ -201,9 +201,14 @@ object DocumentVault {
     internal fun vaultFileName(displayName: String?): String {
         val base = displayName
             ?.substringBeforeLast('.', "")
-            ?.filter { it.isLetterOrDigit() || it == '-' || it == '_' || it == ' ' }
+            // Dots are allowed inside the name (titles like "No 3.Summing Amp"); path
+            // separators and anything odder are dropped, and stray edge dots are trimmed so
+            // the name can never become a traversal or a hidden file.
+            ?.filter { it.isLetterOrDigit() || it in " -_.()&+" }
             ?.trim()
-            ?.take(48)
+            ?.trim('.')
+            ?.trim()
+            ?.take(64)
             .orEmpty()
         val ext = displayName
             ?.substringAfterLast('.', "")

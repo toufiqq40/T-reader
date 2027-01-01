@@ -62,7 +62,15 @@ class VaultAndPillTest {
     @Test
     fun vaultFileNameIsBounded() {
         val long = DocumentVault.vaultFileName("a".repeat(400) + ".pdf")
-        assertTrue("name must stay short: ${long.length}", long.length <= 48 + 1 + 5)
+        assertTrue("name must stay short: ${long.length}", long.length <= 64 + 1 + 5)
+    }
+
+    @Test
+    fun vaultFileNameKeepsDottedTitlesIntact() {
+        // The copy's name is the fallback when the provider can no longer answer, so it has
+        // to look like the original document, not a mangled one.
+        assertEquals("No 3.Summing Amp.pdf", DocumentVault.vaultFileName("No 3.Summing Amp.pdf"))
+        assertEquals("Ch.1 Notes.pdf", DocumentVault.vaultFileName("Ch.1 Notes.pdf"))
     }
 
     // ---------- PagePillGeometry: where the pill sits for "page N of M" ----------

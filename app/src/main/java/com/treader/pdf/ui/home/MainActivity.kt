@@ -74,9 +74,11 @@ class MainActivity : AppCompatActivity() {
             val sourceUri = withContext(Dispatchers.IO) {
                 DocumentVault.existing(this@MainActivity, storedUri)?.let { Uri.fromFile(it) }
             } ?: storedUri
-            val kind = OfficeConverter.kindOf(this@MainActivity, sourceUri)
+            val kind = runCatching { OfficeConverter.kindOf(this@MainActivity, sourceUri) }.getOrNull()
             val converted = kind?.let {
-                OfficeConverter.ensureConvertedPdf(this@MainActivity, sourceUri, doc.fileHash, it)
+                runCatching {
+                    OfficeConverter.ensureConvertedPdf(this@MainActivity, sourceUri, doc.fileHash, it)
+                }.getOrNull()
             }
             val ok = converted != null && withContext(Dispatchers.IO) {
                 runCatching {

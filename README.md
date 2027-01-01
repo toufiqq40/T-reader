@@ -1,6 +1,11 @@
-# T-reader (v1.9.16)
+# T-reader (v1.9.17)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
+
+## What's New in v1.9.17
+- **Saved copies now actually open when the sender is gone.** The last provider call on the original URI — the display-name query used for the document title — was unguarded: with WhatsApp closed it threw `SecurityException` and aborted the open *even though the private copy existed* (the row said "Saved copy" and then apologised). The title now falls back to the copy's own file name, which is why it is preserved verbatim ("No 3.Summing Amp.pdf") instead of being sanitised down to letters.
+- Document-type detection also asks the copy first, so a DOCX/PPTX from a closed app still converts instead of being treated as a PDF.
+- "Convert to PDF" on a recent entry can no longer crash on a dead provider.
 
 ## What's New in v1.9.16
 - **Documents survive the app that shared them (Acrobat's approach):** when a PDF arrives from Chrome, WhatsApp, Gmail or a file manager, T-reader now keeps its own private copy — exactly what Acrobat does when it says *"Adobe Acrobat will create a local copy of this document"* (Android only hands out a temporary, non-persistable read grant, so the original `content://` address dies the moment that app is closed or killed). The copy is keyed by the source URI, keeps the original file name, is announced with a toast on first open, and is what Recents re-opens afterwards — no more "file has run out of session".
