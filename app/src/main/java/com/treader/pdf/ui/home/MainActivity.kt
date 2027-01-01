@@ -1,10 +1,15 @@
 package com.treader.pdf.ui.home
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -12,6 +17,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.treader.pdf.CrashLog
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.PdfDocumentEntity
@@ -84,15 +90,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        // Any failure while building the home screen is shown on screen (and recorded)
+        // instead of letting the process die: an app that closes itself on launch tells
+        // the user, and us, nothing.
+        try {
+            binding = ActivityMainBinding.inflate(layoutInflater)
+            setContentView(binding.root)
+            setUpHome()
+        } catch (t: Throwable) {
+            showStartupFailure(t)
+        }
+    }
+
+    private fun setUpHome() {
         requestHighRefreshRate()
         binding.fabOpenPdf.applyPressSpring()
         binding.btnSearchRecents.applyPressSpring()
         binding.btnSettings.applyPressSpring()
 
         val repo = app.repository
-        maybePromptAllFilesAccess()
 
         adapter = RecentAdapter(
             onClick = { doc -> openRecentDocument(doc) },
@@ -130,6 +146,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        // If the previous run died, surface the reason once the window is up: a crash
+        // report the user can copy beats the app just closing itself.
+        binding.root.post { showCrashReportIfAny() }
+
         binding.btnSearchRecents.setOnClickListener {
             val showing = binding.searchInputLayout.visibility == View.VISIBLE
             if (showing) {
@@ -158,6 +178,38 @@ class MainActivity : AppCompatActivity() {
                 filterList(binding.etSearchRecents.text?.toString().orEmpty())
             }
         }
+    }
+
+    /**
+     * Last-resort screen: shows the exception that stopped the home screen from building,
+     * with a Copy button, so the crash is reportable instead of invisible.
+     */
+    private fun showStartupFailure(t: Throwable) {
+        val report = CrashLog.record(this, t)
+        CrashLog.clear(this) // already on screen; don't show it again next launch
+        val padding = (18 * resources.displayMetrics.density).toInt()
+        val body = TextView(this).apply {
+            text = "Something went wrong while opening T-reader.\n\n" + report
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(padding, padding, padding, padding)
+        }
+        val scroller = ScrollView(this).apply { addView(body) }
+        try {
+            setContentView(scroller)
+        } catch (_: Throwable) {
+        }
+        AlertDialog.Builder(this)
+            .setTitle("T-reader closed unexpectedly")
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("T-reader crash", report))
+                Toast.makeText(this, "Crash report copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Dismiss", null)
+            .setCancelable(false)
+            .show()
     }
 
     private fun selectTab(starred: Boolean) {
@@ -229,15 +281,29 @@ class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
-    /** One-time nudge, so documents opened from other apps stop dying mid-read. */
-    private fun maybePromptAllFilesAccess() {
-        if (AllFilesAccess.isGranted() || app.preferences.allFilesPromptShown) return
-        app.preferences.allFilesPromptShown = true
+    /** Shows the last crash, once, with a Copy action so it can be reported. */
+    private fun showCrashReportIfAny() {
+        val report = CrashLog.last(this) ?: return
+        if (isFinishing) return
+        val padding = (18 * resources.displayMetrics.density).toInt()
+        val body = TextView(this).apply {
+            text = report
+            textSize = 10.5f
+            typeface = Typeface.MONOSPACE
+            setTextIsSelectable(true)
+            setPadding(padding, padding, padding, padding)
+        }
+        val scroller = ScrollView(this).apply { addView(body) }
         AlertDialog.Builder(this)
-            .setTitle(R.string.all_files_title)
-            .setMessage(R.string.all_files_prompt_message)
-            .setPositiveButton(R.string.all_files_grant) { _, _ -> AllFilesAccess.request(this) }
-            .setNegativeButton(R.string.all_files_later, null)
+            .setTitle("T-reader closed unexpectedly")
+            .setView(scroller)
+            .setPositiveButton("Copy") { _, _ ->
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("T-reader crash", report))
+                CrashLog.clear(this)
+                Toast.makeText(this, "Crash report copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Dismiss") { _, _ -> CrashLog.clear(this) }
             .show()
     }
 

@@ -15,6 +15,9 @@ class TReaderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First thing installed: if anything below throws, the reason is kept on disk and
+        // shown on the next launch instead of the app silently disappearing.
+        CrashLog.install(this)
         TLog.enabled = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         preferences = AppPreferences(this)
         preferences.applyTheme()

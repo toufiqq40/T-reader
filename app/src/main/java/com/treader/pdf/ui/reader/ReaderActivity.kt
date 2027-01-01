@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
+import com.treader.pdf.CrashLog
 import com.treader.pdf.TLog
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
@@ -41,6 +42,7 @@ import com.treader.pdf.pdf.PdfTextEngine
 import com.treader.pdf.pdf.ReadingMode
 import com.treader.pdf.pdf.SearchMatch
 import com.treader.pdf.pdf.TocNode
+import com.treader.pdf.ui.home.MainActivity
 import com.treader.pdf.ui.animation.SpringSpec
 import com.treader.pdf.ui.animation.ViewSpring
 import com.treader.pdf.ui.animation.applyPressSpring
@@ -188,6 +190,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         super.onCreate(savedInstanceState)
         binding = ActivityReaderBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // A failure while wiring the reader must not take the whole app down with it:
+        // record it and fall back to the library.
+        try {
+            setUpReader()
+        } catch (t: Throwable) {
+            CrashLog.record(this, t)
+            Toast.makeText(this, "Could not open the reader: ${t.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+            goHome()
+        }
+    }
+
+    private fun setUpReader() {
         requestHighRefreshRate()
 
         topBarSpring = ViewSpring(binding.topBar)
@@ -309,8 +323,10 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
 
     private fun handleIntent(incoming: Intent?) {
         val uri = incoming?.data ?: run {
+            // Recreated without a document (a task restored without its intent data):
+            // go to the library instead of closing the app on the user.
             Toast.makeText(this, "No document file provided", Toast.LENGTH_SHORT).show()
-            finish()
+            goHome()
             return
         }
         try {
@@ -545,7 +561,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         } == true
         if (!accessLost) {
             Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
-            finish()
+            goHome()
             return
         }
         AlertDialog.Builder(this)
@@ -553,11 +569,29 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             .setMessage(R.string.all_files_prompt_message)
             .setPositiveButton(R.string.all_files_grant) { _, _ ->
                 AllFilesAccess.request(this)
-                finish()
+                goHome()
             }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> goHome() }
             .setCancelable(false)
             .show()
+    }
+
+    /**
+     * Back to the library instead of an empty screen. Closing the reader is only correct
+     * when it *is* the whole app task (opened from another app); otherwise the user would
+     * see T-reader "exit itself".
+     */
+    private fun goHome() {
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+            )
+        } catch (_: Exception) {
+            // Fall through to finish(); there is nothing else to show.
+        }
+        finish()
     }
 
     private suspend fun loadOrBuildIndex(uri: Uri, hash: String) {
