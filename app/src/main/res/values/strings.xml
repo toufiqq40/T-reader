@@ -28,7 +28,7 @@
     <string name="all_files_granted">Allowed</string>
     <string name="all_files_not_granted">Not allowed — tap to allow</string>
     <string name="all_files_grant">Allow</string>
-    <string name="all_files_prompt_message">Android only lets T-reader peek at a document for a moment when Chrome, WhatsApp or a file manager opens it — close that app and the file runs out of session. Allow all files access so your PDFs stay readable.</string>
     <string name="all_files_later">Later</string>
+    <string name="access_lost_message">T-reader can no longer read this file: the app that shared it has closed, and Android only lent access for a moment. Open the PDF again from that app (or your file manager) — your page, bookmarks and notes come straight back. Allowing all files access keeps documents in storage readable.</string>
     <string name="reopen_prompt">Access to this folder expired. Re-open the PDF from your file browser — your page, bookmarks, and notes will restore instantly.</string>
 </resources>

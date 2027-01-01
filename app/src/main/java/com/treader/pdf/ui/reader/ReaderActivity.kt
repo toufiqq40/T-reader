@@ -566,7 +566,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.all_files_title)
-            .setMessage(R.string.all_files_prompt_message)
+            .setMessage(R.string.access_lost_message)
             .setPositiveButton(R.string.all_files_grant) { _, _ ->
                 AllFilesAccess.request(this)
                 goHome()

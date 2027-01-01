@@ -65,9 +65,13 @@ class MainActivity : AppCompatActivity() {
         val doc = pendingConvertDoc
         pendingConvertDoc = null
         if (uri == null || doc == null || doc.lastUri.isBlank()) return@registerForActivityResult
-        val sourceUri = Uri.parse(doc.lastUri)
+        val storedUri = Uri.parse(doc.lastUri)
         lifecycleScope.launch {
             Toast.makeText(this@MainActivity, "Converting\u2026", Toast.LENGTH_SHORT).show()
+            // Same rule as opening: prefer our own copy, which outlives the sender's grant.
+            val sourceUri = withContext(Dispatchers.IO) {
+                DocumentVault.existing(this@MainActivity, storedUri)?.let { Uri.fromFile(it) }
+            } ?: storedUri
             val kind = OfficeConverter.kindOf(this@MainActivity, sourceUri)
             val converted = kind?.let {
                 OfficeConverter.ensureConvertedPdf(this@MainActivity, sourceUri, doc.fileHash, it)
@@ -260,21 +264,22 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             // Our own copy is the reliable path: the grant we were given when the file was
             // opened has probably expired by now, but the bytes are ours (see DocumentVault).
-            val canRead = withContext(Dispatchers.IO) {
-                DocumentVault.existing(this@MainActivity, uri) != null ||
-                    runCatching {
-                        contentResolver.openInputStream(uri)?.use { true } ?: false
-                    }.getOrDefault(false)
-            }
+            val canRead = withContext(Dispatchers.IO) { isReadable(uri) }
             if (canRead) launchReader(uri) else showAccessLostDialog()
         }
     }
+
+    /** True when this app can still read [uri] — from its own copy or from the provider. */
+    private fun isReadable(uri: Uri): Boolean =
+        DocumentVault.existing(this, uri) != null || runCatching {
+            contentResolver.openInputStream(uri)?.use { true } ?: false
+        }.getOrDefault(false)
 
     /** The file is no longer reachable: offer the permission that makes it reachable. */
     private fun showAccessLostDialog() {
         val builder = AlertDialog.Builder(this)
             .setTitle(R.string.all_files_title)
-            .setMessage(R.string.reopen_prompt)
+            .setMessage(R.string.access_lost_message)
             .setNegativeButton(R.string.all_files_later, null)
         if (!AllFilesAccess.isGranted()) {
             builder.setPositiveButton(R.string.all_files_grant) { _, _ ->
@@ -317,10 +322,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchReader(uri: Uri) {
-        startActivity(Intent(this, ReaderActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = uri
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        })
+        try {
+            // Deliberately NO FLAG_GRANT_READ_URI_PERMISSION here. The reader runs in this
+            // same UID, so it can use whatever permission the app holds — while asking the
+            // system to forward a grant we no longer hold (a WhatsApp/Chrome file whose
+            // grant expired) makes ActivityStarter reject the launch with a
+            // SecurityException, which killed the app instead of opening the document.
+            startActivity(Intent(this, ReaderActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = uri
+            })
+        } catch (e: Exception) {
+            // The system refused to open it: explain and offer the permission that helps.
+            Toast.makeText(this, "Cannot open this document", Toast.LENGTH_SHORT).show()
+            showAccessLostDialog()
+        }
     }
 }
