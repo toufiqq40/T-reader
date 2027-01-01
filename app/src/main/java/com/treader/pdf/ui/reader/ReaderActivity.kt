@@ -1668,15 +1668,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     }
 
     private fun shareCurrentPdf() {
-        val uri = effectivePdfUri ?: pdfUri ?: return
+        val uri = pdfUri ?: effectivePdfUri ?: return
         try {
             // Office documents: share the CONVERTED pdf (via FileProvider), not the
-            // original .docx/.pptx bytes mislabelled as application/pdf. Documents are
-            // shared from our own private copy too, so sharing still works after the app
-            // that provided the file has closed.
+            // original .docx/.pptx bytes mislabelled as application/pdf. Everything else
+            // is shared as the document's own URI, exactly as before.
             val shareUri = convertedPdfFile?.let { file ->
-                FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
-            } ?: DocumentVault.localFileFor(uri)?.let { file ->
                 FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
             } ?: uri
             val shareIntent = Intent(Intent.ACTION_SEND).apply {

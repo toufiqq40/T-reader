@@ -185,7 +185,10 @@ class MainActivity : AppCompatActivity() {
      * with a Copy button, so the crash is reportable instead of invisible.
      */
     private fun showStartupFailure(t: Throwable) {
-        val report = CrashLog.record(this, t)
+        // Prefer whatever failed first (e.g. the application start-up): the exception we
+        // are handling here is often just its follow-on effect.
+        val earlier = CrashLog.last(this)
+        val report = earlier ?: CrashLog.record(this, t)
         CrashLog.clear(this) // already on screen; don't show it again next launch
         val padding = (18 * resources.displayMetrics.density).toInt()
         val body = TextView(this).apply {

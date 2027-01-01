@@ -48,10 +48,6 @@ object DocumentVault {
             ?.firstOrNull { it.isFile && it.length() > 0 && !it.name.endsWith(PARTIAL_SUFFIX) }
     }
 
-    /** The local file a `file://` URI points at, or null for `content://` URIs. */
-    fun localFileFor(uri: Uri): File? =
-        if (uri.scheme == "file") uri.path?.let(::File)?.takeIf { it.isFile } else null
-
     /**
      * Returns a URI that stays readable for the rest of this document's life: the private
      * copy, importing it first when needed. Falls back to [source] when the file cannot be
