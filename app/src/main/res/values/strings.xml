@@ -23,9 +23,5 @@
     <string name="backup_import_title">Import backup</string>
     <string name="backup_import_subtitle">Restore or merge bookmarks, highlights, and notes from a .json file.</string>
     <string name="clear_cache_title">Clear thumbnail cache</string>
-    <string name="all_files_title">Allow all files access</string>
-    <string name="all_files_subtitle">Lets T-reader read PDFs from Chrome, WhatsApp and other apps even after they are closed.</string>
-    <string name="all_files_granted">Granted</string>
-    <string name="all_files_needed">Tap to grant</string>
     <string name="reopen_prompt">Access to this folder expired. Re-open the PDF from your file browser — your page, bookmarks, and notes will restore instantly.</string>
 </resources>
