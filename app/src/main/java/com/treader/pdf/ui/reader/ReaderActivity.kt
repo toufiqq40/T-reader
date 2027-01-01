@@ -3,7 +3,6 @@ package com.treader.pdf.ui.reader
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
@@ -16,7 +15,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -32,6 +30,7 @@ import com.treader.pdf.TReaderApp
 import com.treader.pdf.TLog
 import com.treader.pdf.data.db.AnnotationEntity
 import com.treader.pdf.data.db.BookmarkEntity
+import com.treader.pdf.data.store.DocumentVault
 import com.treader.pdf.databinding.ActivityReaderBinding
 import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.pdf.FileHasher
@@ -46,6 +45,7 @@ import com.treader.pdf.ui.animation.SpringSpec
 import com.treader.pdf.ui.animation.ViewSpring
 import com.treader.pdf.ui.animation.applyPressSpring
 import com.treader.pdf.ui.animation.requestHighRefreshRate
+import com.treader.pdf.ui.settings.AllFilesAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -122,8 +122,14 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
     private lateinit var paletteSpring: ViewSpring
     private lateinit var hintSpring: ViewSpring
     private lateinit var commentBarSpring: ViewSpring
-    private var thumbStripAdapter: ThumbStripAdapter? = null
-    private val thumbWidthPx = 220
+
+    /**
+     * Spring that carries the page pill along its track while scrolling: a stiff,
+     * critically damped follow (no overshoot) so the number glides with the page instead
+     * of snapping between positions.
+     */
+    private val pillTrackSpec = SpringSpec(1100f, 1f)
+
     private val hidePagePillRunnable = Runnable { hidePagePill() }
 
     private var pendingCommentPos: Triple<Int, Float, Float>? = null
@@ -357,19 +363,23 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         loadJob = lifecycleScope.launch {
             var opened: PdfRenderEngine? = null
             try {
+                // Snapshot the bytes into our own storage before anything reads them. A
+                // content:// grant from Chrome/WhatsApp is temporary: without this copy the
+                // document "runs out of session" the moment that app closes.
+                val readUri = DocumentVault.ensureReadable(this@ReaderActivity, uri)
                 val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
                 // Fingerprinting a large file from a slow provider can take a moment.
                 // Native PDFs don't need the hash to open, so the renderer starts now and
                 // the hash finishes underneath; Office files need it up front (it names
                 // the cached conversion), so those await it before converting.
-                val hashDeferred = async { FileHasher.computeFingerprint(this@ReaderActivity, uri) }
+                val hashDeferred = async { FileHasher.computeFingerprint(this@ReaderActivity, readUri) }
                 val effectiveUri = if (officeKind == null) {
                     convertedPdfFile = null
-                    uri
+                    readUri
                 } else {
                     val (hash, _) = hashDeferred.await()
                     val converted = OfficeConverter.ensureConvertedPdf(
-                        this@ReaderActivity, uri, hash, officeKind
+                        this@ReaderActivity, readUri, hash, officeKind
                     ) ?: error("Could not open this document")
                     convertedPdfFile = converted
                     Uri.fromFile(converted)
@@ -526,8 +536,28 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         TLog.e("Reader", "open failed: $message")
         if (renderEngine !== opened) opened?.close()
         binding.loadingOverlay.visibility = View.GONE
-        Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
-        finish()
+        // The classic cause is a lost temporary grant ("run out of session"): offer the
+        // fix (all-files access) instead of just failing out of the document.
+        val accessLost = message?.let {
+            it.contains("Permission", true) || it.contains("ENOENT", true) ||
+                it.contains("FileNotFound", true) || it.contains("denied", true) ||
+                it.contains("descriptor", true)
+        } == true
+        if (!accessLost) {
+            Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.all_files_title)
+            .setMessage(R.string.all_files_prompt_message)
+            .setPositiveButton(R.string.all_files_grant) { _, _ ->
+                AllFilesAccess.request(this)
+                finish()
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
     }
 
     private suspend fun loadOrBuildIndex(uri: Uri, hash: String) {
@@ -705,6 +735,9 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                         // centre to the finger on the first move).
                         val y = (pillStartTranslationY + dyRaw).coerceIn(0f, travel.toFloat())
                         v.translationY = y
+                        // Keep the spring where the finger is, so letting go glides from
+                        // here to the nearest page slot instead of jumping back first.
+                        pillSpring.resetTranslationY(y)
                         val target = (y / travel * (total - 1)).roundToInt().coerceIn(0, (total - 1).coerceAtLeast(0))
                         if (binding.tvPagePill.text.toString() != "${target + 1} / $total") {
                             // keep the expanded "x / total" form while scrubbing
@@ -1311,13 +1344,24 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val total = renderEngine?.pageCount ?: 1
         val newText = if (expanded) "${pageIndex + 1} / $total" else "${pageIndex + 1}"
         if (binding.tvPagePill.text.toString() != newText) binding.tvPagePill.text = newText
-        val containerH = binding.canvasContainer.height
-        val pillH = binding.tvPagePill.height
+        // Not laid out yet: the track length is unknown, the next scroll/layout pass fixes it.
+        if (binding.canvasContainer.height <= 0 || binding.tvPagePill.height <= 0) return
         val margin = (binding.tvPagePill.layoutParams as ViewGroup.MarginLayoutParams).topMargin
-        if (containerH > pillH + 2 * margin && total > 1) {
-            val frac = pageIndex.toFloat() / (total - 1).toFloat()
-            val travel = (containerH - pillH - 2 * margin).toFloat()
-            binding.tvPagePill.translationY = frac * travel
+        val target = PagePillGeometry.translationY(
+            pageIndex = pageIndex,
+            total = total,
+            containerHeight = binding.canvasContainer.height,
+            pillHeight = binding.tvPagePill.height,
+            margin = margin
+        )
+        if (isDraggingPagePill) {
+            // The finger owns the pill mid-scrub: follow it exactly, no lag, no bounce.
+            pillSpring.resetTranslationY(target)
+        } else {
+            // Spring instead of setting translationY: retargeting every scroll frame keeps
+            // the pill glued to the scroll position without the per-frame snap that made
+            // it look jumpy. Critically damped, so it tracks smoothly and never wobbles.
+            pillSpring.translationYTo(target, pillTrackSpec)
         }
     }
 
@@ -1523,7 +1567,7 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
             .show()
     }
 
-    // ---- Go-to-page (Adobe-style dialog + thumbnail strip) ----
+    // ---- Go-to-page (Adobe-style dialog) ----
 
     private fun showJumpToPageDialog() {
         val total = renderEngine?.pageCount ?: return
@@ -1531,8 +1575,19 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val view = layoutInflater.inflate(R.layout.dialog_go_to_page, null)
         val input = view.findViewById<EditText>(R.id.etGoPage)
         view.findViewById<TextView>(R.id.tvGoRange).text = "1 - $total"
-        input.setText((currentPage + 1).toString())
-        input.setSelection(input.text.length)
+        // The box starts EMPTY — the current page is shown as the hint instead — so a tap
+        // lands in a blank field and the number can be typed straight away, instead of
+        // having to delete the pre-filled one first.
+        input.hint = "Page number · now on ${currentPage + 1}"
+        input.setText("")
+        // Belt and braces: if text ever does appear (IME/paste restore), the first tap on
+        // the box clears it before the keyboard focus settles.
+        input.setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN && input.text.isNotEmpty()) {
+                input.text.clear()
+            }
+            false
+        }
         val dialog = AlertDialog.Builder(this).setView(view).create()
         goDialog = dialog
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
@@ -1557,96 +1612,13 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         }
         dialog.setOnDismissListener {
             goDialog = null
-            hideThumbStrip()
             schedulePagePillHide()
         }
-        showThumbStrip(total)
         dialog.show()
         input.post {
             input.requestFocus()
-            input.selectAll()
             showKeyboard(input)
         }
-    }
-
-    /** Slides in the Adobe-style thumbnail rail under the top bar, centred on the page. */
-    private fun showThumbStrip(total: Int) {
-        val rv = binding.rvThumbStrip
-        if (thumbStripAdapter == null || thumbStripAdapter?.pageCount != total) {
-            rv.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-            thumbStripAdapter = ThumbStripAdapter(total)
-            rv.adapter = thumbStripAdapter
-        }
-        rv.visibility = View.VISIBLE
-        rv.post {
-            val lm = rv.layoutManager as? LinearLayoutManager ?: return@post
-            val itemW = (78 * resources.displayMetrics.density).toInt()
-            lm.scrollToPositionWithOffset(currentPage, (rv.width - itemW) / 2)
-        }
-    }
-
-    private fun hideThumbStrip() {
-        binding.rvThumbStrip.visibility = View.GONE
-    }
-
-    /** Lazily rendered page thumbnails for the jump strip; tap a page to jump to it. */
-    private inner class ThumbStripAdapter(val pageCount: Int) :
-        RecyclerView.Adapter<ThumbStripAdapter.Holder>() {
-
-        inner class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv) {
-            var job: Job? = null
-            var page: Int = -1
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-            val density = parent.resources.displayMetrics.density
-            val iv = ImageView(parent.context).apply {
-                layoutParams = RecyclerView.LayoutParams(
-                    (68 * density).toInt(), (88 * density).toInt()
-                ).apply { marginEnd = (10 * density).toInt() }
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(Color.WHITE)
-                contentDescription = "Page thumbnail"
-            }
-            val holder = Holder(iv)
-            iv.setOnClickListener {
-                val page = holder.page
-                if (page >= 0) {
-                    goDialog?.dismiss() // dismiss listener also hides the strip
-                    jumpToPage(page)
-                    showPagePill()
-                }
-            }
-            return holder
-        }
-
-        override fun getItemCount(): Int = pageCount
-
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            holder.page = position
-            holder.job?.cancel()
-            holder.iv.setImageBitmap(null)
-            val engine = renderEngine ?: return
-            val cached = engine.getCachedBitmap(position, thumbWidthPx)
-            if (cached != null) {
-                holder.iv.setImageBitmap(cached)
-                return
-            }
-            holder.job = lifecycleScope.launch {
-                try {
-                    val bmp = engine.renderPage(position, thumbWidthPx)
-                    if (holder.page == position) holder.iv.setImageBitmap(bmp)
-                } catch (_: Exception) {
-                    // Leave the blank placeholder; the page still jumps on tap
-                }
-            }
-        }
-
-        override fun onViewRecycled(holder: Holder) {
-            holder.job?.cancel()
-            holder.job = null
-        }
-
     }
 
     private fun toggleCurrentBookmark() {
@@ -1665,8 +1637,12 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         val uri = effectivePdfUri ?: pdfUri ?: return
         try {
             // Office documents: share the CONVERTED pdf (via FileProvider), not the
-            // original .docx/.pptx bytes mislabelled as application/pdf.
+            // original .docx/.pptx bytes mislabelled as application/pdf. Documents are
+            // shared from our own private copy too, so sharing still works after the app
+            // that provided the file has closed.
             val shareUri = convertedPdfFile?.let { file ->
+                FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
+            } ?: DocumentVault.localFileFor(uri)?.let { file ->
                 FileProvider.getUriForFile(this, FILE_PROVIDER_AUTHORITY, file)
             } ?: uri
             val shareIntent = Intent(Intent.ACTION_SEND).apply {

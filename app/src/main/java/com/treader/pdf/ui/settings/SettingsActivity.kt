@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
+import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.backup.BackupManager
 import com.treader.pdf.databinding.ActivitySettingsBinding
@@ -73,7 +74,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // Tactile press physics on every row.
         listOf(
-            binding.btnBack, binding.rowSetDefault, binding.rowReadingMode,
+            binding.btnBack, binding.rowSetDefault, binding.rowAllFiles, binding.rowReadingMode,
             binding.rowAppTheme, binding.rowExportBackup, binding.rowImportBackup,
             binding.rowClearCache
         ).forEach { it.applyPressSpring(0.98f) }
@@ -96,6 +97,10 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, "Open Android Settings → Apps → T-reader", Toast.LENGTH_LONG).show()
             }
         }
+
+        // "Allow all files access": keeps documents readable after the app that sent
+        // them (Chrome, WhatsApp, a file manager) has been closed.
+        binding.rowAllFiles.setOnClickListener { AllFilesAccess.request(this) }
 
         binding.rowReadingMode.setOnClickListener {
             val modes = ReadingMode.entries
@@ -143,7 +148,20 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The grant is toggled on a system screen, so re-read it every time we come back.
+        refreshLabels()
+    }
+
     private fun refreshLabels() {
+        val allFiles = AllFilesAccess.isGranted()
+        binding.tvAllFilesValue.text = getString(
+            if (allFiles) R.string.all_files_granted else R.string.all_files_not_granted
+        )
+        binding.tvAllFilesValue.setTextColor(
+            getColor(if (allFiles) R.color.accent_blue else R.color.text_secondary)
+        )
         binding.tvReadingModeValue.text = app.preferences.defaultReadingMode.label
         binding.tvThemeValue.text = when (app.preferences.themeMode) {
             AppCompatDelegate.MODE_NIGHT_NO -> "Light"

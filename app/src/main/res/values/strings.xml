@@ -23,5 +23,12 @@
     <string name="backup_import_title">Import backup</string>
     <string name="backup_import_subtitle">Restore or merge bookmarks, highlights, and notes from a .json file.</string>
     <string name="clear_cache_title">Clear thumbnail cache</string>
+    <string name="all_files_title">Allow all files access</string>
+    <string name="all_files_subtitle">Keeps PDFs opened from Chrome, WhatsApp or Files readable after those apps are closed.</string>
+    <string name="all_files_granted">Allowed</string>
+    <string name="all_files_not_granted">Not allowed — tap to allow</string>
+    <string name="all_files_grant">Allow</string>
+    <string name="all_files_prompt_message">Android only lets T-reader peek at a document for a moment when Chrome, WhatsApp or a file manager opens it — close that app and the file runs out of session. Allow all files access so your PDFs stay readable.</string>
+    <string name="all_files_later">Later</string>
     <string name="reopen_prompt">Access to this folder expired. Re-open the PDF from your file browser — your page, bookmarks, and notes will restore instantly.</string>
 </resources>

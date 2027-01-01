@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.addTextChangedListener
 import androidx.lifecycle.lifecycleScope
@@ -14,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.db.PdfDocumentEntity
+import com.treader.pdf.data.store.DocumentVault
 import com.treader.pdf.databinding.ActivityMainBinding
 import com.treader.pdf.office.OfficeConverter
 import com.treader.pdf.ui.animation.SpringSpec
@@ -22,6 +24,7 @@ import com.treader.pdf.ui.animation.popIn
 import com.treader.pdf.ui.animation.requestHighRefreshRate
 import com.treader.pdf.ui.animation.spring
 import com.treader.pdf.ui.reader.ReaderActivity
+import com.treader.pdf.ui.settings.AllFilesAccess
 import com.treader.pdf.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,6 +33,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private val app by lazy { application as TReaderApp }
     private lateinit var adapter: RecentAdapter
     private var allRecents: List<PdfDocumentEntity> = emptyList()
     private var showingStarredTab = false
@@ -87,7 +91,8 @@ class MainActivity : AppCompatActivity() {
         binding.btnSearchRecents.applyPressSpring()
         binding.btnSettings.applyPressSpring()
 
-        val repo = (application as TReaderApp).repository
+        val repo = app.repository
+        maybePromptAllFilesAccess()
 
         adapter = RecentAdapter(
             onClick = { doc -> openRecentDocument(doc) },
@@ -198,16 +203,42 @@ class MainActivity : AppCompatActivity() {
         }
         val uri = Uri.parse(doc.lastUri)
         lifecycleScope.launch {
+            // Our own copy is the reliable path: the grant we were given when the file was
+            // opened has probably expired by now, but the bytes are ours (see DocumentVault).
             val canRead = withContext(Dispatchers.IO) {
-                try {
-                    contentResolver.openInputStream(uri)?.use { true } ?: false
-                } catch (_: Exception) {
-                    false
-                }
+                DocumentVault.existing(this@MainActivity, uri) != null ||
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { true } ?: false
+                    }.getOrDefault(false)
             }
-            if (canRead) launchReader(uri)
-            else Toast.makeText(this@MainActivity, getString(R.string.reopen_prompt), Toast.LENGTH_LONG).show()
+            if (canRead) launchReader(uri) else showAccessLostDialog()
         }
+    }
+
+    /** The file is no longer reachable: offer the permission that makes it reachable. */
+    private fun showAccessLostDialog() {
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.all_files_title)
+            .setMessage(R.string.reopen_prompt)
+            .setNegativeButton(R.string.all_files_later, null)
+        if (!AllFilesAccess.isGranted()) {
+            builder.setPositiveButton(R.string.all_files_grant) { _, _ ->
+                AllFilesAccess.request(this)
+            }
+        }
+        builder.show()
+    }
+
+    /** One-time nudge, so documents opened from other apps stop dying mid-read. */
+    private fun maybePromptAllFilesAccess() {
+        if (AllFilesAccess.isGranted() || app.preferences.allFilesPromptShown) return
+        app.preferences.allFilesPromptShown = true
+        AlertDialog.Builder(this)
+            .setTitle(R.string.all_files_title)
+            .setMessage(R.string.all_files_prompt_message)
+            .setPositiveButton(R.string.all_files_grant) { _, _ -> AllFilesAccess.request(this) }
+            .setNegativeButton(R.string.all_files_later, null)
+            .show()
     }
 
     private fun startConvertToPdf(doc: PdfDocumentEntity) {
