@@ -106,6 +106,17 @@ class SpringMotionTest {
     }
 
     @Test
+    fun perViewSpringTagIsAnApplicationResourceId() {
+        // View.setTag(int, Object) rejects any key whose package byte is 0 or 1 — which is
+        // every value View.generateViewId() returns. Using a generated id there crashed the
+        // app on the first applyPressSpring() of the home screen.
+        assertTrue(
+            "tag key must be an app resource id, package byte >= 2",
+            (R.id.tag_view_spring ushr 24) >= 2
+        )
+    }
+
+    @Test
     fun invalidSpecsAreRejected() {
         try {
             SpringSpec(0f, 0.8f)

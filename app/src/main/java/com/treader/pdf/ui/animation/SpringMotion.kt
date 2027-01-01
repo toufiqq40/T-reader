@@ -8,6 +8,7 @@ import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import com.treader.pdf.R
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.sqrt
@@ -377,8 +378,13 @@ class ViewSpring(private val view: View) {
  * WeakHashMap<View, ViewSpring>) is used because ViewSpring strongly references
  * its view: as a map value it would keep the map's key alive forever, defeating
  * the weak keys. The tag lives and dies with the view itself.
+ *
+ * It has to be a *resource* id: `View.setTag(int, Object)` throws
+ * "The key must be an application-specific resource id" for anything whose package byte
+ * is 0 — which is every value `View.generateViewId()` returns. That failure used to kill
+ * the app on the first springed press of the home screen.
  */
-private val SpringTagId: Int by lazy { View.generateViewId() }
+private val SpringTagId: Int by lazy { R.id.tag_view_spring }
 
 /** The shared [ViewSpring] for this view (one per view, dies with it). Main-thread only. */
 fun View.spring(): ViewSpring {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Tag key for the per-view ViewSpring (see ui/animation/SpringMotion.kt).
+
+      This MUST be a real resource id. View.setTag(int, Object) rejects any key whose
+      package byte is 0/1 ("The key must be an application-specific resource id"), which
+      includes every value View.generateViewId() can return — using one crashed the app on
+      the first applyPressSpring() call of the home screen.
+    -->
+    <item name="tag_view_spring" type="id" />
+</resources>
