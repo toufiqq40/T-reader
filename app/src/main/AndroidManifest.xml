@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- All files access (Android 11+): lets T-reader read files shared by Chrome,
+         WhatsApp etc. directly from storage, independent of the content-URI grant
+         that expires when the source app is closed. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
     <application
         android:name=".TReaderApp"
         android:allowBackup="true"
