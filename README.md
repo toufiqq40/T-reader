@@ -1,6 +1,15 @@
-# T-reader (v1.9.10)
+# T-reader (v1.9.16)
 
 A fast, bloat-free, offline Android PDF reader inspired by Adobe Acrobat Android.
+
+## What's New in v1.9.16
+- **Documents survive the app that shared them (Acrobat's approach):** when a PDF arrives from Chrome, WhatsApp, Gmail or a file manager, T-reader now keeps its own private copy — exactly what Acrobat does when it says *"Adobe Acrobat will create a local copy of this document"* (Android only hands out a temporary, non-persistable read grant, so the original `content://` address dies the moment that app is closed or killed). The copy is keyed by the source URI, keeps the original file name, is announced with a toast on first open, and is what Recents re-opens afterwards — no more "file has run out of session".
+- **Allow all files access:** `MANAGE_EXTERNAL_STORAGE` is declared (as Acrobat does) with a Settings row showing whether it is granted, plus an offer wherever access is actually needed. It covers files in shared storage; chat-app providers can only be reached through the saved copy.
+- **Recents tells you what it has:** rows backed by a private copy end with *Saved copy*. Removing a document from Recents deletes its copy too. A file with no copy that is no longer reachable now gets one honest dialog ("open it again from that app") instead of a modal over a blank reader.
+- **Settings → Saved copies:** how many copies exist and how much space they take, with Clear (the app's own files are never touched).
+- **Crash-proof startup:** uncaught exceptions are recorded (device, Android version, stack trace) and shown once with a Copy button, and home/reader setup falls back to a reportable screen instead of closing the app.
+- **Reader polish:** the page-number pill glides along its track on a stiff, critically damped spring instead of snapping every scroll frame; the page-thumbnail strip behind the Go-to-page box is gone; that box now opens empty with the current page as its hint, so a number can be typed straight away.
+- **Two crash fixes:** the per-view spring tag used `View.generateViewId()`, which `View.setTag(int, Object)` rejects ("The key must be an application-specific resource id") — it crashed every screen with a springed button on creation; and launching the reader forwarded `FLAG_GRANT_READ_URI_PERMISSION` for a URI whose grant had expired, which `ActivityStarter` rejects with a `SecurityException`.
 
 ## What's New in v1.9.10
 - **Indexing resumes where you left it:** the first-open word index now checkpoints its progress to disk (and flushes on close), so closing a half-indexed file and reopening it continues from the saved percentage instead of restarting at 0% — search and selection already work on the indexed pages while it finishes. Indexing only ever runs while the file is open; nothing runs in the background.

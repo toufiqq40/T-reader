@@ -11,6 +11,16 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
+ * Outcome of [DocumentVault.ensureReadable]: the URI to read, whether this call created the
+ * private copy (so the UI can say so, the way Acrobat announces it), and whether the
+ * document is backed by a copy at all.
+ */
+data class VaultedDocument(val uri: Uri, val imported: Boolean, val saved: Boolean)
+
+/** How much of the user's storage the private copies take (Settings). */
+data class VaultStats(val documents: Int, val bytes: Long)
+
+/**
  * Keeps a private copy of every document opened from another app (Chrome, WhatsApp, a
  * file manager, a mail client…).
  *
@@ -54,15 +64,49 @@ object DocumentVault {
      * copied (already a plain path, too large, out of space, or unreadable) so callers
      * keep the previous behaviour instead of failing outright.
      */
-    suspend fun ensureReadable(context: Context, source: Uri): Uri = withContext(Dispatchers.IO) {
-        // A plain file path cannot be revoked mid-read the way a content grant can, and
-        // "all files access" covers the storage it points at.
-        if (source.scheme == "file") return@withContext source
-        existing(context, source)?.let { copy ->
-            copy.setLastModified(System.currentTimeMillis())
-            return@withContext Uri.fromFile(copy)
+    suspend fun ensureReadable(context: Context, source: Uri): VaultedDocument =
+        withContext(Dispatchers.IO) {
+            // A plain file path cannot be revoked mid-read the way a content grant can, and
+            // "all files access" covers the storage it points at.
+            // A plain path needs no copy: it cannot be revoked mid-read.
+            if (source.scheme == "file") {
+                return@withContext VaultedDocument(source, imported = false, saved = true)
+            }
+            existing(context, source)?.let { copy ->
+                copy.setLastModified(System.currentTimeMillis())
+                return@withContext VaultedDocument(Uri.fromFile(copy), imported = false, saved = true)
+            }
+            val copyUri = importCopy(context, source)
+            if (copyUri != null) VaultedDocument(copyUri, imported = true, saved = true)
+            else VaultedDocument(source, imported = false, saved = false)
         }
-        importCopy(context, source) ?: source
+
+    /** Drops the private copy of [source] (used when a document leaves Recents). */
+    fun delete(context: Context, source: Uri) {
+        try {
+            File(root(context), vaultDirName(source.toString())).deleteRecursively()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Count and size of the saved copies, for the Settings row. */
+    fun stats(context: Context): VaultStats {
+        var documents = 0
+        var bytes = 0L
+        root(context).listFiles()?.filter { it.isDirectory }?.forEach { folder ->
+            val copy = folder.listFiles()?.firstOrNull { it.isFile } ?: return@forEach
+            documents++
+            bytes += copy.length()
+        }
+        return VaultStats(documents, bytes)
+    }
+
+    /** Removes every saved copy (Settings → Saved copies → Clear). */
+    fun clearAll(context: Context) {
+        try {
+            root(context).listFiles()?.forEach { it.deleteRecursively() }
+        } catch (_: Exception) {
+        }
     }
 
     private fun importCopy(context: Context, source: Uri): Uri? {

@@ -43,6 +43,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var adapter: RecentAdapter
     private var allRecents: List<PdfDocumentEntity> = emptyList()
     private var showingStarredTab = false
+    /** fileHash -> true when a private copy exists (drives the row hint). */
+    private var savedCopies: Map<String, Boolean> = emptyMap()
 
     private val openPdfLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -116,6 +118,7 @@ class MainActivity : AppCompatActivity() {
 
         adapter = RecentAdapter(
             onClick = { doc -> openRecentDocument(doc) },
+            hasSavedCopy = { doc -> savedCopies[doc.fileHash] == true },
             onMoreClick = { anchor, doc ->
                 PopupMenu(this, anchor).apply {
                     menu.add(0, 1, 0, "Open")
@@ -129,7 +132,15 @@ class MainActivity : AppCompatActivity() {
                         when (item.itemId) {
                             1 -> openRecentDocument(doc)
                             2 -> lifecycleScope.launch { repo.setStarred(doc.fileHash, !doc.isStarred) }
-                            3 -> lifecycleScope.launch { repo.hideFromRecents(doc.fileHash) }
+                            3 -> lifecycleScope.launch {
+                                repo.hideFromRecents(doc.fileHash)
+                                if (doc.lastUri.isNotBlank()) {
+                                    withContext(Dispatchers.IO) {
+                                        DocumentVault.delete(this@MainActivity, Uri.parse(doc.lastUri))
+                                    }
+                                    savedCopies = savedCopies - doc.fileHash
+                                }
+                            }
                             4 -> startConvertToPdf(doc)
                         }
                         true
@@ -180,8 +191,36 @@ class MainActivity : AppCompatActivity() {
             repo.observeRecents().collect { list ->
                 allRecents = list
                 filterList(binding.etSearchRecents.text?.toString().orEmpty())
+                refreshSavedCopies(list)
             }
         }
+    }
+
+    /** Which recents are backed by a private copy, so the rows can say so. */
+    private fun refreshSavedCopies(docs: List<PdfDocumentEntity>) {
+        if (docs.isEmpty()) {
+            savedCopies = emptyMap()
+            return
+        }
+        val snapshot = docs.map { it.fileHash to it.lastUri }
+        lifecycleScope.launch {
+            val map = withContext(Dispatchers.IO) {
+                snapshot.associate { (hash, uriText) ->
+                    hash to (uriText.isNotBlank() &&
+                        DocumentVault.existing(this@MainActivity, Uri.parse(uriText)) != null)
+                }
+            }
+            savedCopies = map
+            if (::adapter.isInitialized && adapter.itemCount > 0) {
+                adapter.notifyItemRangeChanged(0, adapter.itemCount)
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Opening a document creates its copy (and removing one drops it): re-check.
+        if (::adapter.isInitialized && allRecents.isNotEmpty()) refreshSavedCopies(allRecents)
     }
 
     /**

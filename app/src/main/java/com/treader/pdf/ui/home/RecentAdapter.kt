@@ -27,7 +27,9 @@ import java.util.Locale
 
 class RecentAdapter(
     private val onClick: (PdfDocumentEntity) -> Unit,
-    private val onMoreClick: (View, PdfDocumentEntity) -> Unit
+    private val onMoreClick: (View, PdfDocumentEntity) -> Unit,
+    /** True when T-reader holds a private copy, i.e. the entry opens without its app. */
+    private val hasSavedCopy: (PdfDocumentEntity) -> Boolean = { false }
 ) : ListAdapter<PdfDocumentEntity, RecentAdapter.Holder>(Diff) {
 
     private val dateFmt = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
@@ -82,7 +84,13 @@ class RecentAdapter(
                 "pptx" -> "PowerPoint"
                 else -> "PDF"
             }
-            binding.tvMeta.text = if (sizeStr.isNotEmpty()) "$kindLabel • $dateStr • $sizeStr" else "$kindLabel • $dateStr"
+            val meta = if (sizeStr.isNotEmpty()) "$kindLabel • $dateStr • $sizeStr" else "$kindLabel • $dateStr"
+            // "Saved copy": this document is ours now, so it opens even with the sharing
+            // app gone (the badge Acrobat shows for files kept on the device).
+            binding.tvMeta.text = if (hasSavedCopy(item)) {
+                val ctx = binding.root.context
+                "$meta • ${ctx.getString(com.treader.pdf.R.string.saved_copy_label)}"
+            } else meta
             binding.ivStarIndicator.visibility = if (item.isStarred) View.VISIBLE else View.GONE
 
             cancelThumb()

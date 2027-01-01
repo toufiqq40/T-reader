@@ -47,7 +47,6 @@ import com.treader.pdf.ui.animation.SpringSpec
 import com.treader.pdf.ui.animation.ViewSpring
 import com.treader.pdf.ui.animation.applyPressSpring
 import com.treader.pdf.ui.animation.requestHighRefreshRate
-import com.treader.pdf.ui.settings.AllFilesAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -382,7 +381,19 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
                 // Snapshot the bytes into our own storage before anything reads them. A
                 // content:// grant from Chrome/WhatsApp is temporary: without this copy the
                 // document "runs out of session" the moment that app closes.
-                val readUri = DocumentVault.ensureReadable(this@ReaderActivity, uri)
+                val vaulted = DocumentVault.ensureReadable(this@ReaderActivity, uri)
+                val readUri = vaulted.uri
+                // Acrobat announces this too ("will create a local copy"): it is why the
+                // document keeps working after the app that shared it is closed. If no copy
+                // could be made, say so now rather than failing mysteriously later.
+                val copyNote = when {
+                    vaulted.imported -> R.string.copy_saved_toast
+                    !vaulted.saved -> R.string.copy_unavailable_toast
+                    else -> 0
+                }
+                if (copyNote != 0) {
+                    Toast.makeText(this@ReaderActivity, copyNote, Toast.LENGTH_SHORT).show()
+                }
                 val officeKind = OfficeConverter.kindOf(this@ReaderActivity, uri)
                 // Fingerprinting a large file from a slow provider can take a moment.
                 // Native PDFs don't need the hash to open, so the renderer starts now and
@@ -552,28 +563,18 @@ class ReaderActivity : AppCompatActivity(), ReaderSheetHost {
         TLog.e("Reader", "open failed: $message")
         if (renderEngine !== opened) opened?.close()
         binding.loadingOverlay.visibility = View.GONE
-        // The classic cause is a lost temporary grant ("run out of session"): offer the
-        // fix (all-files access) instead of just failing out of the document.
+        // The usual cause is a lost temporary grant ("run out of session"). Don't trap the
+        // user in a blank reader behind a dialog: say it in one line and go back to the
+        // library, where the same file can be re-opened deliberately.
         val accessLost = message?.let {
             it.contains("Permission", true) || it.contains("ENOENT", true) ||
                 it.contains("FileNotFound", true) || it.contains("denied", true) ||
                 it.contains("descriptor", true)
         } == true
-        if (!accessLost) {
-            Toast.makeText(this, "Could not open document: $message", Toast.LENGTH_LONG).show()
-            goHome()
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.all_files_title)
-            .setMessage(R.string.access_lost_message)
-            .setPositiveButton(R.string.all_files_grant) { _, _ ->
-                AllFilesAccess.request(this)
-                goHome()
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ -> goHome() }
-            .setCancelable(false)
-            .show()
+        val text = if (accessLost) getString(R.string.access_lost_toast)
+        else "Could not open document: $message"
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        goHome()
     }
 
     /**

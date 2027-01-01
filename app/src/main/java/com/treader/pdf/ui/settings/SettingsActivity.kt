@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.backup.BackupManager
+import com.treader.pdf.data.store.DocumentVault
 import com.treader.pdf.databinding.ActivitySettingsBinding
 import com.treader.pdf.ui.animation.applyPressSpring
 import com.treader.pdf.ui.animation.requestHighRefreshRate
@@ -76,7 +77,7 @@ class SettingsActivity : AppCompatActivity() {
         listOf(
             binding.btnBack, binding.rowSetDefault, binding.rowAllFiles, binding.rowReadingMode,
             binding.rowAppTheme, binding.rowExportBackup, binding.rowImportBackup,
-            binding.rowClearCache
+            binding.rowSavedCopies, binding.rowClearCache
         ).forEach { it.applyPressSpring(0.98f) }
 
         binding.btnBack.setOnClickListener { finish() }
@@ -134,6 +135,24 @@ class SettingsActivity : AppCompatActivity() {
                 .show()
         }
 
+        // Acrobat-style storage management for the private copies (see DocumentVault).
+        binding.rowSavedCopies.setOnClickListener {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.saved_copies_title)
+                .setMessage(R.string.saved_copies_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.saved_copies_clear) { _, _ ->
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { DocumentVault.clearAll(this@SettingsActivity) }
+                        Toast.makeText(
+                            this@SettingsActivity, R.string.saved_copies_cleared, Toast.LENGTH_SHORT
+                        ).show()
+                        refreshSavedCopies()
+                    }
+                }
+                .show()
+        }
+
         binding.rowExportBackup.setOnClickListener { exportLauncher.launch("T-reader-backup.json") }
         binding.rowImportBackup.setOnClickListener { importLauncher.launch(arrayOf("application/json", "*/*")) }
         binding.rowClearCache.setOnClickListener {
@@ -152,6 +171,25 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         // The grant is toggled on a system screen, so re-read it every time we come back.
         refreshLabels()
+        refreshSavedCopies()
+    }
+
+    /** "Saved copies: N documents · X MB" — counted off the main thread. */
+    private fun refreshSavedCopies() {
+        lifecycleScope.launch {
+            val stats = withContext(Dispatchers.IO) { DocumentVault.stats(this@SettingsActivity) }
+            binding.tvSavedCopiesValue.text = if (stats.documents <= 0) {
+                getString(R.string.saved_copies_empty)
+            } else {
+                getString(R.string.saved_copies_value, stats.documents, formatBytes(stats.bytes))
+            }
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes <= 0L -> "0 KB"
+        bytes < 1024L * 1024L -> "%.1f KB".format(bytes / 1024f)
+        else -> "%.1f MB".format(bytes / (1024f * 1024f))
     }
 
     /** Real installed version (the footer used to be a hardcoded string). */
