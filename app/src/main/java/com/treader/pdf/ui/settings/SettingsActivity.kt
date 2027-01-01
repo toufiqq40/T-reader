@@ -10,6 +10,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
+import com.treader.pdf.R
 import com.treader.pdf.TReaderApp
 import com.treader.pdf.data.StorageAccess
 import com.treader.pdf.data.backup.BackupManager
