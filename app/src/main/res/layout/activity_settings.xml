@@ -349,11 +349,12 @@
             </LinearLayout>
 
             <TextView
+                android:id="@+id/tvVersion"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="28dp"
                 android:gravity="center"
-                android:text="T-reader v1.3.0 • Offline PDF Study Reader"
+                android:text="T-reader • Offline PDF Study Reader"
                 android:textColor="@color/text_tertiary"
                 android:textSize="12sp" />
         </LinearLayout>

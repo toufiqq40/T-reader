@@ -154,7 +154,16 @@ class SettingsActivity : AppCompatActivity() {
         refreshLabels()
     }
 
+    /** Real installed version (the footer used to be a hardcoded string). */
+    private fun versionLabel(): String = try {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        "T-reader v${info.versionName} • Offline PDF Study Reader"
+    } catch (_: Exception) {
+        "T-reader • Offline PDF Study Reader"
+    }
+
     private fun refreshLabels() {
+        binding.tvVersion.text = versionLabel()
         val allFiles = AllFilesAccess.isGranted()
         binding.tvAllFilesValue.text = getString(
             if (allFiles) R.string.all_files_granted else R.string.all_files_not_granted
